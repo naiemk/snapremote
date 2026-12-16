@@ -1,0 +1,24 @@
+name: srdemo
+version: 1
+
+templates:
+  ui: ui-config.yaml
+
+network:
+  edge: vps-edge
+
+autoUpdate:
+  # Off: the image is side-loaded (private repo, no GHCR login on the VPS yet).
+  ui: { enabled: false, intervalMin: 20, offset: 5 }
+  gateway: { enabled: true, intervalMin: 20, offset: 25 }
+
+gateway:
+  publicIp: 57.131.150.182
+  tlsEmail: ops@trustless-commerce.com
+  nginxImage: nginx:alpine
+  sites:
+    - host: snapremote.57-131-150-182.sslip.io
+      backend: srdemo-ui
+      backendPort: 80
+      healthPath: /healthz
+      tlsCertDir: /etc/letsencrypt/live/snapremote.57-131-150-182.sslip.io

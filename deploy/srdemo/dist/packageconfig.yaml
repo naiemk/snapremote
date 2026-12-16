@@ -1,0 +1,82 @@
+name: srdemo
+version: 1
+rawBase: /home/cloud_agent/srdemo/dist
+packagerRaw: "https://raw.githubusercontent.com/naiemk/vibed-infra/main"
+network:
+  edge: vps-edge
+images:
+  backend: "nginx:alpine"
+  ui: "ghcr.io/naiemk/snapremote-mockup:main"
+  worker: "nginx:alpine"
+  nginx: "nginx:alpine"
+autoUpdate:
+  lockFile: /var/lock/infra-auto-update.lock
+profiles:
+  api:
+    role: backend
+    templates:
+      config: api-app.yaml
+      envExample: .env.api.example
+    startScript: start-api.sh
+    updateScript: update-api.sh
+    autoUpdate:
+      flag: API_AUTO_UPDATE
+      intervalEnv: API_AUTO_UPDATE_INTERVAL_MIN
+      offset: 0
+      stopTimeoutEnv: API_STOP_TIMEOUT
+  ui:
+    role: ui
+    templates:
+      envExample: .env.ui.example
+    startScript: start-ui.sh
+    updateScript: update-ui.sh
+    autoUpdate:
+      flag: UI_AUTO_UPDATE
+      intervalEnv: UI_AUTO_UPDATE_INTERVAL_MIN
+      offset: 5
+      stopTimeoutEnv: UI_STOP_TIMEOUT
+  nodes:
+    role: workers
+    templates:
+      config: nodes-workers.yaml
+      envExample: .env.nodes.example
+      compose: docker-compose.workers.yml
+    startScript: start-nodes.sh
+    updateScript: update-nodes.sh
+    autoUpdate:
+      flag: NODES_AUTO_UPDATE
+      intervalEnv: NODES_AUTO_UPDATE_INTERVAL_MIN
+      offset: 0
+      stopTimeoutEnv: NODES_STOP_TIMEOUT
+    workers:
+      services:
+        - name: worker
+          containerName: srdemo-worker
+          roleEnv: WORKER_ROLE=heartbeat
+  gateway:
+    role: gateway
+    mode: host-extension
+    templates:
+      envExample: .env.gateway.example
+    startScript: start-gateway.sh
+    updateScript: update-gateway.sh
+    autoUpdate:
+      flags:
+        - GATEWAY_AUTO_UPDATE
+      intervalEnv: GATEWAY_AUTO_UPDATE_INTERVAL_MIN
+      offset: 25
+      stopTimeoutEnv: GATEWAY_STOP_TIMEOUT
+    sites:
+      - host: snapremote.57-131-150-182.sslip.io
+        backend: srdemo-ui
+        backendPort: 80
+        ui: srdemo-ui
+        uiPort: 80
+        healthPath: /healthz
+        tlsCertDir: /etc/letsencrypt/live/snapremote.57-131-150-182.sslip.io
+    publicIp: 57.131.150.182
+    tlsEmail: "ops@trustless-commerce.com"
+webhook:
+  url: "https://snapremote.57-131-150-182.sslip.io/_vibed/hooks/ghcr"
+  fallbackUrl: "http://57.131.150.182/_vibed/hooks/ghcr"
+  token: aa9fd74cdcfc5c54dd3a98ee2ff66e91

@@ -132,3 +132,6 @@
   [dir="rtl"] body, .fa { font-family: var(--font-fa); line-height: 1.7; }
   .tabular { font-variant-numeric: tabular-nums; }
 }
+
+/* Mockup: let grid items shrink so wide children scroll instead of widening the page. */
+.grid > * { min-width: 0; }

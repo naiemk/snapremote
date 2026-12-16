@@ -114,7 +114,7 @@ export default function AdminLayout() {
             </SidebarMenu>
           </SidebarFooter>
         </Sidebar>
-        <SidebarInset className="bg-surface-50">
+        <SidebarInset className="min-w-0 bg-surface-50">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line-200 bg-white px-4">
             <SidebarTrigger />
             <Button variant="outline" size="sm" className="w-64 justify-start text-ink-400" onClick={() => setOpen(true)}>

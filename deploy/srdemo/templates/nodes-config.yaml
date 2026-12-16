@@ -1,0 +1,3 @@
+# Unused placeholder (see api-config.yaml).
+image: nginx:alpine
+config: {}
