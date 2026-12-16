@@ -14,6 +14,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { MockBanner } from "./MockBanner"
 import { routes } from "@/routes"
 import { alerts } from "@/data/mock"
+import { useApp } from "@/lib/store"
 
 const groups = [
   { label: "Operations", items: [
@@ -57,6 +58,7 @@ export default function AdminLayout() {
   const { pathname } = useLocation()
   const nav = useNavigate()
   const [open, setOpen] = useState(false)
+  const { lang } = useApp()
   useEffect(() => window.scrollTo(0, 0), [pathname])
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -71,10 +73,10 @@ export default function AdminLayout() {
   const isActive = (to: string) => (to === "/admin" ? pathname === "/admin" : pathname === to || (pathname.startsWith(to + "/") && to !== "/admin/finance" && to !== "/admin/settings") || pathname === to)
 
   return (
-    <div dir="ltr">
+    <div>
       <MockBanner />
       <SidebarProvider>
-        <Sidebar collapsible="icon" className="top-[22px] h-[calc(100svh-22px)]">
+        <Sidebar side={lang === "fa" ? "right" : "left"} collapsible="icon" className="top-[22px] h-[calc(100svh-22px)]">
           <SidebarHeader>
             <Link to="/admin" className="flex items-center gap-2 px-1 py-1 font-semibold">
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm text-white">S</span>

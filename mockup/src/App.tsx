@@ -5,6 +5,8 @@ import ShopLayout from "@/layouts/ShopLayout"
 import AdminLayout from "@/layouts/AdminLayout"
 import FulfillerLayout from "@/layouts/FulfillerLayout"
 import Hub from "@/pages/Hub"
+import { Direction } from "radix-ui"
+import { useApp } from "@/lib/store"
 
 const modules = import.meta.glob<{ default: ComponentType }>("./pages/**/*.tsx", { eager: true })
 const page = (file: string) => {
@@ -15,7 +17,9 @@ const page = (file: string) => {
 const layouts: Partial<Record<AppKey, ComponentType>> = { shop: ShopLayout, admin: AdminLayout, fulfiller: FulfillerLayout }
 
 export default function App() {
+  const { lang } = useApp()
   return (
+    <Direction.DirectionProvider dir={lang === "fa" ? "rtl" : "ltr"}>
     <HashRouter>
       <Routes>
         <Route path="/" element={<Hub />} />
@@ -35,5 +39,6 @@ export default function App() {
         <Route path="*" element={<Hub />} />
       </Routes>
     </HashRouter>
+    </Direction.DirectionProvider>
   )
 }

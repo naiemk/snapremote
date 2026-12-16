@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { initialLang, rememberLang, startTranslating, stopTranslating } from "@/lib/i18n"
 import { productById, recipients } from "@/data/mock"
 
 export type CartLine = { productId: string; qty: number; recipientId: string }
@@ -37,7 +38,7 @@ const seedCart: CartLine[] = [
 ]
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>("en")
+  const [lang, setLang] = useState<Lang>(initialLang)
   const [currency, setCurrency] = useState<"USD" | "EUR" | "CAD">("USD")
   const [activeRecipientId, setActiveRecipientId] = useState(recipients[0].id)
   const [cart, setCart] = useState<CartLine[]>(seedCart)
@@ -46,6 +47,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dir = lang === "fa" ? "rtl" : "ltr"
     document.documentElement.lang = lang
+    rememberLang(lang)
+    if (lang === "fa") startTranslating()
+    else stopTranslating()
   }, [lang])
 
   const value = useMemo<AppState>(() => {

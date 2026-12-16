@@ -182,7 +182,7 @@ export function SlaTimer({ mins }: { mins: number }) {
   const tone = mins < 60 ? "bad" : mins < 180 ? "warn" : "good"
   return (
     <Pill tone={tone}>
-      <Clock className="size-3" /> {Math.floor(mins / 60)}h {mins % 60}m left
+      <Clock className="size-3" /> {`${Math.floor(mins / 60)}h ${mins % 60}m left`}
     </Pill>
   )
 }

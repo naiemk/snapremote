@@ -26,7 +26,7 @@ export default function Track() {
   const cur = received ? 3 : 2
   const t = (en: string, f: string) => (fa ? f : en)
   return (
-    <div dir={fa ? "rtl" : "ltr"} className={cn("min-h-screen bg-surface-50 pb-10", fa && "font-fa")}>
+    <div translate="no" dir={fa ? "rtl" : "ltr"} className={cn("min-h-screen bg-surface-50 pb-10", fa && "font-fa")}>
       <header className="flex items-center justify-between border-b border-line-200 bg-white px-4 py-3">
         <Logo />
         <Button variant="outline" size="sm" onClick={() => setFa(!fa)}>{fa ? "English" : "فارسی"}</Button>

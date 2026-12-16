@@ -3,6 +3,7 @@ import { ShoppingBasket, LayoutDashboard, Smartphone, Link2 } from "lucide-react
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { routes, type AppKey } from "@/routes"
+import { MockBanner } from "@/layouts/MockBanner"
 
 const apps: { key: AppKey; title: string; who: string; icon: typeof ShoppingBasket; start: string }[] = [
   { key: "shop", title: "Shop", who: "Buyers abroad: browse, packages, multi-recipient checkout, tracking", icon: ShoppingBasket, start: "/shop" },
@@ -13,7 +14,8 @@ const apps: { key: AppKey; title: string; who: string; icon: typeof ShoppingBask
 
 export default function Hub() {
   return (
-    <div className="min-h-svh bg-surface-50" dir="ltr">
+    <div className="min-h-svh bg-surface-50">
+      <MockBanner />
       <div className="mx-auto max-w-6xl px-4 py-10">
         <div className="mb-8">
           <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-saffron-50 px-3 py-1 text-xs font-medium text-[#8a5a00]">Clickable mockup · v0.2 · all data is fake</div>
