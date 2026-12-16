@@ -1,0 +1,7 @@
+# Local side-load image from an existing mockup/dist (run `npm run build` in mockup/ first).
+# Build from repo root: docker build -f deploy/Dockerfile.mockup-prebuilt -t ghcr.io/naiemk/snapremote-mockup:main .
+FROM nginx:1.27-alpine
+RUN rm -f /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/mockup.conf /etc/nginx/conf.d/default.conf
+COPY mockup/dist /usr/share/nginx/html
+EXPOSE 80

@@ -8,7 +8,7 @@ The repo is private, so the VPS installs from a copied `dist/` and a side-loaded
 ```bash
 # local
 bash deploy/package.sh
-docker build -f deploy/Dockerfile.mockup -t ghcr.io/naiemk/snapremote-mockup:main .
+(cd mockup && npm run build) && docker build -f deploy/Dockerfile.mockup-prebuilt -t ghcr.io/naiemk/snapremote-mockup:main .
 docker save ghcr.io/naiemk/snapremote-mockup:main | gzip | ssh ovh-vps 'gunzip | docker load'
 rsync -a --delete deploy/srdemo/dist/ ovh-vps:srdemo/dist/
 
