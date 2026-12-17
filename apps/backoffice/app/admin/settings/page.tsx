@@ -1,6 +1,5 @@
 import { Card, CardContent } from "@snapremote/ui"
-import { CountryToggle } from "../../../components/areas/country-toggle"
-import { apiConfigured } from "../../../lib/backoffice-api"
+import { apiConfigured } from "../../../lib/api"
 import { getT } from "../../../lib/locale"
 
 export const dynamic = "force-dynamic"
@@ -18,15 +17,22 @@ export default async function Page() {
   const heading = <h1 className="text-xl font-semibold">{t("bo.admin.settings")}</h1>
   if (!apiConfigured()) return <div className="space-y-4">{heading}<p className="text-sm text-ink-600">{t("bo.areas.noApi")}</p></div>
   const on = await enabledCodes()
-  const labels = { reason: t("bo.settings.reason"), enable: t("bo.settings.enable"), disable: t("bo.settings.disable"), enabled: t("bo.settings.enabled"), disabled: t("bo.settings.disabled") }
   return (
     <div className="space-y-4">
       {heading}
+      <p className="text-sm text-ink-600">{t("bo.readonly.note")}</p>
       <Card>
         <CardContent className="py-4">
           <h2 className="font-medium">{t("bo.settings.countries")}</h2>
           <p className="mb-2 text-xs text-ink-600">{t("bo.settings.killNote")}</p>
-          <ul>{CODES.map((c) => <CountryToggle key={c} code={c} name={t(`country.${c}`)} enabled={on.has(c)} labels={labels} />)}</ul>
+          <ul>
+            {CODES.map((c) => (
+              <li key={c} className="flex items-center gap-2 border-b border-line-200 py-3">
+                <span className="min-w-32 font-medium">{t(`country.${c}`)} ({c})</span>
+                <span className={on.has(c) ? "text-sm text-green-700" : "text-sm text-red-600"}>{on.has(c) ? t("bo.settings.enabled") : t("bo.settings.disabled")}</span>
+              </li>
+            ))}
+          </ul>
         </CardContent>
       </Card>
     </div>

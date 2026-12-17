@@ -199,8 +199,9 @@ export const confirmPageSchema = z.object({
 
 export const getConfirmRoute = defineRoute({
   name: "get_address_confirmation",
-  method: "GET",
-  path: "/v1/confirm/:token",
+  // POST with the token in the body so it never appears in request-line logs.
+  method: "POST",
+  path: "/v1/confirm/lookup",
   input: z.object({ token: z.string().min(16).max(128) }),
   output: confirmPageSchema,
   scope: "public",
@@ -209,7 +210,7 @@ export const getConfirmRoute = defineRoute({
 export const submitConfirmRoute = defineRoute({
   name: "submit_address_confirmation",
   method: "POST",
-  path: "/v1/confirm/:token",
+  path: "/v1/confirm",
   input: z.object({
     token: z.string().min(16).max(128),
     /** Omit to confirm the address as it is; give fields (and pin) to correct it. */

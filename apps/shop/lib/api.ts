@@ -1,6 +1,6 @@
 import type { RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
-/** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API (see next.config.mjs). */
+/** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
     super(message)
@@ -37,6 +37,6 @@ export const api = {
   deleteAddress: (id: string) => call<unknown>("DELETE", `/v1/addresses/${id}`),
   serviceArea: (id: string) => call<ServiceCheck>("GET", `/v1/addresses/${id}/service-area`),
   confirmLink: (id: string) => call<{ token: string; path: string; expiresAt: string }>("POST", `/v1/addresses/${id}/confirm-link`),
-  getConfirm: (token: string) => call<{ recipientName: string; countryCode: string; fields: Record<string, string>; lat: number | null; lng: number | null; mapPin: "none" | "recommended" | "required"; expiresAt: string }>("GET", `/v1/confirm/${token}`),
-  submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", `/v1/confirm/${token}`, b),
+  getConfirm: (token: string) => call<{ recipientName: string; countryCode: string; fields: Record<string, string>; lat: number | null; lng: number | null; mapPin: "none" | "recommended" | "required"; expiresAt: string }>("POST", "/v1/confirm/lookup", { token }),
+  submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", "/v1/confirm", { ...b, token }),
 }

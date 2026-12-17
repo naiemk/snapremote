@@ -17,6 +17,16 @@ export interface FieldSpec {
   inputMode?: "text" | "numeric";
 }
 
+/** Rough country bounding boxes [minLat, maxLat, minLng, maxLng]; a pin outside is almost certainly a mistake. */
+export const COUNTRY_BBOX: Record<DeliveryCountry, readonly [number, number, number, number]> = {
+  US: [18, 72, -180, -66],
+  CA: [41.6, 83.2, -141.1, -52],
+  SE: [55, 69.2, 10.9, 24.3],
+  AE: [22.4, 26.2, 51.4, 56.6],
+  TR: [35.8, 42.2, 25.6, 44.9],
+  IR: [25, 39.8, 44, 63.4],
+};
+
 export interface AddressForm {
   fields: readonly FieldSpec[];
   pin: PinMode;
@@ -175,8 +185,12 @@ export function validateAddress(country: DeliveryCountry, fields: Record<string,
   const hasLng = pin.lng !== undefined && pin.lng !== null;
   if (hasLat !== hasLng) issues.push({ path: "lat", message: "lat and lng must be given together" });
   else if (hasLat && hasLng) {
-    if (pin.lat! < -90 || pin.lat! > 90) issues.push({ path: "lat", message: "Latitude out of range" });
-    if (pin.lng! < -180 || pin.lng! > 180) issues.push({ path: "lng", message: "Longitude out of range" });
+    const badLat = pin.lat! < -90 || pin.lat! > 90;
+    const badLng = pin.lng! < -180 || pin.lng! > 180;
+    if (badLat) issues.push({ path: "lat", message: "Latitude out of range" });
+    if (badLng) issues.push({ path: "lng", message: "Longitude out of range" });
+    const [la0, la1, ln0, ln1] = COUNTRY_BBOX[country];
+    if (!badLat && !badLng && (pin.lat! < la0 || pin.lat! > la1 || pin.lng! < ln0 || pin.lng! > ln1)) issues.push({ path: "lat", message: "Pin is outside this country" });
   } else if (form.pin === "required") issues.push({ path: "lat", message: "A map pin is required for this country" });
   if (issues.length) return { ok: false, issues };
   return {

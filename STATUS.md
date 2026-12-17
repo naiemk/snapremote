@@ -14,3 +14,5 @@
 ## Follow-ups
 
 - DB roles: the app currently runs as the table owner, so append-only/no-delete triggers can be dropped by the app role. Hardening will split a migrate-owner role from a restricted app role.
+
+- TODO(staff sign-in): the back office uses a shared `BACKOFFICE_API_TOKEN`, so admin Settings/Areas are read-only (mutating server actions removed; changes go via API/MCP). Re-add the controls once staff sessions exist.

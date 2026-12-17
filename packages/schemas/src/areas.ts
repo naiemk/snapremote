@@ -60,6 +60,8 @@ export const updateServiceAreaRoute = defineRoute({
     id: uuid,
     name: localized.optional(),
     polygon: polygonSchema.nullish(),
+    /** Required when polygon is null: removing the polygon makes the area serve the whole country. */
+    wholeCountry: z.boolean().optional(),
     timezone: z.string().min(1).optional(),
     active: z.boolean().optional(),
   }),

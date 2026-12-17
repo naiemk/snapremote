@@ -164,5 +164,6 @@
   "weekday.3": "Wed",
   "weekday.4": "Thu",
   "weekday.5": "Fri",
+  "bo.readonly.note": "Changes via API/MCP until staff sign-in lands",
   "weekday.6": "Sat"
 }

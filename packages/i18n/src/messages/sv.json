@@ -164,5 +164,6 @@
   "weekday.3": "Ons",
   "weekday.4": "Tor",
   "weekday.5": "Fre",
+  "bo.readonly.note": "Ändringar sker via API/MCP tills personalinloggning finns",
   "weekday.6": "Lör"
 }

@@ -32,6 +32,8 @@ type Country = RecipientDto["countryCode"];
 type AddressRow = typeof addresses.$inferSelect;
 export const CONFIRM_LINK_TTL_MS = 7 * 24 * 3600 * 1000;
 export const hashConfirmToken = (t: string) => createHash("sha256").update(t).digest("hex");
+/** Audit view of an address: the fields and the pin (never the token). */
+const snapshot = (a: AddressRow) => ({ fields: a.fields, lat: a.lat, lng: a.lng, pinAccuracyM: a.pinAccuracyM, confirmedAt: a.confirmedAt });
 const num = (v: string | null) => (v === null ? null : Number(v));
 
 function userId(p: Principal | null): string {
@@ -203,6 +205,7 @@ export const recipientRoutes: RouteImpl[] = [
     tags: ["recipients"],
     handler: async ({ db, input, principal }) => {
       const r = await ownRecipient(db, userId(principal), input.id);
+      await assertEnabled(db, r.countryCode);
       const now = new Date();
       await db.update(addresses).set({ archivedAt: now, confirmTokenHash: null, confirmTokenExpiresAt: null }).where(and(eq(addresses.recipientId, r.id), isNull(addresses.archivedAt)));
       await db.update(recipients).set({ archivedAt: now }).where(eq(recipients.id, r.id));
@@ -266,6 +269,7 @@ export const recipientRoutes: RouteImpl[] = [
     tags: ["recipients"],
     handler: async ({ db, input, principal }) => {
       const a = await ownAddress(db, userId(principal), input.id);
+      await assertEnabled(db, a.countryCode);
       await db.update(addresses).set({ archivedAt: new Date(), confirmTokenHash: null, confirmTokenExpiresAt: null }).where(eq(addresses.id, a.id));
       return { id: a.id, archived: true as const };
     },
@@ -302,6 +306,8 @@ export const recipientRoutes: RouteImpl[] = [
 
   implement(getConfirmRoute, {
     tags: ["confirm"],
+    mcp: false, // secret-link flow for the recipient, not an agent tool
+    readOnly: true,
     handler: async ({ db, input }) => {
       const { a, r } = await byToken(db, input.token);
       return {
@@ -318,6 +324,7 @@ export const recipientRoutes: RouteImpl[] = [
 
   implement(submitConfirmRoute, {
     tags: ["confirm"],
+    mcp: false,
     handler: async ({ db, input }) => {
       const { a } = await byToken(db, input.token);
       const country = a.countryCode as Country;
@@ -345,7 +352,19 @@ export const recipientRoutes: RouteImpl[] = [
       if (!done) throw new ApiError(404, "link_invalid", "This link is invalid or was already used");
       return { confirmed: true as const, addressId: a.id, corrected: Boolean(input.fields) || pinGiven };
     },
-    audit: { action: "address.confirm_by_link", entityType: "address", entityId: (_i, o) => o.addressId, after: (o) => ({ corrected: o.corrected }) },
+    audit: {
+      action: "address.confirm_by_link",
+      entityType: "address",
+      entityId: (_i, o) => o.addressId,
+      before: async ({ db, input }) => {
+        const [a] = await db.select().from(addresses).where(eq(addresses.confirmTokenHash, hashConfirmToken(input.token))).limit(1);
+        return a ? snapshot(a) : null;
+      },
+      after: async (o, _i, { db }) => {
+        const [a] = await db.select().from(addresses).where(eq(addresses.id, o.addressId)).limit(1);
+        return a ? snapshot(a) : null;
+      },
+    },
   }),
 ];
 

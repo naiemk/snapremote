@@ -51,6 +51,8 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
   const call = (method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, headers: Record<string, string>, payload?: unknown) =>
     app.inject({ method, url, headers: { origin: BASE, ...headers }, ...(payload === undefined ? {} : { payload: payload as object }) });
   const as = (cookie: string) => ({ cookie });
+  const lookup = (token: string) => call("POST", "/v1/confirm/lookup", {}, { token });
+  const submit = (token: string, body: object = {}) => call("POST", "/v1/confirm", {}, { token, ...body });
 
   const US = { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" };
   const IR = { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" };
@@ -186,7 +188,7 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     expect(after.unavailableCount).toBeGreaterThanOrEqual(1);
     expect((await call("POST", "/v1/recipients", as(alice), { name: "A", countryCode: "IR" })).json().code).toBe("country_disabled");
     expect((await call("GET", `/v1/recipients/${rid}`, as(alice))).json().code).toBe("country_disabled");
-    expect((await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 1, lng: 1 })).json().code).toBe("country_disabled");
+    expect((await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4 })).json().code).toBe("country_disabled");
 
     await call("PATCH", "/v1/admin/countries/IR", admin, { enabled: true, reason: "back on" });
     expect((await call("GET", "/v1/recipients", as(alice))).json().recipients.some((r: { id: string }) => r.id === rid)).toBe(true);
@@ -201,13 +203,13 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     expect(stored!.confirmTokenHash).toBe(hashConfirmToken(link.token));
     expect(stored!.confirmTokenHash).not.toContain(link.token);
 
-    const page = await call("GET", `/v1/confirm/${link.token}`, {});
+    const page = await lookup(link.token);
     expect(page.statusCode).toBe(200);
     expect(page.json()).toMatchObject({ recipientName: "Mom", countryCode: "IR", mapPin: "required", lat: 35.7 });
-    expect((await call("GET", `/v1/confirm/${"x".repeat(43)}`, {})).statusCode).toBe(404);
+    expect((await lookup("x".repeat(43))).statusCode).toBe(404);
 
     // Iran needs a pin: correcting to no pin is not possible, so give a corrected one.
-    const done = await call("POST", `/v1/confirm/${link.token}`, {}, { fields: { ...IR, plaque: "14" }, lat: 35.71, lng: 51.41, pinAccuracyM: 8 });
+    const done = await submit(link.token, { fields: { ...IR, plaque: "14" }, lat: 35.71, lng: 51.41, pinAccuracyM: 8 });
     expect(done.statusCode).toBe(200);
     expect(done.json()).toMatchObject({ confirmed: true, corrected: true, addressId: a.id });
     const [after] = await db.select().from(addresses).where(eq(addresses.id, a.id));
@@ -215,8 +217,8 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     expect(after!.confirmTokenHash).toBeNull();
     expect((after!.fields as Record<string, string>).plaque).toBe("14");
 
-    expect((await call("POST", `/v1/confirm/${link.token}`, {}, {})).statusCode).toBe(404);
-    expect((await call("GET", `/v1/confirm/${link.token}`, {})).statusCode).toBe(404);
+    expect((await submit(link.token, {})).statusCode).toBe(404);
+    expect((await lookup(link.token)).statusCode).toBe(404);
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.action, "address.confirm_by_link"), eq(auditLog.entityId, a.id)));
     expect(audit!.actorId).toBeNull();
     const created = await db.select().from(auditLog).where(and(eq(auditLog.action, "address.confirm_link_create"), eq(auditLog.entityId, a.id)));
@@ -225,20 +227,88 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     // Confirm as-is, then expiry and replacement.
     const l2 = (await call("POST", `/v1/addresses/${a.id}/confirm-link`, as(alice), {})).json();
     const l3 = (await call("POST", `/v1/addresses/${a.id}/confirm-link`, as(alice), {})).json();
-    expect((await call("GET", `/v1/confirm/${l2.token}`, {})).statusCode).toBe(404);
+    expect((await lookup(l2.token)).statusCode).toBe(404);
     await db.update(addresses).set({ confirmTokenExpiresAt: new Date(Date.now() - 1000) }).where(eq(addresses.id, a.id));
-    expect((await call("GET", `/v1/confirm/${l3.token}`, {})).statusCode).toBe(410);
-    expect((await call("POST", `/v1/confirm/${l3.token}`, {}, {})).statusCode).toBe(410);
+    expect((await lookup(l3.token)).statusCode).toBe(410);
+    expect((await submit(l3.token, {})).statusCode).toBe(410);
     await db.update(addresses).set({ confirmTokenExpiresAt: new Date(Date.now() + 60_000) }).where(eq(addresses.id, a.id));
-    const asIs = await call("POST", `/v1/confirm/${l3.token}`, {}, {});
+    const asIs = await submit(l3.token);
     expect(asIs.json()).toMatchObject({ confirmed: true, corrected: false });
 
     // Invalid correction keeps the token usable; disabled country blocks it.
     const l4 = (await call("POST", `/v1/addresses/${a.id}/confirm-link`, as(alice), {})).json();
-    expect((await call("POST", `/v1/confirm/${l4.token}`, {}, { fields: { ...IR, postalCode: "12" } })).statusCode).toBe(400);
+    expect((await submit(l4.token, { fields: { ...IR, postalCode: "12" } })).statusCode).toBe(400);
     await call("PATCH", "/v1/admin/countries/IR", admin, { enabled: false, reason: "test off" });
-    expect((await call("GET", `/v1/confirm/${l4.token}`, {})).json().code).toBe("country_disabled");
+    // Switching a country off also destroys its pending links.
+    expect((await lookup(l4.token)).json().code).toBe("link_invalid");
+    const [cleared] = await db.select().from(addresses).where(eq(addresses.id, a.id));
+    expect(cleared!.confirmTokenHash).toBeNull();
+    expect(cleared!.confirmTokenExpiresAt).toBeNull();
     await call("PATCH", "/v1/admin/countries/IR", admin, { enabled: true, reason: "test on" });
-    expect((await call("POST", `/v1/confirm/${l4.token}`, {}, {})).statusCode).toBe(200);
+    expect((await submit(l4.token, {})).statusCode).toBe(404);
+  });
+  it("kill switch also blocks address update and archive (recipient archive too)", async () => {
+    const rid = await newRecipient(alice, "IR", "09123456789");
+    const a = (await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4 })).json();
+    await call("PATCH", "/v1/admin/countries/IR", admin, { enabled: false, reason: "test off" });
+    try {
+      expect((await call("PATCH", `/v1/addresses/${a.id}`, as(alice), { fields: IR, lat: 35.7, lng: 51.4 })).json().code).toBe("country_disabled");
+      expect((await call("DELETE", `/v1/addresses/${a.id}`, as(alice))).json().code).toBe("country_disabled");
+      expect((await call("DELETE", `/v1/recipients/${rid}`, as(alice))).json().code).toBe("country_disabled");
+      expect((await call("GET", `/v1/addresses/${a.id}/service-area`, as(alice))).json().code).toBe("country_disabled");
+    } finally {
+      await call("PATCH", "/v1/admin/countries/IR", admin, { enabled: true, reason: "test on" });
+    }
+    expect((await call("DELETE", `/v1/addresses/${a.id}`, as(alice))).statusCode).toBe(200);
+  });
+
+  it("two concurrent confirm submissions: exactly one succeeds", async () => {
+    const rid = await newRecipient(alice, "US");
+    const a = (await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "US", fields: US })).json();
+    const link = (await call("POST", `/v1/addresses/${a.id}/confirm-link`, as(alice), {})).json();
+    const results = await Promise.all([submit(link.token), submit(link.token)]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 404]);
+    const confirms = await db.select().from(auditLog).where(and(eq(auditLog.action, "address.confirm_by_link"), eq(auditLog.entityId, a.id)));
+    expect(confirms).toHaveLength(1);
+  });
+
+  it("confirm audit stores before/after fields and pin; token is not in the log", async () => {
+    const rid = await newRecipient(alice, "IR", "09123456789");
+    const a = (await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4 })).json();
+    const link = (await call("POST", `/v1/addresses/${a.id}/confirm-link`, as(alice), {})).json();
+    expect((await submit(link.token, { fields: { ...IR, plaque: "99" }, lat: 35.72, lng: 51.42 })).statusCode).toBe(200);
+    const [row] = await db.select().from(auditLog).where(and(eq(auditLog.action, "address.confirm_by_link"), eq(auditLog.entityId, a.id)));
+    expect(row!.before).toMatchObject({ fields: { plaque: "12" }, lat: "35.700000", confirmedAt: null });
+    expect(row!.after).toMatchObject({ fields: { plaque: "99" }, lat: "35.720000" });
+    expect(JSON.stringify([row!.before, row!.after, row!.action, row!.entityId])).not.toContain(link.token);
+  });
+
+  it("rejects pins outside the country", async () => {
+    const rid = await newRecipient(alice, "IR", "09123456789");
+    const res = await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 1, lng: 1 });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.stringify(res.json())).toContain("outside this country");
+  });
+
+  it("emptying a polygon needs an explicit wholeCountry flag", async () => {
+    const poly = { type: "Polygon", coordinates: [[[10.0, 56.0], [10.5, 56.0], [10.5, 56.5], [10.0, 56.5], [10.0, 56.0]]] };
+    const id = (await call("POST", "/v1/admin/service-areas", staff, { countryCode: "SE", slug: "polygon-guard", name: { en: "G" }, polygon: poly })).json().id as string;
+    expect((await call("PATCH", `/v1/admin/service-areas/${id}`, staff, { polygon: null })).json().code).toBe("whole_country_required");
+    const ok = await call("PATCH", `/v1/admin/service-areas/${id}`, staff, { polygon: null, wholeCountry: true });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().polygon).toBeNull();
+    await call("PATCH", `/v1/admin/service-areas/${id}`, staff, { active: false });
+  });
+
+  it("confirm endpoints are rate limited per IP", async () => {
+    const limited = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, rateLimit: true });
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 25; i++) codes.push((await limited.inject({ method: "POST", url: "/v1/confirm/lookup", payload: { token: "x".repeat(43) } })).statusCode);
+      expect(codes.slice(0, 20).every((c) => c === 404)).toBe(true);
+      expect(codes).toContain(429);
+    } finally {
+      await limited.close();
+    }
   });
 });

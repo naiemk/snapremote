@@ -8,9 +8,5 @@ export default {
   output: "standalone",
   outputFileTracingRoot: path.join(here, "../../"),
   transpilePackages: ["@snapremote/ui", "@snapremote/i18n"],
-  async rewrites() {
-    const api = (process.env.API_URL ?? "http://localhost:3000").replace(/\/$/, "")
-    return [{ source: "/v1/:path*", destination: `${api}/v1/:path*` }]
-  },
   poweredByHeader: false,
 }

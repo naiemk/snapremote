@@ -7,7 +7,7 @@ import {
   updateServiceAreaRoute,
   type ServiceAreaDto,
 } from "@snapremote/schemas";
-import { countries, deliveryDays, deliveryWindows, serviceAreas } from "@snapremote/db";
+import { addresses, countries, deliveryDays, deliveryWindows, serviceAreas } from "@snapremote/db";
 import { asc, eq } from "drizzle-orm";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
@@ -87,6 +87,9 @@ export const areaRoutes: RouteImpl[] = [
     tags: ["service-areas"],
     handler: async ({ db, input }) => {
       await one(db, input.id);
+      if (input.polygon === null && input.wholeCountry !== true) {
+        throw new ApiError(400, "whole_country_required", "polygon: null makes the area cover the whole country; pass wholeCountry: true to confirm");
+      }
       const set: Partial<typeof serviceAreas.$inferInsert> = {};
       if (input.name !== undefined) set.name = input.name;
       if (input.polygon !== undefined) set.polygon = input.polygon;
@@ -124,9 +127,15 @@ export const areaRoutes: RouteImpl[] = [
 
   implement(setCountryEnabledRoute, {
     tags: ["countries"],
+    // Kill switch: human admins only, never an agent tool.
+    mcp: false,
     handler: async ({ db, input }) => {
       const [row] = await db.update(countries).set({ enabled: input.enabled }).where(eq(countries.code, input.code)).returning();
       if (!row) throw new ApiError(404, "not_found", "Country not found");
+      // Pending confirm links must not outlive the switch.
+      if (!input.enabled) {
+        await db.update(addresses).set({ confirmTokenHash: null, confirmTokenExpiresAt: null }).where(eq(addresses.countryCode, input.code));
+      }
       return { code: row.code, enabled: row.enabled };
     },
     audit: {

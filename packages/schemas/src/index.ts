@@ -50,7 +50,7 @@ export type Scope = (typeof ALL_SCOPES)[number];
 export const scopeSchema = z.enum(ALL_SCOPES);
 
 /** Scopes that API tokens can never hold: human-only administration. */
-export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage"];
+export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write"];
 
 /** Role -> permission map. Code, not data: change it in review. */
 export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {

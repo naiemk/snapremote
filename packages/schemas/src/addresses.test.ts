@@ -88,6 +88,6 @@ describe("IR", () => {
     const r = validateAddress("IR", { ...ok, postalCode: "۱۲۳۴۵۶۷۸۹۰" }, pin);
     expect(r.ok && r.fields.postalCode).toBe("1234567890");
   });
-  it("requires plaque", () => expect(bad(validateAddress("IR", { ...ok, plaque: "" }, { lat: 1, lng: 1 }))).toContain("fields.plaque"));
+  it("requires plaque", () => expect(bad(validateAddress("IR", { ...ok, plaque: "" }, { lat: 35.7, lng: 51.4 }))).toContain("fields.plaque"));
   it("phone", () => expect(normalisePhone("0912 345 6789", "IR")).toBe("+989123456789"));
 });
