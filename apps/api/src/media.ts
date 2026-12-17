@@ -7,6 +7,11 @@ import { ApiError } from "./errors.js";
 /** Where renditions live. Read at call time so tests can point it at a temp dir. */
 export const uploadDir = (): string => process.env.UPLOAD_DIR || "/data/uploads";
 
+// Bound decoder memory and CPU: no libvips cache, one worker thread, 40 MP input cap.
+sharp.cache(false);
+sharp.concurrency(1);
+const MAX_PIXELS = 40_000_000;
+
 const ALLOWED_FORMATS = new Set(["jpeg", "png", "webp", "gif", "avif"]);
 
 export interface Rendition {
@@ -30,9 +35,11 @@ export const renditionPath = (id: string, size: MediaSize) => `${id}/${size}.web
 export async function processImage(id: string, data: Buffer): Promise<ProcessedImage> {
   if (data.length === 0) throw new ApiError(400, "invalid_image", "Empty file");
   if (data.length > MAX_UPLOAD_BYTES) throw new ApiError(413, "file_too_large", "Images are limited to 10 MB");
+  // Decode once (EXIF-rotated); each rendition resizes its own clone of this pipeline.
+  const base = sharp(data, { limitInputPixels: MAX_PIXELS }).rotate();
   let meta: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
   try {
-    meta = await sharp(data, { limitInputPixels: 100_000_000 }).metadata();
+    meta = await base.metadata();
   } catch {
     throw new ApiError(400, "invalid_image", "The file is not a readable image");
   }
@@ -44,8 +51,8 @@ export async function processImage(id: string, data: Buffer): Promise<ProcessedI
   try {
     const variants: Rendition[] = [];
     for (const size of MEDIA_SIZES) {
-      const { data: out, info } = await sharp(data, { limitInputPixels: 100_000_000 })
-        .rotate()
+      const { data: out, info } = await base
+        .clone()
         .resize({ width: size, withoutEnlargement: true })
         .webp({ quality: 80 })
         .toBuffer({ resolveWithObject: true });

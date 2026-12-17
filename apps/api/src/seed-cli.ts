@@ -2,6 +2,14 @@ import { createDb } from "@snapremote/db";
 import { loadConfig } from "./config.js";
 import { seedBootstrapAdmin, seedDemoCatalog } from "./seed.js";
 
+if (process.env.NODE_ENV === "production") {
+  // Demo data must never reach a production database, whatever the flags say.
+  if (process.env.SEED_DEMO_CATALOG === "1") {
+    console.error("refusing to seed the demo catalog when NODE_ENV=production");
+    process.exit(1);
+  }
+}
+
 const config = loadConfig();
 if (!config.BOOTSTRAP_ADMIN_EMAIL || !config.BOOTSTRAP_ADMIN_PASSWORD) {
   console.log("BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD not set; nothing to seed");

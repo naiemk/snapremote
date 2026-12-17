@@ -18,18 +18,25 @@ export async function registerMediaHttp(app: FastifyInstance, db: Db): Promise<v
   await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5 } });
 
   app.post("/v1/admin/media", { preHandler: requireScope(uploadMediaImpl.def.scope), schema: { tags: ["media"], consumes: ["multipart/form-data"] } }, async (req) => {
-    const file = await req.file();
-    if (!file) throw new ApiError(400, "validation_error", 'Multipart field "file" is required');
-    if (!file.mimetype.startsWith("image/")) {
-      await file.toBuffer().catch(() => undefined);
-      throw new ApiError(400, "invalid_image", "Only image uploads are accepted");
+    // Read every part: field order must not matter (fields sent after the file used to be dropped).
+    let buf: Buffer | undefined;
+    let filename: string | undefined;
+    const fields: Record<string, string> = {};
+    for await (const part of req.parts()) {
+      if (part.type === "file") {
+        const data = await part.toBuffer();
+        if (part.file.truncated) throw new ApiError(413, "file_too_large", "Images are limited to 10 MB");
+        if (!part.mimetype.startsWith("image/")) throw new ApiError(400, "invalid_image", "Only image uploads are accepted");
+        if (part.fieldname === "file") {
+          buf = data;
+          filename = part.filename.slice(0, 200);
+        }
+      } else if (typeof part.value === "string") {
+        fields[part.fieldname] = part.value;
+      }
     }
-    const buf = await file.toBuffer();
-    if (file.file.truncated) throw new ApiError(413, "file_too_large", "Images are limited to 10 MB");
-    const field = (name: string) => {
-      const f = file.fields[name] as { value?: unknown } | undefined;
-      return typeof f?.value === "string" && f.value ? f.value : undefined;
-    };
+    if (!buf) throw new ApiError(400, "validation_error", 'Multipart field "file" is required');
+    const field = (name: string) => fields[name] || undefined;
     let alt: unknown = {};
     const rawAlt = field("alt");
     if (rawAlt) {
@@ -39,7 +46,7 @@ export async function registerMediaHttp(app: FastifyInstance, db: Db): Promise<v
         throw new ApiError(400, "validation_error", "alt must be a JSON object");
       }
     }
-    return invoke(uploadMediaImpl, { db, principal: req.principal ?? null }, { filename: file.filename, dataBase64: buf.toString("base64"), alt, productId: field("productId") });
+    return invoke(uploadMediaImpl, { db, principal: req.principal ?? null }, { filename, dataBase64: buf.toString("base64"), alt, productId: field("productId") });
   });
 
   app.get<{ Params: { id: string; size: string } }>("/v1/media/:id/:size", { schema: { hide: true } }, async (req, reply) => {

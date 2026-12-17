@@ -303,7 +303,7 @@ export const setVariantPriceRoute = defineRoute({
   path: "/v1/admin/variants/:id/prices/:priceListId",
   input: z.object({ id: uuid, priceListId: uuid, amountMinor: minorSchema }),
   output: variantSchema,
-  scope: "catalog:write",
+  scope: "pricing:propose",
 });
 export const removeVariantPriceRoute = defineRoute({
   name: "remove_variant_price",
@@ -311,7 +311,7 @@ export const removeVariantPriceRoute = defineRoute({
   path: "/v1/admin/variants/:id/prices/:priceListId",
   input: z.object({ id: uuid, priceListId: uuid }),
   output: variantSchema,
-  scope: "catalog:write",
+  scope: "pricing:propose",
 });
 export const listPriceListsRoute = defineRoute({
   name: "list_price_lists",
@@ -329,10 +329,17 @@ export const createPriceListRoute = defineRoute({
     name: z.string().min(1).max(100),
     currency: currencySchema,
     countryCode: countryCodeSchema.nullish(),
-    status: z.enum(["draft", "published"]).default("published"),
   }),
   output: priceListAdminSchema,
-  scope: "catalog:write",
+  scope: "pricing:propose",
+});
+export const publishPriceListRoute = defineRoute({
+  name: "publish_price_list",
+  method: "POST",
+  path: "/v1/admin/price-lists/:id/publish",
+  input: z.object({ id: uuid }),
+  output: priceListAdminSchema,
+  scope: "pricing:publish",
 });
 
 // ---- media (staff) ------------------------------------------------------------------------------------

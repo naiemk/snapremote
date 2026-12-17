@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, createDb, runMigrations } from "@snapremote/db";
-import { eq } from "drizzle-orm";
+import { apiTokens, auditLog, countries, createDb, runMigrations } from "@snapremote/db";
+import { eq, sql } from "drizzle-orm";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +38,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
   let writer: Record<string, string>;
   let reader: Record<string, string>;
   let mediaWriter: Record<string, string>;
+  let opsLike: Record<string, string>;
 
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();
@@ -52,7 +53,8 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     db = d.db;
     close = d.close;
     app = await buildApp({ db, logLevel: "silent", devMode: true, rateLimit: false });
-    writer = await tokenHeaders(["catalog:read", "catalog:write", "media:write"]);
+    writer = await tokenHeaders(["catalog:read", "catalog:write", "media:write", "pricing:propose", "pricing:publish"]);
+    opsLike = await tokenHeaders(["catalog:read", "catalog:write", "media:write"]);
     reader = await tokenHeaders(["catalog:read"]);
     mediaWriter = await tokenHeaders(["media:write"]);
   }, 120_000);
@@ -102,6 +104,8 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     const pl = await call("POST", "/v1/admin/price-lists", { name: "USD global", currency: "USD" });
     expect(pl.statusCode).toBe(200);
     priceListId = pl.json().id;
+    expect(pl.json().status).toBe("draft");
+    expect((await call("POST", "/v1/admin/price-lists", { name: "x", currency: "USD" }, opsLike)).statusCode).toBe(403);
     expect((await call("GET", "/v1/admin/price-lists")).json().priceLists.length).toBeGreaterThan(0);
   });
 
@@ -129,6 +133,15 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
 
     const priced = await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 899 });
     expect(priced.json().prices).toEqual([{ priceListId, amountMinor: 899, currency: "USD" }]);
+    expect((await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 1 }, opsLike)).statusCode).toBe(403);
+    expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`, undefined, opsLike)).statusCode).toBe(403);
+    expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`, undefined, opsLike)).statusCode).toBe(403);
+    const pubList = await call("POST", `/v1/admin/price-lists/${priceListId}/publish`);
+    expect(pubList.json()).toMatchObject({ status: "published", version: 2 });
+    // published lists are immutable
+    expect((await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 1 })).statusCode).toBe(409);
+    expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`)).statusCode).toBe(409);
+    expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`)).statusCode).toBe(409);
 
     const audits = await db.select().from(auditLog).where(eq(auditLog.entityId, productId));
     expect(audits.map((a) => a.action)).toContain("product.create");
@@ -191,12 +204,14 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     const se = await call("POST", "/v1/admin/price-lists", { name: "SEK", currency: "SEK", countryCode: "SE" });
     await call("PATCH", `/v1/admin/products/${productId}`, { countries: ["US", "SE"] });
     await call("PUT", `/v1/admin/variants/${variantId}/prices/${se.json().id}`, { amountMinor: 9900 });
+    await call("POST", `/v1/admin/price-lists/${se.json().id}/publish`);
     expect((await pub("country=SE&locale=sv")).json().products[0].priceFrom).toEqual({ amountMinor: 9900, currency: "SEK" });
     expect((await pub("country=US")).json().products[0].priceFrom.currency).toBe("USD");
 
     const draft = await call("POST", "/v1/admin/products", { slug: "machine", translations: [{ locale: "en", name: "Machine", approved: false }], countries: ["US"], variants: [{ sku: "M-1" }] });
     const v = draft.json().variants[0].id;
-    await call("PUT", `/v1/admin/variants/${v}/prices/${priceListId}`, { amountMinor: 100 });
+    const dl = (await call("POST", "/v1/admin/price-lists", { name: "scratch", currency: "USD" })).json().id;
+    await call("PUT", `/v1/admin/variants/${v}/prices/${dl}`, { amountMinor: 100 });
     expect((await call("POST", `/v1/admin/products/${draft.json().id}/publish`)).statusCode).toBe(422);
   });
 
@@ -248,13 +263,83 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
   });
 
   it("exposes every catalog action as an MCP tool", () => {
-    const principal = { type: "token", id: "x", email: null, roles: [], scopes: ["catalog:read", "catalog:write", "media:write"] } as never;
+    const principal = { type: "token", id: "x", email: null, roles: [], scopes: ["catalog:read", "catalog:write", "media:write", "pricing:propose"] } as never;
     const names = toolList(routeImpls, principal).map((t) => t.name);
     for (const n of ["create_product", "update_product", "publish_product", "set_variant_price", "upload_media", "set_product_media", "browse_products", "create_category"]) {
       expect(names).toContain(n);
     }
     expect(toolList(routeImpls, null).map((t) => t.name)).toEqual(expect.arrayContaining(["browse_products", "browse_product", "browse_categories"]));
     expect(toolList(routeImpls, null).map((t) => t.name)).not.toContain("create_product");
+  });
+
+  it("rejects category cycles and survives an existing one", async () => {
+    const mk = async (slug: string, parentId?: string) => (await call("POST", "/v1/admin/categories", { slug, name: { en: slug }, parentId })).json().id as string;
+    const a = await mk("cyc-a");
+    const b = await mk("cyc-b", a);
+    const c = await mk("cyc-c", b);
+    expect((await call("PATCH", `/v1/admin/categories/${a}`, { parentId: b })).statusCode).toBe(400);
+    expect((await call("PATCH", `/v1/admin/categories/${a}`, { parentId: c })).statusCode).toBe(400);
+    expect((await call("PATCH", `/v1/admin/categories/${a}`, { parentId: a })).statusCode).toBe(400);
+    // force a cycle straight in the DB: the public tree must still answer
+    await db.execute(sql`update categories set parent_id = ${b} where id = ${a}`);
+    expect((await app.inject({ url: "/v1/catalog/categories?country=US" })).statusCode).toBe(200);
+    await db.execute(sql`update categories set parent_id = null where id = ${a}`);
+  });
+
+  it("two concurrent updates with the same version: one wins, one gets 409", async () => {
+    const cur = (await call("GET", `/v1/admin/products/${productId}`)).json();
+    const rs = await Promise.all([
+      call("PATCH", `/v1/admin/products/${productId}`, { version: cur.version, perishable: true }),
+      call("PATCH", `/v1/admin/products/${productId}`, { version: cur.version, perishable: false }),
+    ]);
+    expect(rs.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect((await call("GET", `/v1/admin/products/${productId}`)).json().version).toBe(cur.version + 1);
+  });
+
+  it("prices every variant of a product from one price list", async () => {
+    const p = (await call("POST", "/v1/admin/products", { slug: "one-list", translations: [{ locale: "en", name: "One list" }], countries: ["US"], variants: [{ sku: "OL-1" }, { sku: "OL-2" }] })).json();
+    const [v1, v2] = p.variants.map((v: { id: string }) => v.id);
+    const lo = (await call("POST", "/v1/admin/price-lists", { name: "OL-lo", currency: "USD", countryCode: "US" })).json().id;
+    const hi = (await call("POST", "/v1/admin/price-lists", { name: "OL-hi", currency: "USD" })).json().id;
+    await call("PUT", `/v1/admin/variants/${v1}/prices/${lo}`, { amountMinor: 500 });
+    await call("PUT", `/v1/admin/variants/${v2}/prices/${hi}`, { amountMinor: 100 });
+    await call("PUT", `/v1/admin/variants/${v1}/prices/${hi}`, { amountMinor: 900 });
+    await call("POST", `/v1/admin/price-lists/${lo}/publish`);
+    await call("POST", `/v1/admin/price-lists/${hi}/publish`);
+    await call("POST", `/v1/admin/products/${p.id}/publish`);
+    const shown = (await app.inject({ url: "/v1/catalog/products/one-list?country=US" })).json();
+    // the US list wins and only prices v1; v2 is not mixed in from the global list
+    expect(shown.variants.map((v: { sku: string; price: { amountMinor: number } }) => [v.sku, v.price.amountMinor])).toEqual([["OL-1", 500]]);
+    await call("DELETE", `/v1/admin/products/${p.id}`);
+  });
+
+  it("a disabled country shows nothing through REST and MCP", async () => {
+    const seen = async () => (await app.inject({ url: "/v1/catalog/products?country=SE&locale=sv" })).json().total as number;
+    expect(await seen()).toBeGreaterThan(0);
+    await db.update(countries).set({ enabled: false }).where(eq(countries.code, "SE"));
+    try {
+      expect(await seen()).toBe(0);
+      expect((await app.inject({ url: "/v1/catalog/products/olive-oil?country=SE" })).statusCode).toBe(404);
+      expect((await app.inject({ url: "/v1/catalog/categories?country=SE" })).json().categories).toEqual([]);
+      const mcp = async (name: string, args: object) =>
+        (await app.inject({ method: "POST", url: "/mcp", headers: { ...reader, "content-type": "application/json", accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } } })).json();
+      const r = await mcp("browse_products", { country: "SE", locale: "sv" });
+      expect(r.result.structuredContent.total).toBe(0);
+      expect((await mcp("browse_product", { slug: "olive-oil", country: "SE" })).result.isError).toBe(true);
+    } finally {
+      await db.update(countries).set({ enabled: true }).where(eq(countries.code, "SE"));
+    }
+    expect(await seen()).toBeGreaterThan(0);
+  });
+
+  it("media upload accepts fields after the file", async () => {
+    const fd = new FormData();
+    fd.append("file", new Blob([new Uint8Array(await png(20, 20))], { type: "image/png" }), "a.png");
+    fd.append("productId", productId);
+    const res = new Response(fd);
+    const r = await app.inject({ method: "POST", url: "/v1/admin/media", payload: Buffer.from(await res.arrayBuffer()), headers: { ...writer, "content-type": res.headers.get("content-type")! } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().productId).toBe(productId);
   });
 
   it("archives products out of the public catalog", async () => {

@@ -1,6 +1,6 @@
 import { accounts, categories, priceLists, prices, productCountries, productTranslations, productVariants, products, staffRoles, users, type Db } from "@snapremote/db";
 import { hashPassword } from "better-auth/crypto";
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 
 /**
  * Creates the bootstrap admin when no staff user exists. The account has no TOTP yet:
@@ -83,7 +83,7 @@ export async function seedDemoCatalog(db: Db): Promise<"seeded" | "skipped"> {
     }
     const [pl] = await tx
       .insert(priceLists)
-      .values({ name: "Demo USD", currency: "USD", status: "published", publishedAt: new Date() })
+      .values({ name: "Demo USD", currency: "USD", status: "draft" })
       .returning({ id: priceLists.id });
     for (const sp of SEED_PRODUCTS) {
       const [p] = await tx
@@ -95,6 +95,10 @@ export async function seedDemoCatalog(db: Db): Promise<"seeded" | "skipped"> {
       const [v] = await tx.insert(productVariants).values({ productId: p!.id, sku: sp.sku, name: sp.variant, weightG: sp.weightG }).returning({ id: productVariants.id });
       await tx.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(sp.cents), currency: "USD" });
     }
+    await tx
+      .update(priceLists)
+      .set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` })
+      .where(eq(priceLists.id, pl!.id));
   });
   return "seeded";
 }

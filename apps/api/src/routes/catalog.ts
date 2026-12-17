@@ -16,6 +16,7 @@ import {
   publicGetProductRoute,
   publicListCategoriesRoute,
   publicListProductsRoute,
+  publishPriceListRoute,
   publishProductRoute,
   removeVariantPriceRoute,
   setProductMediaRoute,
@@ -46,7 +47,7 @@ import {
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
-import { processImage, removeImageFiles } from "../media.js";
+import { processImage, removeImageFiles, type ProcessedImage } from "../media.js";
 import { implement, type RouteImpl } from "../registry.js";
 
 type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
@@ -206,6 +207,14 @@ async function touchProduct(db: DbExec, id: string) {
   await db.update(products).set(bump()).where(eq(products.id, id));
 }
 
+/** Locks the price list row and refuses anything but a draft: published lists are immutable (409). */
+async function draftListForUpdate(db: DbExec, id: string): Promise<Row<typeof priceLists>> {
+  const [list] = await db.select().from(priceLists).where(eq(priceLists.id, id)).limit(1).for("update");
+  if (!list) throw new ApiError(404, "not_found", "Price list not found");
+  if (list.status !== "draft") throw new ApiError(409, "price_list_not_draft", "Only draft price lists can be edited");
+  return list;
+}
+
 async function productIdOfVariant(db: DbExec, variantId: string): Promise<string> {
   const [v] = await db.select({ p: productVariants.productId }).from(productVariants).where(eq(productVariants.id, variantId)).limit(1);
   if (!v) throw new ApiError(404, "not_found", "Variant not found");
@@ -247,12 +256,13 @@ async function publicDtos(db: DbExec, ids: string[], country: string, locale: Lo
   for (const p of b.products) {
     const picked = pickLocale(b.translations.get(p.id) ?? [], locale);
     if (!picked) continue;
+    // One price list per product: the highest-priority list that prices any active variant.
+    const active = (b.variants.get(p.id) ?? []).filter((v) => v.active);
+    const list = lists.find((l) => active.some((v) => (b.prices.get(v.id) ?? []).some((x) => x.priceListId === l.id)));
+    if (!list) continue;
     const variants = [];
-    for (const v of b.variants.get(p.id) ?? []) {
-      if (!v.active) continue;
-      const vps = b.prices.get(v.id) ?? [];
-      const list = lists.find((l) => vps.some((x) => x.priceListId === l.id));
-      const pr = list && vps.find((x) => x.priceListId === list.id);
+    for (const v of active) {
+      const pr = (b.prices.get(v.id) ?? []).find((x) => x.priceListId === list.id);
       if (!pr) continue;
       variants.push({
         id: v.id,
@@ -282,11 +292,12 @@ async function publicDtos(db: DbExec, ids: string[], country: string, locale: Lo
   return out;
 }
 
-/** Visible = published, not archived, available in the country, with an approved translation. */
+/** Visible = published, not archived, in an enabled country, available there, with an approved translation. */
 function visibleWhere(country: string): SQL {
   return and(
     eq(products.status, "published"),
     isNull(products.archivedAt),
+    sql`exists (select 1 from countries c where c.code = ${country} and c.enabled)`,
     sql`exists (select 1 from product_countries pc where pc.product_id = ${products.id} and pc.country_code = ${country} and pc.available)`,
     sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and pt.approved)`,
     sql`exists (select 1 from product_variants pv join prices pr on pr.variant_id = pv.id join price_lists pl on pl.id = pr.price_list_id
@@ -321,41 +332,40 @@ async function setStatus(db: DbExec, id: string, status: "published" | "draft") 
 export const uploadMediaImpl = implement(uploadMediaRoute, {
   tags: ["media"],
   bodyLimit: Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 4096,
-  handler: async ({ db, input, principal }) => {
-    const data = Buffer.from(input.dataBase64, "base64");
+  // Decoding and resizing run before any DB transaction opens, so a slow image never holds a connection.
+  prepare: async (input) => {
     const id = crypto.randomUUID();
+    return { id, img: await processImage(id, Buffer.from(input.dataBase64, "base64")) };
+  },
+  discard: async (prepared) => removeImageFiles((prepared as { id: string }).id),
+  handler: async ({ db, input, principal, prepared }) => {
+    const { id, img } = prepared as { id: string; img: ProcessedImage };
     if (input.productId) {
       const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, input.productId)).limit(1);
       if (!p) throw new ApiError(404, "not_found", "Product not found");
     }
-    const img = await processImage(id, data);
-    try {
-      let sort = 0;
-      if (input.productId) {
-        const [m] = await db.select({ s: sql<number>`coalesce(max(${media.sort}), -1) + 1` }).from(media).where(eq(media.productId, input.productId));
-        sort = Number(m?.s ?? 0);
-      }
-      const [row] = await db
-        .insert(media)
-        .values({
-          id,
-          path: `${id}/1280.webp`,
-          mime: img.mime,
-          width: img.width,
-          height: img.height,
-          variants: img.variants,
-          alt: input.alt,
-          productId: input.productId ?? null,
-          sort,
-          createdBy: principal?.type === "staff" ? principal.id : null,
-        })
-        .returning();
-      if (input.productId) await touchProduct(db, input.productId);
-      return mediaDto(row!);
-    } catch (err) {
-      await removeImageFiles(id);
-      throw err;
+    let sort = 0;
+    if (input.productId) {
+      const [m] = await db.select({ s: sql<number>`coalesce(max(${media.sort}), -1) + 1` }).from(media).where(eq(media.productId, input.productId));
+      sort = Number(m?.s ?? 0);
     }
+    const [row] = await db
+      .insert(media)
+      .values({
+        id,
+        path: `${id}/1280.webp`,
+        mime: img.mime,
+        width: img.width,
+        height: img.height,
+        variants: img.variants,
+        alt: input.alt,
+        productId: input.productId ?? null,
+        sort,
+        createdBy: principal?.type === "staff" ? principal.id : null,
+      })
+      .returning();
+    if (input.productId) await touchProduct(db, input.productId);
+    return mediaDto(row!);
   },
   audit: { action: "media.upload", entityType: "media", entityId: (_i, o) => o.id },
 });
@@ -378,6 +388,16 @@ export const catalogRouteImpls: RouteImpl[] = [
     tags: ["catalog"],
     handler: async ({ db, input }) => {
       if (input.parentId === input.id) throw new ApiError(400, "invalid_parent", "A category cannot be its own parent");
+      if (input.parentId) {
+        // Walk up from the new parent; reaching this category means the move would create a cycle.
+        const seen = new Set<string>();
+        for (let cur: string | null = input.parentId; cur && !seen.has(cur); ) {
+          if (cur === input.id) throw new ApiError(400, "invalid_parent", "A category cannot be moved under its own descendant");
+          seen.add(cur);
+          const [row] = await db.select({ p: categories.parentId }).from(categories).where(eq(categories.id, cur)).limit(1);
+          cur = row?.p ?? null;
+        }
+      }
       const set: Partial<typeof categories.$inferInsert> = { updatedAt: new Date() };
       if (input.slug !== undefined) set.slug = input.slug;
       if (input.parentId !== undefined) set.parentId = input.parentId;
@@ -487,7 +507,10 @@ export const catalogRouteImpls: RouteImpl[] = [
       if (input.unit !== undefined) set.unit = input.unit;
       if (input.perishable !== undefined) set.perishable = input.perishable;
       if (input.essential !== undefined) set.essential = input.essential;
-      await guarded(() => db.update(products).set({ ...set, ...bump() }).where(eq(products.id, input.id)), "Product slug");
+      // The version check is part of the UPDATE so two concurrent writers cannot both win.
+      const where = input.version !== undefined ? and(eq(products.id, input.id), eq(products.version, input.version)) : eq(products.id, input.id);
+      const updated = await guarded(() => db.update(products).set({ ...set, ...bump() }).where(where).returning({ id: products.id }), "Product slug");
+      if (updated.length === 0) throw new ApiError(409, "version_conflict", "Product changed concurrently; reload and retry");
       if (input.translations) await upsertTranslations(db, input.id, input.translations);
       if (input.countries) await guarded(() => setCountries(db, input.id, input.countries!), "Country");
       return loadAdminProduct(db, input.id);
@@ -574,8 +597,7 @@ export const catalogRouteImpls: RouteImpl[] = [
     tags: ["catalog"],
     handler: async ({ db, input }) => {
       const productId = await productIdOfVariant(db, input.id);
-      const [list] = await db.select().from(priceLists).where(eq(priceLists.id, input.priceListId)).limit(1);
-      if (!list) throw new ApiError(404, "not_found", "Price list not found");
+      const list = await draftListForUpdate(db, input.priceListId);
       await db
         .insert(prices)
         .values({ priceListId: list.id, variantId: input.id, amountMinor: BigInt(input.amountMinor), currency: list.currency })
@@ -595,6 +617,7 @@ export const catalogRouteImpls: RouteImpl[] = [
     tags: ["catalog"],
     handler: async ({ db, input }) => {
       const productId = await productIdOfVariant(db, input.id);
+      await draftListForUpdate(db, input.priceListId);
       await db.delete(prices).where(and(eq(prices.variantId, input.id), eq(prices.priceListId, input.priceListId)));
       await touchProduct(db, productId);
       return loadVariant(db, input.id);
@@ -631,8 +654,7 @@ export const catalogRouteImpls: RouteImpl[] = [
               name: input.name,
               currency: input.currency,
               countryCode: input.countryCode ?? null,
-              status: input.status,
-              publishedAt: input.status === "published" ? new Date() : null,
+              status: "draft",
               createdBy: principal?.type === "staff" ? principal.id : null,
             })
             .returning(),
@@ -641,6 +663,22 @@ export const catalogRouteImpls: RouteImpl[] = [
       return { id: l!.id, name: l!.name, currency: l!.currency, countryCode: l!.countryCode as "US" | null, version: l!.version, status: l!.status };
     },
     audit: { action: "price_list.create", entityType: "price_list", entityId: (_i, o) => o.id },
+  }),
+  implement(publishPriceListRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [l] = await db
+        .update(priceLists)
+        .set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` })
+        .where(and(eq(priceLists.id, input.id), eq(priceLists.status, "draft")))
+        .returning();
+      if (!l) {
+        const [ex] = await db.select({ id: priceLists.id }).from(priceLists).where(eq(priceLists.id, input.id)).limit(1);
+        throw ex ? new ApiError(409, "price_list_not_draft", "Price list is already published") : new ApiError(404, "not_found", "Price list not found");
+      }
+      return { id: l.id, name: l.name, currency: l.currency, countryCode: l.countryCode as "US" | null, version: l.version, status: l.status };
+    },
+    audit: { action: "price_list.publish", entityType: "price_list", entityId: (i) => i.id },
   }),
 
   // ---- media
@@ -670,10 +708,10 @@ export const catalogRouteImpls: RouteImpl[] = [
   }),
   implement(deleteMediaRoute, {
     tags: ["media"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, afterCommit }) => {
       const [r] = await db.delete(media).where(eq(media.id, input.id)).returning();
       if (!r) throw new ApiError(404, "not_found", "Media not found");
-      await removeImageFiles(r.id);
+      afterCommit(() => removeImageFiles(r.id));
       if (r.productId) await touchProduct(db, r.productId);
       return { id: r.id, deleted: true as const };
     },
@@ -710,7 +748,11 @@ export const catalogRouteImpls: RouteImpl[] = [
         .groupBy(products.categoryId);
       const own = new Map(rows.map((r) => [r.categoryId, r.n]));
       const children = group(cats, (c) => c.parentId ?? "");
-      const total = (id: string): number => (own.get(id) ?? 0) + (children.get(id) ?? []).reduce((s, c) => s + total(c.id), 0);
+      const total = (id: string, seen = new Set<string>()): number => {
+        if (seen.has(id)) return 0;
+        seen.add(id);
+        return (own.get(id) ?? 0) + (children.get(id) ?? []).reduce((s, c) => s + total(c.id, seen), 0);
+      };
       return {
         categories: cats
           .map((c) => ({ id: c.id, parentId: c.parentId, slug: c.slug, name: pickName(c.name as LocText, input.locale), sort: c.sort, productCount: total(c.id) }))

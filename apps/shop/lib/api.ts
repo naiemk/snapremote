@@ -1,6 +1,6 @@
 import { cookies } from "next/headers"
 import type { Locale } from "@snapremote/i18n"
-import { COUNTRY_CODES, COUNTRY_COOKIE, type CountryCode } from "./countries"
+import { COUNTRY_COOKIE, getEnabledCountries, type CountryCode } from "./countries"
 
 /** Shared catalog client for the shop. Server components only. */
 export type Money = { amountMinor: string | number; currency: string }
@@ -35,19 +35,28 @@ async function get<T>(path: string, params: Record<string, string | number | und
 
 const DEFAULT_COUNTRY: Record<Locale, CountryCode> = { en: "US", sv: "SE", fa: "IR", tr: "TR" }
 
-/** Country from the picker cookie, else the locale's home market. */
-export async function getCountry(locale: Locale): Promise<CountryCode> {
-  const v = (await cookies()).get(COUNTRY_COOKIE)?.value
-  return (COUNTRY_CODES as readonly string[]).includes(v ?? "") ? (v as CountryCode) : DEFAULT_COUNTRY[locale]
+/**
+ * Country from the picker cookie, else the locale's home market. Both must be in the enabled list;
+ * null when neither is (or the API is down), in which case the catalog is empty.
+ */
+export async function getCountry(locale: Locale): Promise<CountryCode | null> {
+  const enabled: readonly string[] = await getEnabledCountries()
+  const v = (await cookies()).get(COUNTRY_COOKIE)?.value ?? ""
+  if (enabled.includes(v)) return v as CountryCode
+  const home = DEFAULT_COUNTRY[locale]
+  return enabled.includes(home) ? home : null
 }
 
-export async function listCategories(country: string, locale: Locale) {
+export async function listCategories(country: string | null, locale: Locale) {
+  if (!country) return []
   return (await get<{ categories: CatalogCategory[] }>("/v1/catalog/categories", { country, locale }))?.categories ?? []
 }
-export async function listProducts(country: string, locale: Locale, opts: { category?: string; q?: string; limit?: number } = {}) {
+export async function listProducts(country: string | null, locale: Locale, opts: { category?: string; q?: string; limit?: number } = {}) {
+  if (!country) return { products: [] as CatalogProduct[], total: 0 }
   return (await get<{ products: CatalogProduct[]; total: number }>("/v1/catalog/products", { country, locale, ...opts })) ?? { products: [], total: 0 }
 }
-export async function getProduct(country: string, locale: Locale, slug: string) {
+export async function getProduct(country: string | null, locale: Locale, slug: string) {
+  if (!country) return null
   return get<CatalogProduct>(`/v1/catalog/products/${encodeURIComponent(slug)}`, { country, locale })
 }
 
