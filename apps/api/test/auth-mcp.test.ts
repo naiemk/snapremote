@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, createDb, runMigrations, users } from "@snapremote/db";
+import { apiTokens, auditLog, createDb, runMigrations, users, verifications } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import pg from "pg";
@@ -272,6 +272,16 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       ["/v1/auth/request-password-reset", { email }],
     ];
     for (const [url, body] of paths) expect((await post(url, body)).statusCode, url).toBe(403);
+
+    // a reset token for a staff account is refused whether it arrives in the body or the query string
+    const [staff] = await db.select().from(users).where(eq(users.email, email));
+    for (const where of ["body", "query"] as const) {
+      const token = `staff-reset-${where}`;
+      await db.insert(verifications).values({ identifier: `reset-password:${token}`, value: staff!.id, expiresAt: new Date(Date.now() + 600_000) });
+      const url = where === "query" ? `/v1/auth/reset-password?token=${token}` : "/v1/auth/reset-password";
+      const body = where === "query" ? { newPassword: "another-long-password" } : { token, newPassword: "another-long-password" };
+      expect((await post(url, body)).statusCode, where).toBe(403);
+    }
   });
 
   it("archived users cannot sign in and lose their session", async () => {

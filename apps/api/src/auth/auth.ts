@@ -103,14 +103,16 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
         if (!isEmailOtp && !isReset && !isSignIn) return;
 
         let u: { id: string; kind: string; archivedAt: Date | null } | undefined;
+        // better-auth reads the reset token from the body or the query string (body first): check both
+        const resetToken: unknown = body?.token ?? (ctx.query as Record<string, unknown> | undefined)?.token;
         if (typeof body?.email === "string") {
           [u] = await db
             .select({ id: users.id, kind: users.kind, archivedAt: users.archivedAt })
             .from(users)
             .where(eq(sql`lower(${users.email})`, body.email.toLowerCase()))
             .limit(1);
-        } else if (isReset && typeof body?.token === "string") {
-          const [v] = await db.select({ value: verifications.value }).from(verifications).where(eq(verifications.identifier, `reset-password:${body.token}`)).limit(1);
+        } else if (isReset && typeof resetToken === "string") {
+          const [v] = await db.select({ value: verifications.value }).from(verifications).where(eq(verifications.identifier, `reset-password:${resetToken}`)).limit(1);
           if (v) [u] = await db.select({ id: users.id, kind: users.kind, archivedAt: users.archivedAt }).from(users).where(eq(users.id, v.value)).limit(1);
         }
         if (u && (isReset || ctx.path === "/email-otp/reset-password")) resetting.set(ctx.request ?? (ctx as never), { id: u.id, kind: u.kind });
