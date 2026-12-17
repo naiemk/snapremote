@@ -12,12 +12,12 @@ type Kind = "price" | "product" | "translation" | "reply"
 type Prop = { id: string; kind: Kind; agent: string; conf: number; title: string; before: string; after: string; why: string; state: "pending" | "approved" | "rejected" }
 const kindLabel: Record<Kind, string> = { price: "Price change", product: "New product", translation: "Translation fix", reply: "Care reply" }
 const seed: Prop[] = [
-  { id: "r1", kind: "price", agent: "pricing-bot", conf: 94, title: "Pomegranates (Saveh)", before: "$3.20", after: "$3.40", why: "FX rate moved 2.4%, margin fell to 21%", state: "pending" },
-  { id: "r2", kind: "price", agent: "pricing-bot", conf: 91, title: "Sunflower oil 1.8 L", before: "$4.20", after: "$4.55", why: "Last 3 receipts +8% in IRR", state: "pending" },
+  { id: "r1", kind: "price", agent: "pricing-bot", conf: 94, title: "Pomegranates", before: "$3.20", after: "$3.40", why: "Vendor costs rose 2.4%, margin fell to 21%", state: "pending" },
+  { id: "r2", kind: "price", agent: "pricing-bot", conf: 91, title: "Sunflower oil 1.8 L", before: "$4.20", after: "$4.55", why: "Last 3 receipts +8% vs. the current price", state: "pending" },
   { id: "r3", kind: "product", agent: "catalog-agent", conf: 78, title: "Kashk (Tabriz) 500 g", before: "(none)", after: "New product, Dairy, est. $3.10, FA: کشک تبریز", why: "Requested by 14 customers, vendor v3 lists it", state: "pending" },
   { id: "r4", kind: "translation", agent: "translator", conf: 88, title: "Ghormeh sabzi mix", before: "سبزی قورمه خرد شده", after: "سبزی قورمه‌ای خرد‌شده", why: "Correct ZWNJ and compound spelling", state: "pending" },
   { id: "r5", kind: "reply", agent: "care-assist", conf: 72, title: "Ticket T-2291 · late delivery", before: "(no reply)", after: "Dear Sara, sorry for the delay. Your order is out for delivery and will arrive by 2 pm. We added $3 credit.", why: "Order SR-10481 delayed 4h; policy allows $3 credit", state: "pending" },
-  { id: "r6", kind: "translation", agent: "translator", conf: 96, title: "Yalda night box", before: "جعبه شب چله", after: "جعبهٔ شب یلدا", why: "Brand term consistency", state: "pending" },
+  { id: "r6", kind: "translation", agent: "translator", conf: 96, title: "Holiday feast box", before: "جعبه شب یلدا", after: "جعبهٔ شب یلدا", why: "Brand term consistency", state: "pending" },
 ]
 
 export default function Review() {

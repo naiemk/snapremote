@@ -53,8 +53,8 @@ export default function Fulfillment() {
         <DataTable rows={queue} cols={cols} rowId={(o) => o.id} searchText={(o) => `${o.id} ${o.city}`}
           chips={[
             { label: "Unassigned", test: (o) => !owner(o) },
-            { label: "Tehran", test: (o) => o.city.startsWith("Tehran") },
-            { label: "Karaj", test: (o) => o.city.startsWith("Karaj") },
+            { label: "Austin, TX", test: (o) => o.city.startsWith("Austin, TX") },
+            { label: "Dallas, TX", test: (o) => o.city.startsWith("Dallas, TX") },
             { label: "Wed 17 Dec", test: (o) => o.deliveryDay.includes("17 Dec") },
           ]}
           onRowClick={(o) => nav(`/admin/fulfillment/${o.id}`)} />

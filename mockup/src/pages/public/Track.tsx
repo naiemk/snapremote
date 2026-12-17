@@ -60,7 +60,7 @@ export default function Track() {
 
         <Card className="gap-1 border-saffron-500/40 bg-saffron-50 p-4">
           <div className="flex items-center gap-1.5 text-xs text-ink-600"><Heart className="size-3.5 text-pomegranate-600" />{t("Message from Ali", "پیام علی")}</div>
-          <p className="text-base">{t("Happy Yalda Maman! Wish I was there. ❤️", "یلدا مبارک مامان جان! کاش پیشتون بودم. ❤️")}</p>
+          <p className="text-base">{t("Happy Birthday Mom! Wish I was there. ❤️", "تولدت مبارک مامان جان! کاش پیشتون بودم. ❤️")}</p>
         </Card>
 
         <Card className="gap-2 p-4">

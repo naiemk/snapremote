@@ -77,7 +77,7 @@ export default function Packages() {
                   <Card key={w} className="gap-2 p-4">
                     <div className="text-sm font-medium">{w}</div>
                     <div className="flex flex-wrap gap-1">{contents.slice(i, i + 4).map((c) => <span key={c.p.id} title={c.p.name} className="text-xl">{c.p.emoji}</span>)}</div>
-                    <div className="text-xs text-ink-600">{i === 0 ? "Yalda theme: pomegranate, watermelon" : "Standard rotation"}</div>
+                    <div className="text-xs text-ink-600">{i === 0 ? "Holiday theme: cranberries, ham" : "Standard rotation"}</div>
                     <Button size="xs" variant="outline" onClick={() => toast(`Editing ${w}`)}>Edit week</Button>
                   </Card>
                 ))}

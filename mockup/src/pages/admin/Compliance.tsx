@@ -8,9 +8,9 @@ import { PageHeader, Pill } from "@/components/commerce"
 import { Section } from "./_ops/shared"
 
 const hits = [
-  { id: "h1", name: "M. Hosseini", match: "Mohammad Hosseini (list entry 4471)", score: 0.82, order: "SR-10479" },
-  { id: "h2", name: "Ali Akbari", match: "Ali Akbar (list entry 1203)", score: 0.74, order: "SR-10470" },
-  { id: "h3", name: "Reza Karimi", match: "Reza Karimian (list entry 889)", score: 0.69, order: "SR-10466" },
+  { id: "h1", name: "M. Holloway", match: "Michael Holloway (list entry 4471)", score: 0.82, order: "SR-10479" },
+  { id: "h2", name: "Alan Baker", match: "Alan Baker Sr. (list entry 1203)", score: 0.74, order: "SR-10470" },
+  { id: "h3", name: "Robert Carlton", match: "Robert Carlton Jr. (list entry 889)", score: 0.69, order: "SR-10466" },
 ]
 const gate = [
   { t: "Legal opinion on drop-ship model (OFAC general licence)", ok: true },

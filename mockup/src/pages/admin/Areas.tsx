@@ -8,13 +8,13 @@ import { MapPlaceholder, PageHeader } from "@/components/commerce"
 import { Section } from "./_ops/shared"
 
 const init = [
-  { id: "a1", name: "Tehran · Saadat Abad", days: "Daily", windows: "Morning, Afternoon", cutoff: "20:00", fee: 4, cap: 40, on: true },
-  { id: "a2", name: "Tehran · Pasdaran", days: "Daily", windows: "Morning, Afternoon, Evening", cutoff: "20:00", fee: 4, cap: 35, on: true },
-  { id: "a3", name: "Tehran · Tajrish", days: "Daily", windows: "Afternoon", cutoff: "18:00", fee: 4.5, cap: 25, on: true },
-  { id: "a4", name: "Tehran · Narmak", days: "Mon, Wed, Sat", windows: "Evening", cutoff: "17:00", fee: 4.5, cap: 20, on: true },
-  { id: "a5", name: "Tehran · Vanak", days: "Daily", windows: "Morning, Afternoon", cutoff: "20:00", fee: 4, cap: 30, on: true },
-  { id: "a6", name: "Karaj · Gohardasht", days: "Tue, Thu, Sat", windows: "Afternoon", cutoff: "16:00", fee: 5, cap: 18, on: true },
-  { id: "a7", name: "Karaj · Mehrshahr", days: "Tue, Thu, Sat", windows: "Morning", cutoff: "16:00", fee: 5, cap: 15, on: false },
+  { id: "a1", name: "Austin, TX · Downtown", days: "Daily", windows: "Morning, Afternoon", cutoff: "20:00", fee: 4, cap: 40, on: true },
+  { id: "a2", name: "Austin, TX · Zilker", days: "Daily", windows: "Morning, Afternoon, Evening", cutoff: "20:00", fee: 4, cap: 35, on: true },
+  { id: "a3", name: "Austin, TX · Hyde Park", days: "Daily", windows: "Afternoon", cutoff: "18:00", fee: 4.5, cap: 25, on: true },
+  { id: "a4", name: "Austin, TX · South Congress", days: "Mon, Wed, Sat", windows: "Evening", cutoff: "17:00", fee: 4.5, cap: 20, on: true },
+  { id: "a5", name: "Austin, TX · Mueller", days: "Daily", windows: "Morning, Afternoon", cutoff: "20:00", fee: 4, cap: 30, on: true },
+  { id: "a6", name: "Dallas, TX · Uptown", days: "Tue, Thu, Sat", windows: "Afternoon", cutoff: "16:00", fee: 5, cap: 18, on: true },
+  { id: "a7", name: "Dallas, TX · Deep Ellum", days: "Tue, Thu, Sat", windows: "Morning", cutoff: "16:00", fee: 5, cap: 15, on: false },
 ]
 export default function Areas() {
   const [rows, setRows] = useState(init)
@@ -38,7 +38,7 @@ export default function Areas() {
             </TableBody>
           </Table>
         </Section>
-        <Section title="Coverage"><MapPlaceholder className="h-80" label="Tehran + Karaj coverage" /></Section>
+        <Section title="Coverage"><MapPlaceholder className="h-80" label="Zone coverage" /></Section>
       </div>
     </div>
   )

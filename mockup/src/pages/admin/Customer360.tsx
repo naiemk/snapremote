@@ -12,7 +12,7 @@ import { KV, Section, customers } from "./_ops/shared"
 export default function Customer360() {
   const { id } = useParams()
   const c = customers.find((x) => x.id === id) ?? customers[0]
-  const [notes, setNotes] = useState(["Prefers WhatsApp. Sends gifts for Yalda and Nowruz.", "Dispute on SR-10312 resolved with credit."])
+  const [notes, setNotes] = useState(["Prefers WhatsApp. Sends gifts for birthdays and New Year.", "Dispute on SR-10312 resolved with credit."])
   const [note, setNote] = useState("")
   const mine = orders.filter((o) => o.buyer === c.name)
   return (

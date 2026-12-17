@@ -51,11 +51,11 @@ export default function Home() {
         </div>
       </section>
 
-      <Link to="/shop/occasions/yalda" className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-pomegranate-600 to-[#7a1230] p-5 text-white">
+      <Link to="/shop/occasions/holiday" className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-pomegranate-600 to-[#7a1230] p-5 text-white">
         <div className="text-5xl">🍉</div>
         <div className="flex-1">
-          <div className="text-xs uppercase opacity-80">{t("Yalda · 21 Dec", "یلدا · ۳۰ آذر")}</div>
-          <div className="text-lg font-bold">{t("Send Yalda night to the family", "شب یلدا را برای خانواده بفرستید")}</div>
+          <div className="text-xs uppercase opacity-80">{t("Holiday · 21 Dec", "شب یلدا · ۳۰ آذر")}</div>
+          <div className="text-lg font-bold">{t("Send a holiday feast to the family", "یک شب یلدا را برای خانواده بفرستید")}</div>
           <div className="text-sm opacity-90">{t("Pomegranate, watermelon, nuts & a card from you", "انار، هندوانه، آجیل و کارت شما")}</div>
         </div>
         <ArrowRight className="rtl:rotate-180" />
@@ -82,13 +82,13 @@ export default function Home() {
         <div className="grid gap-4 sm:grid-cols-3">
           {[
             { i: CreditCard, a: t("You pay in USD", "شما به دلار پرداخت می‌کنید"), b: t("Card, crypto or wallet credit.", "کارت، رمزارز یا اعتبار کیف پول.") },
-            { i: Handshake, a: t("We arrange with local stores", "ما با فروشگاه‌های محلی هماهنگ می‌کنیم"), b: t("Our team in Iran buys fresh from trusted vendors.", "تیم ما در ایران از فروشندگان معتبر خرید می‌کند.") },
+            { i: Handshake, a: t("We arrange with local stores", "ما با فروشگاه‌های محلی هماهنگ می‌کنیم"), b: t("Our local team buys fresh from trusted vendors.", "تیم محلی ما از فروشندگان معتبر خرید می‌کند.") },
             { i: Camera, a: t("Photo proof of delivery", "عکس تحویل"), b: t("You get a photo when it reaches the door.", "هنگام تحویل عکس دریافت می‌کنید.") },
           ].map((s, i) => (
             <div key={i} className="flex gap-3"><div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600"><s.i className="size-5" /></div><div><div className="text-sm font-medium">{i + 1}. {s.a}</div><div className="text-xs text-ink-600">{s.b}</div></div></div>
           ))}
         </div>
-        <div className="mt-4 flex items-center gap-2 text-xs text-ink-600"><Truck className="size-4" /> {t("Delivered in 1–3 days in Tehran & Karaj", "تحویل ۱ تا ۳ روزه در تهران و کرج")}</div>
+        <div className="mt-4 flex items-center gap-2 text-xs text-ink-600"><Truck className="size-4" /> {t("Delivered in 1–3 days in your area", "تحویل ۱ تا ۳ روزه در منطقه شما")}</div>
       </section>
     </div>
   )

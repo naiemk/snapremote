@@ -5,7 +5,7 @@ import { Camera, Phone } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { fmtIrr, vendors } from "@/data/mock"
+import { fmtUsd0, vendors } from "@/data/mock"
 import { cn } from "@/lib/utils"
 import { Stepper, lines } from "../admin/_ops/shared"
 
@@ -54,8 +54,8 @@ export default function Task() {
       {step === 2 && (
         <div className="space-y-3">
           <Button size="lg" variant="outline" className="h-28 w-full flex-col text-base" onClick={() => { setReceipt(true); toast.success("Receipt photo captured") }}><Camera className="size-8" />{receipt ? "Receipt captured" : "Take receipt photo"}</Button>
-          <Input className="h-12 text-base" inputMode="numeric" placeholder="Total on receipt (IRR)" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          <div className="text-xs text-ink-600">Estimate: {fmtIrr(68_900_000)}</div>
+          <Input className="h-12 text-base" inputMode="numeric" placeholder="Total on receipt (USD)" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <div className="text-xs text-ink-600">Estimate: {fmtUsd0(66)}</div>
           <Button size="lg" className="h-14 w-full text-base" disabled={!receipt || !amount} onClick={() => { toast.success("Receipt submitted"); setStep(3) }}>Next: deliver</Button>
         </div>
       )}

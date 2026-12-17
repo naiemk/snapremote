@@ -11,7 +11,7 @@ import { useApp } from "@/lib/store"
 import { Field, H1, Page } from "./_b/parts"
 
 const faqs = [
-  ["How does delivery work?", "تحویل چگونه انجام می‌شود؟", "You order and pay in USD. Our local team buys the items from nearby shops in Iran and delivers them to your family, with a receipt photo and a photo at the door.", "شما به دلار سفارش و پرداخت می‌کنید. تیم محلی ما اقلام را از فروشگاه‌های نزدیک می‌خرد و با عکس رسید و عکس تحویل به خانواده می‌رساند."],
+  ["How does delivery work?", "تحویل چگونه انجام می‌شود؟", "You order and pay in USD. Our local team buys the items from nearby shops and delivers them to your family, with a receipt photo and a photo at the door.", "شما به دلار سفارش و پرداخت می‌کنید. تیم محلی ما اقلام را از فروشگاه‌های نزدیک می‌خرد و با عکس رسید و عکس تحویل به خانواده می‌رساند."],
   ["Why are some prices estimates?", "چرا بعضی قیمت‌ها برآوردی است؟", "Fruit, vegetables and meat are weighed at the shop. If the final weight costs less or more, the difference is settled to your wallet after delivery.", "میوه، سبزی و گوشت در فروشگاه وزن می‌شوند. اختلاف قیمت پس از تحویل به کیف پول شما تسویه می‌شود."],
   ["How is my payment handled?", "پرداخت چگونه انجام می‌شود؟", "You pay by card (or crypto as a fallback) in your own currency. We are a grocery delivery service for families; payments follow the rules of the country where you live.", "پرداخت با کارت (یا رمزارز) به ارز شما انجام می‌شود. ما یک سرویس تحویل خواربار برای خانواده‌ها هستیم."],
   ["What if something is missing or damaged?", "اگر قلمی نباشد یا خراب باشد؟", "Report it from the order page with a photo. We refund to your wallet or original card, usually within 24 hours.", "از صفحه سفارش با عکس گزارش دهید. معمولاً ظرف ۲۴ ساعت به کیف پول یا کارت برمی‌گردد."],

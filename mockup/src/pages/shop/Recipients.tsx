@@ -12,7 +12,7 @@ export default function Recipients() {
   const nav = useNavigate()
   return (
     <Page>
-      <H1 sub={t("Who you send to in Iran", "برای چه کسانی در ایران می‌فرستید")} action={<Button asChild><Link to="/shop/recipients/new"><Plus />{t("Add", "افزودن")}</Link></Button>}>{t("Recipients", "گیرندگان")}</H1>
+      <H1 sub={t("Who you send to", "برای چه کسانی می‌فرستید")} action={<Button asChild><Link to="/shop/recipients/new"><Plus />{t("Add", "افزودن")}</Link></Button>}>{t("Recipients", "گیرندگان")}</H1>
       <div className="grid gap-3 sm:grid-cols-2">
         {recipients.map((r) => (
           <Card key={r.id} className="gap-3 p-4">

@@ -6,7 +6,6 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { fx } from "@/data/mock"
 import { PageHeader, Pill } from "@/components/commerce"
 import { DataTable, Field, usd } from "./_fin/ui"
 import { accounts } from "./_fin/data"
@@ -14,14 +13,14 @@ import { accounts } from "./_fin/data"
 const payouts = [
   { d: "17 Dec", amt: 6240, st: "Scheduled" }, { d: "16 Dec", amt: 3880, st: "In transit" }, { d: "15 Dec", amt: 4120, st: "Paid" }, { d: "14 Dec", amt: 3560, st: "Paid" },
 ]
-type Top = { id: string; who: string; irr: number; usd: number; rate: number; stage: 0 | 1 | 2 }
+type Top = { id: string; who: string; usd: number; stage: 0 | 1 | 2 }
 const stages = ["Requested", "Second approver", "Sent"]
 
 export default function Treasury() {
   const [tops, setTops] = useState<Top[]>([
-    { id: "FT-0113", who: "Leila H.", irr: 120_000_000, usd: 115.1, rate: fx.pricingRate, stage: 0 },
-    { id: "FT-0112", who: "Reza M.", irr: 100_000_000, usd: 96.2, rate: 1_040_000, stage: 1 },
-    { id: "FT-0111", who: "Karaj Express", irr: 200_000_000, usd: 193.1, rate: 1_035_800, stage: 2 },
+    { id: "FT-0113", who: "Hannah H.", usd: 115.1, stage: 0 },
+    { id: "FT-0112", who: "Jake M.", usd: 96.2, stage: 1 },
+    { id: "FT-0111", who: "City Couriers", usd: 193.1, stage: 2 },
   ])
   const [dlg, setDlg] = useState(false)
   const [topDlg, setTopDlg] = useState(false)
@@ -46,9 +45,7 @@ export default function Treasury() {
       <Card className="mt-4 p-0"><h3 className="p-4 pb-1 font-semibold">Float top-ups</h3>
         <DataTable rows={tops} cols={[
           { head: "ID", cell: (t) => t.id }, { head: "Fulfiller", cell: (t) => t.who },
-          { head: "IRR", cell: (t) => <span className="tabular">{t.irr.toLocaleString("en-US")}</span>, className: "text-right" },
           { head: "USD", cell: (t) => <span className="tabular">{usd(t.usd)}</span>, className: "text-right" },
-          { head: "FX rate", cell: (t) => <span className="tabular">{t.rate.toLocaleString("en-US")}</span>, className: "text-right" },
           { head: "Stage", cell: (t) => <Pill tone={t.stage === 2 ? "good" : "warn"}>{stages[t.stage]}</Pill> },
           { head: "", cell: (t) => t.stage < 2 && <Button size="xs" variant="outline" onClick={() => adv(t.id)}>{t.stage === 0 ? "Send for approval" : "Approve & mark sent"}</Button> },
         ]} /></Card>
@@ -60,10 +57,10 @@ export default function Treasury() {
         <DialogFooter><Button variant="outline" onClick={() => setDlg(false)}>Cancel</Button><Button className="bg-brand-600" onClick={() => { setDlg(false); toast.success("Transfer submitted") }}>Submit</Button></DialogFooter>
       </DialogContent></Dialog>
       <Dialog open={topDlg} onOpenChange={setTopDlg}><DialogContent>
-        <DialogHeader><DialogTitle>Request float top-up</DialogTitle><DialogDescription>Rate {fx.pricingRate.toLocaleString("en-US")} IRR/USD (exchanger quote)</DialogDescription></DialogHeader>
-        <Field label="Fulfiller"><Select defaultValue="Leila H."><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{["Reza M.", "Leila H.", "Karaj Express"].map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select></Field>
-        <Field label="Amount (IRR)" hint="= $96.00"><Input defaultValue="100,000,000" /></Field>
-        <DialogFooter><Button className="bg-brand-600" onClick={() => { setTopDlg(false); setTops((t) => [{ id: "FT-0114", who: "Leila H.", irr: 100_000_000, usd: 96, rate: fx.pricingRate, stage: 0 }, ...t]); toast.success("Top-up requested") }}>Request</Button></DialogFooter>
+        <DialogHeader><DialogTitle>Request float top-up</DialogTitle><DialogDescription>Funds move from the bank to the fulfiller by ACH.</DialogDescription></DialogHeader>
+        <Field label="Fulfiller"><Select defaultValue="Hannah H."><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{["Jake M.", "Hannah H.", "City Couriers"].map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select></Field>
+        <Field label="Amount (USD)"><Input defaultValue="96.00" /></Field>
+        <DialogFooter><Button className="bg-brand-600" onClick={() => { setTopDlg(false); setTops((t) => [{ id: "FT-0114", who: "Hannah H.", usd: 96, stage: 0 }, ...t]); toast.success("Top-up requested") }}>Request</Button></DialogFooter>
       </DialogContent></Dialog>
     </div>
   )

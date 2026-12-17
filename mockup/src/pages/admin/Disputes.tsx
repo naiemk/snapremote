@@ -50,12 +50,12 @@ export default function Disputes() {
             <SheetHeader><SheetTitle>{open.id} · {usd(open.amt)}</SheetTitle><SheetDescription>{open.reason} · order {open.order} · evidence due {open.due}</SheetDescription></SheetHeader>
             <div className="space-y-4 px-4 pb-4">
               <h4 className="text-sm font-semibold">Evidence pack</h4>
-              {([["pod", "Proof of delivery photo", Camera], ["receipt", "Vendor receipt (IRR 56.1M)", FileText], ["track", "Tracking timeline", CheckCircle2], ["comms", "Customer communications", MessageSquare]] as const).map(([k, l, Icon]) => (
+              {([["pod", "Proof of delivery photo", Camera], ["receipt", "Vendor receipt ($53.80)", FileText], ["track", "Tracking timeline", CheckCircle2], ["comms", "Customer communications", MessageSquare]] as const).map(([k, l, Icon]) => (
                 <label key={k} className="flex items-center gap-3 rounded-lg border border-line-200 p-3 text-sm">
                   <Checkbox checked={inc[k]} onCheckedChange={(v) => setInc({ ...inc, [k]: !!v })} /><Icon className="size-4 text-ink-600" />{l}
                 </label>
               ))}
-              <MapPlaceholder className="h-24" label="POD photo · 15 Dec 13:42 · Tehran" />
+              <MapPlaceholder className="h-24" label="POD photo · 15 Dec 13:42 · Austin, TX" />
               <ol className="space-y-1 border-l-2 border-line-200 pl-3 text-xs text-ink-600">
                 <li>14 Dec 10:02 Paid</li><li>14 Dec 11:20 Placed with vendor</li><li>15 Dec 13:40 Out for delivery</li><li>15 Dec 13:42 Delivered, photo + recipient code</li></ol>
               <Textarea defaultValue="Customer's recipient confirmed delivery with the one-time code. Photo and vendor receipt attached." rows={4} />

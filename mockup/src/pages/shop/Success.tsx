@@ -8,7 +8,7 @@ import { useApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 const LINK = "https://snapremote.app/t/x7k2m9"
-const orders = [{ id: "SR-10483", who: "Maman (Parvin)", day: "Wed 17 Dec · Morning", total: "$31.40" }, { id: "SR-10484", who: "Grandma Mahin", day: "Thu 18 Dec · Afternoon", total: "$20.70" }]
+const orders = [{ id: "SR-10483", who: "Mom (Linda)", day: "Wed 17 Dec · Morning", total: "$31.40" }, { id: "SR-10484", who: "Grandma Dorothy", day: "Thu 18 Dec · Afternoon", total: "$20.70" }]
 const timeline = [["Payment confirmed", "Just now", true], ["We arrange with local stores", "Within 3 hours", false], ["Out for delivery", "Wed morning", false], ["Delivered + photo proof", "You and family get a notification", false]] as const
 
 export default function Success() {
@@ -18,7 +18,7 @@ export default function Success() {
       <div className="space-y-2 pt-4 text-center">
         <CheckCircle2 className="mx-auto size-16 text-brand-600" />
         <h1 className="text-2xl font-bold">{t("Order confirmed", "سفارش ثبت شد")}</h1>
-        <p className="text-sm text-ink-600">{t("A receipt was sent to ali.r@example.com", "رسید به ایمیل شما ارسال شد")}</p>
+        <p className="text-sm text-ink-600">{t("A receipt was sent to daniel.b@example.com", "رسید به ایمیل شما ارسال شد")}</p>
       </div>
       <Card className="divide-y divide-line-200 gap-0 p-0">
         {orders.map((o) => (

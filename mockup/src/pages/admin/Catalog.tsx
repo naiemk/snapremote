@@ -8,12 +8,11 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { categories, products, fx, fmtUsd } from "@/data/mock"
+import { categories, products, fmtUsd } from "@/data/mock"
 import { PageHeader, Pill, ProductImage } from "@/components/commerce"
 import { DataTable } from "./_fin/ui"
 
 const costOf = (price: number, i: number) => price * (0.68 + ((i * 7) % 9) / 100)
-const irrOf = (usd: number) => Math.round((usd * fx.pricingRate) / 1000) * 1000
 
 export default function Catalog() {
   const [q, setQ] = useState("")
@@ -84,7 +83,7 @@ export default function Catalog() {
             ) },
             { head: "Category", cell: ({ p }) => categories.find((c) => c.id === p.cat)?.name },
             { head: "Price", cell: ({ p }) => <span className="tabular">{fmtUsd(p.price)}</span>, className: "text-right" },
-            { head: "Est. IRR cost", cell: ({ p, cost }) => <span className="tabular">{irrOf(cost).toLocaleString("en-US")}</span>, className: "text-right" },
+            { head: "Est. cost", cell: ({ p, cost }) => <span className="tabular">{fmtUsd(cost)}</span>, className: "text-right" },
             { head: "Margin", cell: ({ p, cost }) => { const m = ((p.price - cost) / p.price) * 100; return <Pill tone={m < 25 ? "warn" : "good"}>{m.toFixed(1)}%</Pill> }, className: "text-right" },
             { head: "Availability", cell: ({ p }) => { const a = p.available ?? "in"; return <Pill tone={a === "in" ? "good" : a === "limited" ? "warn" : "bad"}>{a === "in" ? "In stock" : a === "limited" ? "Limited" : "Out"}</Pill> } },
             { head: "Visible", cell: ({ p }) => <Switch checked={!hidden.includes(p.id)} onCheckedChange={(v) => { setHidden((h) => (v ? h.filter((x) => x !== p.id) : [...h, p.id])); toast(v ? "Visible in shop" : "Hidden from shop") }} /> },

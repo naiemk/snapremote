@@ -8,9 +8,9 @@ export const rById = (id: string): Recipient => recipients.find((r) => r.id === 
 
 /** Next delivery days by city (hard-coded). */
 export const daysFor = (city: string) =>
-  city === "Karaj"
-    ? [{ id: "thu", label: "Thu 18 Dec", sub: "Afternoon only" }, { id: "sat", label: "Sat 20 Dec", sub: "Afternoon only" }, { id: "sun", label: "Sun 21 Dec", sub: "Yalda eve" }]
-    : [{ id: "wed", label: "Wed 17 Dec", sub: "Cutoff in 3h 20m" }, { id: "thu", label: "Thu 18 Dec", sub: "" }, { id: "fri", label: "Fri 19 Dec", sub: "" }, { id: "sat", label: "Sat 20 Dec", sub: "" }, { id: "sun", label: "Sun 21 Dec", sub: "Yalda eve" }]
+  city === "Dallas, TX"
+    ? [{ id: "thu", label: "Thu 18 Dec", sub: "Afternoon only" }, { id: "sat", label: "Sat 20 Dec", sub: "Afternoon only" }, { id: "sun", label: "Sun 21 Dec", sub: "Holiday eve" }]
+    : [{ id: "wed", label: "Wed 17 Dec", sub: "Cutoff in 3h 20m" }, { id: "thu", label: "Thu 18 Dec", sub: "" }, { id: "fri", label: "Fri 19 Dec", sub: "" }, { id: "sat", label: "Sat 20 Dec", sub: "" }, { id: "sun", label: "Sun 21 Dec", sub: "Holiday eve" }]
 export const nextDay = (rid: string) => daysFor(rById(rid).city)[0].label
 
 export type Group = { recipient: Recipient; lines: CartLine[]; subtotal: number; fee: number; weighed: boolean }
@@ -44,7 +44,7 @@ export const EST_NOTE_FA = "قیمت اقلام وزنی تخمینی است. پ
 /** Delivery window + day picker: horizontal day chips, then window radio chips. */
 export function DeliveryDayPicker({ city, day, window: win, onDay, onWindow }: { city: string; day: string; window: string; onDay: (d: string) => void; onWindow: (w: string) => void }) {
   const days = daysFor(city)
-  const windows = city === "Karaj" ? ["Afternoon 2–6pm"] : ["Morning 9–12", "Afternoon 2–6pm", "Evening 6–9pm"]
+  const windows = city === "Dallas, TX" ? ["Afternoon 2–6pm"] : ["Morning 9–12", "Afternoon 2–6pm", "Evening 6–9pm"]
   return (
     <div className="space-y-2">
       <div className="flex gap-2 overflow-x-auto pb-1">

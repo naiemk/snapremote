@@ -26,7 +26,7 @@ export default function Checkout() {
   const [step, setStep] = useState(0)
   const [days, setDays] = useState<Record<string, string>>({})
   const [wins, setWins] = useState<Record<string, string>>({})
-  const [msgs, setMsgs] = useState<Record<string, string>>({ r1: "Happy Yalda Maman! Thinking of you ❤️" })
+  const [msgs, setMsgs] = useState<Record<string, string>>({ r1: "Happy Birthday Mom! Thinking of you ❤️" })
   const [msgLang, setMsgLang] = useState<Record<string, string>>({})
   const [hidePrices, setHide] = useState(true)
   const [rail, setRail] = useState<Rail>("card")
@@ -40,7 +40,7 @@ export default function Checkout() {
   const credit = useWallet ? Math.min(buyer.wallet, sub) : 0
   const due = sub - credit
   const dayOf = (rid: string, city: string) => days[rid] ?? daysFor(city)[0].id
-  const winOf = (rid: string, city: string) => wins[rid] ?? (city === "Karaj" ? "Afternoon 2–6pm" : "Morning 9–12")
+  const winOf = (rid: string, city: string) => wins[rid] ?? (city === "Dallas, TX" ? "Afternoon 2–6pm" : "Morning 9–12")
   const gi = Math.min(giftIdx, groups.length - 1)
   const gr = groups[gi].recipient
   const pay = () => {

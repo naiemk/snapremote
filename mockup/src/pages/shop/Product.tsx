@@ -37,7 +37,7 @@ export default function Product() {
           {p.weighed && (
             <Alert><Info /><AlertDescription>{t(EST_NOTE_EN, EST_NOTE_FA)}</AlertDescription></Alert>
           )}
-          {p.available === "limited" && <div className="text-sm text-pomegranate-600">{t("Limited stock in Tehran today.", "موجودی محدود")}</div>}
+          {p.available === "limited" && <div className="text-sm text-pomegranate-600">{t("Limited stock in Austin, TX today.", "موجودی محدود")}</div>}
           <div className="space-y-1.5">
             <Label>{t("Who is it for?", "برای چه کسی؟")}</Label>
             <Select value={activeRecipientId} onValueChange={setActiveRecipientId}>

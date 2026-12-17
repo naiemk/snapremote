@@ -12,7 +12,7 @@ import { useApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 const chipsFor: Record<string, string[]> = {
-  fruit: ["Citrus", "Seasonal", "Tropical"], veg: ["Sabzi", "Salad", "Cooking"], meat: ["Chicken", "Lamb", "Beef"], dairy: ["Milk", "Cheese", "Eggs"],
+  fruit: ["Citrus", "Seasonal", "Tropical"], veg: ["Herbs", "Salad", "Cooking"], meat: ["Chicken", "Lamb", "Beef"], dairy: ["Milk", "Cheese", "Eggs"],
 }
 
 function Filters({ sort, setSort, inStock, setInStock, weighedOnly, setWeighed }: { sort: string; setSort: (s: string) => void; inStock: boolean; setInStock: (b: boolean) => void; weighedOnly: boolean; setWeighed: (b: boolean) => void }) {

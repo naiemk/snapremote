@@ -10,7 +10,7 @@ export const routes: RouteDef[] = [
   { app: "shop", group: "Browse", path: "/shop/c/:id", file: "shop/Category", title: "Category", sample: "/shop/c/fruit" },
   { app: "shop", group: "Browse", path: "/shop/p/:id", file: "shop/Product", title: "Product detail", sample: "/shop/p/p1" },
   { app: "shop", group: "Browse", path: "/shop/search", file: "shop/Search", title: "Search" },
-  { app: "shop", group: "Browse", path: "/shop/occasions/yalda", file: "shop/Occasion", title: "Occasion: Yalda" },
+  { app: "shop", group: "Browse", path: "/shop/occasions/holiday", file: "shop/Occasion", title: "Occasion: Holiday feast" },
   { app: "shop", group: "Packages", path: "/shop/packages", file: "shop/Packages", title: "Weekly & monthly packages" },
   { app: "shop", group: "Packages", path: "/shop/packages/:id", file: "shop/PackageDetail", title: "Package detail & subscribe", sample: "/shop/packages/k2" },
   { app: "shop", group: "Checkout", path: "/shop/cart", file: "shop/Cart", title: "Cart (split by recipient)" },
@@ -45,7 +45,7 @@ export const routes: RouteDef[] = [
   { app: "admin", group: "Catalog", path: "/admin/catalog/:id", file: "admin/ProductEdit", title: "Edit product", sample: "/admin/catalog/p1" },
   { app: "admin", group: "Catalog", path: "/admin/review", file: "admin/Review", title: "Review queue (agent proposals)" },
   { app: "admin", group: "Catalog", path: "/admin/packages", file: "admin/Packages", title: "Package planner" },
-  { app: "admin", group: "Catalog", path: "/admin/pricing", file: "admin/Pricing", title: "Pricing & FX" },
+  { app: "admin", group: "Catalog", path: "/admin/pricing", file: "admin/Pricing", title: "Pricing & margins" },
   { app: "admin", group: "Finance (CFO)", path: "/admin/finance", file: "admin/Finance", title: "CFO dashboard" },
   { app: "admin", group: "Finance (CFO)", path: "/admin/finance/ledger", file: "admin/Ledger", title: "Ledger & journal" },
   { app: "admin", group: "Finance (CFO)", path: "/admin/finance/treasury", file: "admin/Treasury", title: "Treasury, payouts & floats" },
@@ -58,7 +58,7 @@ export const routes: RouteDef[] = [
   { app: "admin", group: "Settings", path: "/admin/settings", file: "admin/Settings", title: "Settings (rails, fees, kill switch)" },
   { app: "admin", group: "Settings", path: "/admin/settings/staff", file: "admin/Staff", title: "Staff & roles" },
 
-  // ── Fulfiller phone app (Iran side) ──
+  // ── Fulfiller phone app (local side) ──
   { app: "fulfiller", group: "Fulfiller app", path: "/fulfiller", file: "fulfiller/Queue", title: "My queue" },
   { app: "fulfiller", group: "Fulfiller app", path: "/fulfiller/task/:id", file: "fulfiller/Task", title: "Task: place, receipt, proof of delivery", sample: "/fulfiller/task/SR-10482" },
   { app: "fulfiller", group: "Fulfiller app", path: "/fulfiller/float", file: "fulfiller/Float", title: "My float & receipts" },

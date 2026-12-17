@@ -3,7 +3,7 @@ import { initialLang, rememberLang, startTranslating, stopTranslating } from "@/
 import { productById, recipients } from "@/data/mock"
 
 export type CartLine = { productId: string; qty: number; recipientId: string }
-export type Lang = "en" | "fa"
+export type Lang = "en" | "fa" | "sv"
 
 type AppState = {
   lang: Lang
@@ -48,7 +48,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = lang === "fa" ? "rtl" : "ltr"
     document.documentElement.lang = lang
     rememberLang(lang)
-    if (lang === "fa") startTranslating()
+    if (lang === "fa" || lang === "sv") startTranslating(lang)
     else stopTranslating()
   }, [lang])
 

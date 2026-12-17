@@ -30,6 +30,7 @@ export function LangCurrencySwitcher() {
         <DropdownMenuLabel>Language</DropdownMenuLabel>
         <DropdownMenuItem onClick={() => setLang("en")}>English</DropdownMenuItem>
         <DropdownMenuItem onClick={() => setLang("fa")}>فارسی (RTL)</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setLang("sv")}>Svenska</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Pay in</DropdownMenuLabel>
         {(["USD", "EUR", "CAD"] as const).map((c) => (
@@ -63,7 +64,7 @@ export default function ShopLayout() {
             {[
               { to: "/shop/search", l: t("Shop", "فروشگاه") },
               { to: "/shop/packages", l: t("Packages", "بسته‌ها") },
-              { to: "/shop/occasions/yalda", l: t("Yalda 🍉", "یلدا 🍉") },
+              { to: "/shop/occasions/holiday", l: t("Holidays 🎄", "یلدا 🍉") },
               { to: "/shop/orders", l: t("Orders", "سفارش‌ها") },
               { to: "/shop/recipients", l: t("Recipients", "گیرندگان") },
               { to: "/shop/subscriptions", l: t("Subscriptions", "اشتراک‌ها") },

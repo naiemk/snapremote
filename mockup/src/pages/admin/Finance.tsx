@@ -12,11 +12,11 @@ import { KPIStat, PageHeader, Pill } from "@/components/commerce"
 import { DataTable, usd, usd0 } from "./_fin/ui"
 
 const cfg = { revenue: { label: "Net revenue", color: "var(--chart-1)" }, gm: { label: "Gross margin", color: "var(--chart-2)" } } satisfies ChartConfig
-const cash = [["1000", "Crypto treasury", 18420.5], ["1005", "Stripe balance", 6240], ["1006", "Processor reserve", 3100], ["1010", "Bank (foreign)", 41280.75], ["1300", "IRR floats (USD eq.)", 9840.2]] as const
+const cash = [["1000", "Crypto treasury", 18420.5], ["1005", "Stripe balance", 6240], ["1006", "Processor reserve", 3100], ["1010", "Bank (foreign)", 41280.75], ["1300", "Fulfiller floats", 9840.2]] as const
 const unrec = [
-  { id: "SR-10471", who: "Leila H.", irr: "48.2M", age: "61h" },
-  { id: "SR-10466", who: "Leila H.", irr: "12.9M", age: "55h" },
-  { id: "SR-10459", who: "Karaj Express", irr: "31.0M", age: "52h" },
+  { id: "SR-10471", who: "Hannah H.", amt: "$194", age: "61h" },
+  { id: "SR-10466", who: "Hannah H.", amt: "$52", age: "55h" },
+  { id: "SR-10459", who: "City Couriers", amt: "$125", age: "52h" },
 ]
 
 export default function Finance() {
@@ -76,7 +76,7 @@ export default function Finance() {
         </Card>
         <Card className="p-0">
           <div className="flex items-center justify-between p-4 pb-1"><h3 className="font-semibold">Unreconciled receipts &gt;48h</h3><Pill tone="warn">{unrec.length}</Pill></div>
-          <DataTable rows={unrec} cols={[{ head: "Order", cell: (r) => r.id }, { head: "Fulfiller", cell: (r) => r.who }, { head: "IRR", cell: (r) => r.irr }, { head: "Age", cell: (r) => <Pill tone="bad">{r.age}</Pill> }]} onRow={(r) => toast(`Nudge sent to ${r.who}`)} />
+          <DataTable rows={unrec} cols={[{ head: "Order", cell: (r) => r.id }, { head: "Fulfiller", cell: (r) => r.who }, { head: "Amount", cell: (r) => r.amt }, { head: "Age", cell: (r) => <Pill tone="bad">{r.age}</Pill> }]} onRow={(r) => toast(`Nudge sent to ${r.who}`)} />
         </Card>
       </div>
       <Card className="mt-4 p-4">

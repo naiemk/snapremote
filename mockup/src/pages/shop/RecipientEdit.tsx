@@ -14,11 +14,10 @@ import { useApp } from "@/lib/store"
 import { Back, Field, H1, Page } from "./_b/parts"
 
 const districts: Record<string, string[]> = {
-  Tehran: ["Saadat Abad", "Pasdaran", "Vanak", "Narmak", "Tajrish", "Shahrak Gharb"],
-  Karaj: ["Gohardasht", "Mehrshahr", "Azimieh"],
+  "Austin, TX": ["Downtown", "Zilker", "Mueller", "South Congress", "Hyde Park", "The Domain"],
+  "Dallas, TX": ["Uptown", "Deep Ellum", "Oak Lawn"],
 }
-const provinces = ["Tehran", "Alborz", "Isfahan", "Fars", "Khorasan Razavi", "East Azerbaijan"]
-const provToCity: Record<string, string> = { Tehran: "Tehran", Alborz: "Karaj" }
+const provinces = ["Texas", "Colorado", "California", "Illinois", "New York"]
 
 export default function RecipientEdit() {
   const { id } = useParams()
@@ -26,8 +25,8 @@ export default function RecipientEdit() {
   const nav = useNavigate()
   const r = recipients.find((x) => x.id === id)
   const isNew = !r
-  const [prov, setProv] = useState(r ? (r.city === "Karaj" ? "Alborz" : "Tehran") : "Tehran")
-  const city = provToCity[prov]
+  const [prov, setProv] = useState("Texas")
+  const city = prov === "Texas" ? (r?.city ?? "Austin, TX") : undefined
   const [district, setDistrict] = useState(r?.district ?? "")
   const [sms, setSms] = useState(true)
   const served = !!city
@@ -38,7 +37,7 @@ export default function RecipientEdit() {
       <H1>{isNew ? t("Add recipient", "افزودن گیرنده") : t("Edit recipient", "ویرایش گیرنده")}</H1>
       <Card className="gap-4 p-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t("Name (English)", "نام (انگلیسی)")}><Input defaultValue={r?.name} placeholder="Maman (Parvin)" /></Field>
+          <Field label={t("Name (English)", "نام (انگلیسی)")}><Input defaultValue={r?.name} placeholder="Mom (Linda)" /></Field>
           <Field label={t("Name (Farsi)", "نام (فارسی)")}><Input dir="rtl" className="font-fa" defaultValue={r?.fa} placeholder="مامان پروین" /></Field>
           <Field label={t("Relation", "نسبت")}>
             <Select defaultValue={r?.relation ?? "Mother"}>
@@ -47,7 +46,7 @@ export default function RecipientEdit() {
             </Select>
           </Field>
           <Field label={t("Phone", "تلفن")}>
-            <div className="flex gap-2"><span className="flex items-center rounded-md border border-line-200 bg-surface-50 px-2 text-sm text-ink-600 tabular">+98</span><Input inputMode="tel" defaultValue={r?.phone} placeholder="912 123 4567" /></div>
+            <div className="flex gap-2"><Input inputMode="tel" defaultValue={r?.phone} placeholder="(512) 555-0100" /></div>
           </Field>
         </div>
       </Card>
@@ -55,10 +54,10 @@ export default function RecipientEdit() {
       <Card className="gap-4 p-4">
         <div className="font-semibold">{t("Delivery address", "نشانی تحویل")}</div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={t("Province", "استان")}>
+          <Field label={t("State", "استان")}>
             <Select value={prov} onValueChange={(v) => { setProv(v); setDistrict("") }}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{provinces.map((x) => <SelectItem key={x} value={x}>{x}{provToCity[x] ? "" : " · " + t("not yet served", "هنوز پوشش داده نمی‌شود")}</SelectItem>)}</SelectContent>
+              <SelectContent>{provinces.map((x) => <SelectItem key={x} value={x}>{x}{x === "Texas" ? "" : " · " + t("not yet served", "هنوز پوشش داده نمی‌شود")}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
           <Field label={t("City", "شهر")}>
@@ -74,8 +73,8 @@ export default function RecipientEdit() {
             </Select>
           </Field>
         </div>
-        {!served && <Alert><AlertDescription>{t("We don't deliver to this province yet. Tehran and Karaj only for now.", "هنوز به این استان تحویل نداریم. فعلاً تهران و کرج.")}<button className="ms-1 underline" onClick={() => toast.success(t("We'll email you when we launch there", "هنگام راه‌اندازی خبرتان می‌کنیم"))}>{t("Notify me", "خبرم کن")}</button></AlertDescription></Alert>}
-        <Field label={t("Address (Farsi)", "نشانی (فارسی)")}><Textarea dir="rtl" className="font-fa" rows={3} placeholder="تهران، سعادت‌آباد، خیابان سرو، کوچه ۱۲، پلاک ۸، واحد ۳" defaultValue={r ? "سعادت‌آباد، خیابان سرو، کوچه ۱۲، پلاک ۸، واحد ۳" : ""} /></Field>
+        {!served && <Alert><AlertDescription>{t("We don't deliver to this state yet. Only some states are covered for now.", "هنوز به این استان تحویل نداریم. فعلاً فقط برخی استان‌ها پوشش داده می‌شوند.")}<button className="ms-1 underline" onClick={() => toast.success(t("We'll email you when we launch there", "هنگام راه‌اندازی خبرتان می‌کنیم"))}>{t("Notify me", "خبرم کن")}</button></AlertDescription></Alert>}
+        <Field label={t("Address", "نشانی")}><Textarea rows={3} placeholder={t("1428 Elm Street, Apt 4B", "خیابان ولیعصر، کوچه ۱۲، پلاک ۴، واحد ۳")} defaultValue={r ? t(r.address, "خیابان ولیعصر، کوچه ۱۲، پلاک ۴، واحد ۳") : ""} /></Field>
         <MapPlaceholder className="h-36" label={t("Drag pin to the door", "پین را روی در بگذارید")} />
       </Card>
 

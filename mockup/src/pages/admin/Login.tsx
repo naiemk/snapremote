@@ -21,7 +21,7 @@ export default function Login() {
         </div>
         {step === "pw" ? (
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setStep("otp") }}>
-            <div className="space-y-1"><Label>Work email</Label><Input type="email" defaultValue="sara@snapremote.com" /></div>
+            <div className="space-y-1"><Label>Work email</Label><Input type="email" defaultValue="karen@snapremote.com" /></div>
             <div className="space-y-1"><Label>Password</Label><Input type="password" defaultValue="password123" /></div>
             <Button type="submit" className="w-full">Continue</Button>
             <button type="button" className="w-full text-center text-xs text-brand-600" onClick={() => toast("Reset link sent to your email")}>Forgot password?</button>

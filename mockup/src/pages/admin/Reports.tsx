@@ -20,7 +20,7 @@ function Rows({ rows, total }: { rows: [string, number, boolean?][]; total?: [st
     </div>
   )
 }
-const closeItems = ["All fulfillments reconciled to receipts", "Stripe payouts matched to bank", "Crypto wallets reconciled on-chain", "Float balances confirmed by fulfillers", "FX revaluation posted (7010)", "Disputes accrued", "Review & lock period"]
+const closeItems = ["All fulfillments reconciled to receipts", "Stripe payouts matched to bank", "Crypto wallets reconciled on-chain", "Float balances confirmed by fulfillers", "Price variance posted (7010)", "Disputes accrued", "Review & lock period"]
 
 export default function Reports() {
   const [period, setPeriod] = useState("dec")
@@ -43,7 +43,7 @@ export default function Reports() {
         <TabsContent value="bs"><div className="grid max-w-4xl gap-4 sm:grid-cols-2">
           <Card className="p-5"><h3 className="mb-2 font-semibold">Assets</h3><Rows rows={accounts.filter((a) => a.type === "Asset").map((a) => [`${a.code} ${a.name}`, a.bal])} total={["Total assets", assets]} /></Card>
           <Card className="p-5"><h3 className="mb-2 font-semibold">Liabilities & equity</h3><Rows rows={accounts.filter((a) => a.type === "Liability" || a.type === "Equity").map((a) => [`${a.code} ${a.name}`, a.bal])} total={["Total", liab + bal("3000")]} /></Card></div></TabsContent>
-        <TabsContent value="cf"><Card className="max-w-2xl p-5"><Rows rows={[["Cash from customers (card + crypto)", 52410], ["Paid to vendors via floats", -34200], ["Fulfiller fees", -2400], ["Processor & network fees", -1420], ["Operating cash flow", 14390, true], ["Float top-ups (IRR)", -9840], ["Opening cash", 61800]]} total={["Closing cash", 66350]} /></Card></TabsContent>
+        <TabsContent value="cf"><Card className="max-w-2xl p-5"><Rows rows={[["Cash from customers (card + crypto)", 52410], ["Paid to vendors via floats", -34200], ["Fulfiller fees", -2400], ["Processor & network fees", -1420], ["Operating cash flow", 14390, true], ["Float top-ups", -9840], ["Opening cash", 61800]]} total={["Closing cash", 66350]} /></Card></TabsContent>
         <TabsContent value="close"><Card className="max-w-2xl gap-3 p-5">
           <Progress value={(done.length / closeItems.length) * 100} />
           {closeItems.map((c, i) => <label key={c} className="flex items-center gap-3 text-sm"><Checkbox checked={done.includes(i)} onCheckedChange={() => setDone((d) => (d.includes(i) ? d.filter((x) => x !== i) : [...d, i]))} />{c}</label>)}

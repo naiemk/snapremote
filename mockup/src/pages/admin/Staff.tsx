@@ -18,10 +18,10 @@ const grid: Record<string, number[]> = {
   Finance: [0, 0, 0, 0, 1, 1, 0, 0], Catalog: [0, 0, 1, 0, 0, 0, 0, 0], "Read-only": [1, 1, 1, 1, 1, 0, 0, 0],
 }
 const init = [
-  { n: "Maryam K.", e: "maryam@snapremote.app", r: "Owner", tfa: true, seen: "now" },
-  { n: "Omid R.", e: "omid@snapremote.app", r: "Ops lead", tfa: true, seen: "12 min ago" },
-  { n: "Sara T.", e: "sara@snapremote.app", r: "Finance", tfa: true, seen: "2 h ago" },
-  { n: "Reza M.", e: "reza@snapremote.app", r: "Fulfiller", tfa: true, seen: "5 min ago" },
+  { n: "Olivia K.", e: "olivia@snapremote.app", r: "Owner", tfa: true, seen: "now" },
+  { n: "Peter R.", e: "peter@snapremote.app", r: "Ops lead", tfa: true, seen: "12 min ago" },
+  { n: "Karen T.", e: "karen@snapremote.app", r: "Finance", tfa: true, seen: "2 h ago" },
+  { n: "Jake M.", e: "jake@snapremote.app", r: "Fulfiller", tfa: true, seen: "5 min ago" },
   { n: "Nasim A.", e: "nasim@snapremote.app", r: "Care", tfa: false, seen: "yesterday" },
   { n: "Kian B.", e: "kian@snapremote.app", r: "Catalog", tfa: false, seen: "3 d ago" },
 ]

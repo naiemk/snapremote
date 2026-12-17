@@ -8,8 +8,8 @@ import { MockBanner } from "@/layouts/MockBanner"
 const apps: { key: AppKey; title: string; who: string; icon: typeof ShoppingBasket; start: string }[] = [
   { key: "shop", title: "Shop", who: "Buyers abroad: browse, packages, multi-recipient checkout, tracking", icon: ShoppingBasket, start: "/shop" },
   { key: "admin", title: "Back office", who: "Ops, catalog, CFO, risk, AI agents (MCP), settings", icon: LayoutDashboard, start: "/admin" },
-  { key: "fulfiller", title: "Fulfiller app", who: "Iran-side phone app: place with vendors, receipts, proof of delivery", icon: Smartphone, start: "/fulfiller" },
-  { key: "public", title: "Recipient link", who: "What the family in Iran sees (Farsi, no login)", icon: Link2, start: "/t/x7k2m9" },
+  { key: "fulfiller", title: "Fulfiller app", who: "Local phone app: place with vendors, receipts, proof of delivery", icon: Smartphone, start: "/fulfiller" },
+  { key: "public", title: "Recipient link", who: "What the recipient family sees (Farsi, no login)", icon: Link2, start: "/t/x7k2m9" },
 ]
 
 export default function Hub() {
@@ -20,7 +20,7 @@ export default function Hub() {
         <div className="mb-8">
           <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-saffron-50 px-3 py-1 text-xs font-medium text-[#8a5a00]">Clickable mockup · v0.2 · all data is fake</div>
           <h1 className="text-3xl font-bold tracking-tight">
-            <span className="text-brand-700">SnapRemote</span>: groceries for family in Iran, paid from abroad
+            <span className="text-brand-700">SnapRemote</span>: groceries for friends and family anywhere in the world, paid from abroad
           </h1>
           <p className="mt-2 max-w-2xl text-ink-600">
             Every screen of the three apps plus the recipient link. Nothing is saved and no payment is real. Tell us what feels wrong, missing or confusing.

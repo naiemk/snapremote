@@ -61,7 +61,7 @@ export default function Wallet() {
         <DialogContent>
           <DialogHeader><DialogTitle>{mode === "gift" ? t("Gift credit to a friend", "هدیه اعتبار به دوست") : t("Top up wallet", "شارژ کیف پول")}</DialogTitle><DialogDescription>{mode === "gift" ? t("They can spend it on any delivery.", "می‌توانند برای هر تحویلی استفاده کنند.") : t("Charged to Visa •••• 4242", "از کارت ویزا •••• ۴۲۴۲")}</DialogDescription></DialogHeader>
           <div className="flex gap-2">{[10, 25, 50, 100].map((v) => <Button key={v} variant={amt === v ? "default" : "outline"} className="flex-1" onClick={() => setAmt(v)}>${v}</Button>)}</div>
-          {mode === "gift" && <><Field label={t("Friend's email", "ایمیل دوست")}><Input type="email" placeholder="friend@example.com" /></Field><Field label={t("Message", "پیام")}><Textarea rows={2} placeholder={t("Happy Yalda!", "یلدا مبارک!")} /></Field></>}
+          {mode === "gift" && <><Field label={t("Friend's email", "ایمیل دوست")}><Input type="email" placeholder="friend@example.com" /></Field><Field label={t("Message", "پیام")}><Textarea rows={2} placeholder={t("Happy Birthday!", "یلدا مبارک!")} /></Field></>}
           <DialogFooter><Button onClick={submit} disabled={mode === "gift" && amt > bal}>{mode === "gift" ? t("Send gift", "ارسال هدیه") : t("Add funds", "افزودن")} {fmtUsd(amt)}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

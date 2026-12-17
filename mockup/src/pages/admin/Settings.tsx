@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PageHeader, Pill } from "@/components/commerce"
 import { DataTable, Field } from "./_fin/ui"
 
-const areas = [["Saadat Abad", "3.00", "14:00"], ["Pasdaran", "3.00", "14:00"], ["Narmak", "2.50", "13:00"], ["Gohardasht (Karaj)", "3.50", "12:00"], ["Tajrish", "3.00", "14:00"]]
+const areas = [["Downtown", "3.00", "14:00"], ["Zilker", "3.00", "14:00"], ["South Congress", "2.50", "13:00"], ["Uptown (Dallas, TX)", "3.50", "12:00"], ["Hyde Park", "3.00", "14:00"]]
 const rails = [
   { id: "card", name: "Card processor", sub: "Primary · daily payouts · exposure limit $5,000", badge: <Pill tone="warn">TEST mode</Pill> },
   { id: "crypto", name: "Crypto", sub: "USDC Polygon, USDC Base, USDT Tron (fallback)", badge: <Pill tone="info">Live</Pill> },

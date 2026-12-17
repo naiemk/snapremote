@@ -68,7 +68,7 @@ export default function OrderDetail() {
 
       {o.status === "out_for_delivery" && (
         <Card className="gap-2 overflow-hidden p-0">
-          <MapPlaceholder className="h-32 rounded-none border-0" label={t("Reza is 12 min away", "رضا ۱۲ دقیقه تا شما فاصله دارد")} />
+          <MapPlaceholder className="h-32 rounded-none border-0" label={t("Jake is 12 min away", "رضا ۱۲ دقیقه تا شما فاصله دارد")} />
           <div className="px-4 pb-3 text-sm text-ink-600">{t("Arriving ~16:30 · the recipient will get a call first.", "حدود ساعت ۱۶:۳۰ · قبل از رسیدن تماس گرفته می‌شود.")}</div>
         </Card>
       )}

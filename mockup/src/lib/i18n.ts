@@ -7,22 +7,28 @@
 // a number or a ${…} value, so "{0} items" covers "3 items" and "12 items".
 // Mark a subtree with translate="no" to keep it as it is.
 import fa from "@/i18n/fa.json"
+import sv from "@/i18n/sv.json"
 
-const dict = fa as Record<string, string>
+export type TLang = "en" | "fa" | "sv"
+const DICTS: Record<string, Record<string, string>> = { fa: fa as Record<string, string>, sv: sv as Record<string, string> }
+let cur: "fa" | "sv" = "fa"
+let dict: Record<string, string> = DICTS.fa
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
 const ATTRS = ["placeholder", "title", "aria-label", "alt"] as const
 const NUM = /\d[\d,]*(?:\.\d+)?/g
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim()
-const faDigits = (s: string) => s.replace(/\d/g, (d) => FA_DIGITS[+d])
+const faDigits = (s: string) => (cur === "fa" ? s.replace(/\d/g, (d) => FA_DIGITS[+d]) : s)
 
 // Keys with slots, as regexes, for values that are not plain numbers.
-const patterns: { re: RegExp; fa: string }[] = Object.entries(dict)
+let patterns: { re: RegExp; fa: string }[] = []
+const buildPatterns = () => (patterns = Object.entries(dict)
   .filter(([k, v]) => v && /\{\d+\}/.test(k) && k.replace(/\{\d+\}/g, "").trim().length > 1)
   .map(([k, v]) => ({
     re: new RegExp("^" + k.split(/\{\d+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)") + "$"),
     fa: v,
-  }))
+  })))
+buildPatterns()
 
 const cache = new Map<string, string | null>()
 
@@ -43,7 +49,7 @@ function fallback(text: string): string | null {
     return rest ? `${e[1]} ${rest}` : null
   }
   const words = text.split(" ")
-  if (words.some((w) => DATE_WORDS[w]) && words.every((w) => DATE_WORDS[w] || /^\d+$/.test(w))) {
+  if (cur === "fa" && words.some((w) => DATE_WORDS[w]) && words.every((w) => DATE_WORDS[w] || /^\d+$/.test(w))) {
     return words.map((w) => DATE_WORDS[w] ?? w).join(" ")
   }
   for (const sep of SEPARATORS) {
@@ -51,7 +57,7 @@ function fallback(text: string): string | null {
     const parts = text.split(sep).map((p) => p.trim())
     const done = parts.map((p) => translate(p))
     if (done.every((d, i) => d || !/[A-Za-z]{2,}/.test(parts[i]) || /^[A-Z]{2,}-\d+$/.test(parts[i]))) {
-      return done.map((d, i) => d ?? parts[i]).join(sep === ", " ? "، " : sep)
+      return done.map((d, i) => d ?? parts[i]).join(sep === ", " && cur === "fa" ? "، " : sep)
     }
   }
   return null
@@ -150,8 +156,13 @@ function restore(root: Node) {
 
 let observer: MutationObserver | null = null
 
-export function startTranslating() {
-  if (observer) return
+export function startTranslating(lang: "fa" | "sv" = "fa") {
+  if (observer && cur === lang) return
+  if (observer) stopTranslating()
+  cur = lang
+  dict = DICTS[lang]
+  cache.clear()
+  buildPatterns()
   walk(document.body)
   observer = new MutationObserver((muts) => {
     for (const m of muts) {
@@ -171,9 +182,9 @@ export function stopTranslating() {
 
 const KEY = "sr-lang"
 /** Language at load: ?lang=fa in the URL (before or inside the #hash) wins, then the last choice. */
-export function initialLang(): "en" | "fa" {
+export function initialLang(): TLang {
   const q = new URLSearchParams(location.search).get("lang") ?? new URLSearchParams(location.hash.split("?")[1] ?? "").get("lang")
   const v = q ?? localStorage.getItem(KEY)
-  return v === "fa" ? "fa" : "en"
+  return v === "fa" || v === "sv" ? v : "en"
 }
 export const rememberLang = (l: string) => localStorage.setItem(KEY, l)

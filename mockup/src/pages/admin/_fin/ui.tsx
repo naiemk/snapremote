@@ -40,4 +40,3 @@ export function Field({ label, children, hint, className }: { label: string; chi
 
 export const usd = (n: number) => (n < 0 ? "-" : "") + "$" + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const usd0 = (n: number) => (n < 0 ? "-" : "") + "$" + Math.abs(Math.round(n)).toLocaleString("en-US")
-export const irr = (n: number) => n.toLocaleString("en-US")

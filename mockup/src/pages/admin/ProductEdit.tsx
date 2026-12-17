@@ -9,11 +9,11 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Slider } from "@/components/ui/slider"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { categories, fx, productById, fmtUsd } from "@/data/mock"
+import { categories, productById, fmtUsd } from "@/data/mock"
 import { PageHeader, Pill, ProductImage } from "@/components/commerce"
 import { DataTable, Field } from "./_fin/ui"
 
-const areas = ["Saadat Abad", "Pasdaran", "Narmak", "Gohardasht", "Karaj", "Tajrish"]
+const areas = ["Downtown", "Zilker", "South Congress", "Uptown", "Dallas, TX", "Hyde Park"]
 
 export default function ProductEdit() {
   const { id } = useParams()
@@ -24,15 +24,15 @@ export default function ProductEdit() {
   const [unit, setUnit] = useState(p.unit)
   const [weighed, setWeighed] = useState(!!p.weighed)
   const [tol, setTol] = useState([10])
-  const [costIrr, setCostIrr] = useState(Math.round((p.price * 0.74 * fx.pricingRate) / 1000) * 1000)
+  const [costBasis, setCostBasis] = useState(+(p.price * 0.74).toFixed(2))
   const [margin, setMargin] = useState([26])
   const [rounding, setRounding] = useState("0.05")
   const [images, setImages] = useState(["a", "b", "c"])
   const [primary, setPrimary] = useState("a")
-  const [tags, setTags] = useState(["yalda", "seasonal"])
-  const [avail, setAvail] = useState<string[]>(["Saadat Abad", "Pasdaran", "Tajrish"])
+  const [tags, setTags] = useState(["holiday", "seasonal"])
+  const [avail, setAvail] = useState<string[]>(["Downtown", "Zilker", "Hyde Park"])
 
-  const costUsd = costIrr / fx.pricingRate
+  const costUsd = costBasis
   const raw = costUsd / (1 - margin[0] / 100)
   const step = +rounding
   const final = Math.ceil(raw / step) * step
@@ -102,7 +102,7 @@ export default function ProductEdit() {
           <Card className="p-0">
             <h3 className="px-5 pt-4 font-semibold">History</h3>
             <DataTable rows={[
-              { w: "Today 08:10", who: "Agent: pricing-bot", what: "Price $3.20 → $3.40 (approved by Maryam)" },
+              { w: "Today 08:10", who: "Agent: pricing-bot", what: "Price $3.20 → $3.40 (approved by Olivia)" },
               { w: "12 Dec", who: "Ops lead", what: "FA name corrected" },
               { w: "3 Dec", who: "Catalog", what: "Created" },
             ]} cols={[{ head: "When", cell: (r) => r.w }, { head: "Who", cell: (r) => r.who }, { head: "Change", cell: (r) => r.what }]} />
@@ -112,9 +112,8 @@ export default function ProductEdit() {
         <div className="space-y-4">
           <Card className="space-y-4 p-5">
             <h3 className="font-semibold">Pricing</h3>
-            <Field label="Cost basis (IRR, last receipt avg)"><Input className="tabular" value={costIrr.toLocaleString("en-US")} onChange={(e) => setCostIrr(+e.target.value.replace(/\D/g, "") || 0)} /></Field>
-            <div className="flex justify-between text-sm"><span className="text-ink-600">FX pricing rate</span><span className="tabular">{fx.pricingRate.toLocaleString("en-US")}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-ink-600">Cost in USD</span><span className="tabular">{fmtUsd(costUsd)}</span></div>
+            <Field label="Cost basis (USD, last receipt avg)"><Input className="tabular" value={costBasis} onChange={(e) => setCostBasis(+e.target.value.replace(/[^\d.]/g, "") || 0)} /></Field>
+            <div className="flex justify-between text-sm"><span className="text-ink-600">Current markup</span><span className="tabular">{(p.price / costUsd).toFixed(2)}</span></div>
             <Field label={`Target margin: ${margin[0]}%`}><Slider value={margin} onValueChange={setMargin} min={10} max={50} /></Field>
             <Field label="Rounding">
               <Select value={rounding} onValueChange={setRounding}><SelectTrigger><SelectValue /></SelectTrigger>

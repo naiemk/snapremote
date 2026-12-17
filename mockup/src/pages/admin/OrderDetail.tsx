@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { PageHeader, Pill, StatusBadge } from "@/components/commerce"
-import { fmtIrr, fmtUsd, orders } from "@/data/mock"
+import { fmtUsd0, fmtUsd, orders } from "@/data/mock"
 import { AuditTrail, KV, Section, lines, trail, type TrailItem } from "./_ops/shared"
 
 export default function OrderDetail() {
@@ -21,7 +21,7 @@ export default function OrderDetail() {
   const [note, setNote] = useState("")
   const [tl, setTl] = useState<TrailItem[]>(trail)
   const [cancelled, setCancelled] = useState(o.status === "cancelled")
-  const add = (what: string) => setTl((t) => [...t, { who: "Sara (ops)", what, when: "just now" }])
+  const add = (what: string) => setTl((t) => [...t, { who: "Karen (ops)", what, when: "just now" }])
   const sub = lines.reduce((s, l) => s + l.usd, 0)
   return (
     <div className="p-6">
@@ -43,10 +43,10 @@ export default function OrderDetail() {
         <div className="space-y-4 lg:col-span-2">
           <Section title={`Lines (${lines.length})`}>
             <Table>
-              <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Qty</TableHead><TableHead className="text-end">Est. IRR</TableHead><TableHead className="text-end">Price</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Qty</TableHead><TableHead className="text-end">Est. cost</TableHead><TableHead className="text-end">Price</TableHead></TableRow></TableHeader>
               <TableBody>
                 {lines.map((l) => (
-                  <TableRow key={l.id}><TableCell>{l.emoji} {l.name}</TableCell><TableCell>{l.qty}</TableCell><TableCell className="text-end tabular">{fmtIrr(l.estIrr)}</TableCell><TableCell className="text-end tabular">{fmtUsd(l.usd)}</TableCell></TableRow>
+                  <TableRow key={l.id}><TableCell>{l.emoji} {l.name}</TableCell><TableCell>{l.qty}</TableCell><TableCell className="text-end tabular">{fmtUsd0(l.estCost)}</TableCell><TableCell className="text-end tabular">{fmtUsd(l.usd)}</TableCell></TableRow>
                 ))}
               </TableBody>
             </Table>
@@ -55,10 +55,10 @@ export default function OrderDetail() {
           <Section title="Fulfillment attempts & receipt reconciliation" action={<Link className="text-xs text-brand-600" to={`/admin/fulfillment/${o.id}`}>Open</Link>}>
             <div className="space-y-2 text-sm">
               <div className="flex items-center justify-between rounded-lg border border-line-200 p-3">
-                <div><b>Attempt 1</b> · Hyperstar Saadat Abad · phone · {o.fulfiller ?? "unassigned"}<br /><span className="text-xs text-ink-400">Placed 16 Dec 09:10 · receipt pending</span></div>
+                <div><b>Attempt 1</b> · FreshMart · phone · {o.fulfiller ?? "unassigned"}<br /><span className="text-xs text-ink-400">Placed 16 Dec 09:10 · receipt pending</span></div>
                 <Pill tone="warn">Awaiting receipt</Pill>
               </div>
-              <KV k="Estimate" v={fmtIrr(68_900_000)} />
+              <KV k="Estimate" v={fmtUsd0(66)} />
               <KV k="Receipt total (OCR)" v="not yet uploaded" />
             </div>
           </Section>
@@ -81,7 +81,7 @@ export default function OrderDetail() {
             <KV k="Mode" v={<Pill tone="warn">Test (srtest)</Pill>} />
           </Section>
           <Section title="Customer">
-            <div className="text-sm"><b>{o.country} {o.buyer}</b><br /><span className="text-ink-600">ali.r@example.com · 19 orders</span></div>
+            <div className="text-sm"><b>{o.country} {o.buyer}</b><br /><span className="text-ink-600">daniel.b@example.com · 19 orders</span></div>
             <Button variant="outline" size="sm" onClick={() => nav("/admin/customers/c1")}>Open Customer 360</Button>
           </Section>
           <Section title="Delivery">

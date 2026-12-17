@@ -1,12 +1,12 @@
 import { orders, type Order, type OrderStatus } from "@/data/mock"
 
 export const extraOrders: Order[] = [
-  { id: "SR-10455", date: "2 Dec", buyer: "Ali Rezaei", country: "🇨🇦", recipient: "Baba (Hossein)", city: "Tehran · Saadat Abad", deliveryDay: "Thu 4 Dec", window: "Morning", status: "delivered", total: 38.5, items: 10, rail: "card", vendor: "Hyperstar Saadat Abad", fulfiller: "Reza M." },
-  { id: "SR-10431", date: "25 Nov", buyer: "Ali Rezaei", country: "🇨🇦", recipient: "Sara (sister)", city: "Tehran · Pasdaran", deliveryDay: "Wed 26 Nov", window: "Evening", status: "delivered", total: 52.0, items: 6, rail: "card", vendor: "Hyperstar Pasdaran", fulfiller: "Leila H.", gift: "Happy birthday Sara!" },
-  { id: "SR-10402", date: "10 Nov", buyer: "Ali Rezaei", country: "🇨🇦", recipient: "Maman (Parvin)", city: "Tehran · Saadat Abad", deliveryDay: "Wed 12 Nov", window: "Morning", status: "cancelled", total: 27.6, items: 5, rail: "card" },
+  { id: "SR-10455", date: "2 Dec", buyer: "Daniel Brooks", country: "🇨🇦", recipient: "Dad (Robert)", city: "Austin, TX · Downtown", deliveryDay: "Thu 4 Dec", window: "Morning", status: "delivered", total: 38.5, items: 10, rail: "card", vendor: "FreshMart", fulfiller: "Jake M." },
+  { id: "SR-10431", date: "25 Nov", buyer: "Daniel Brooks", country: "🇨🇦", recipient: "Emily (sister)", city: "Austin, TX · Zilker", deliveryDay: "Wed 26 Nov", window: "Evening", status: "delivered", total: 52.0, items: 6, rail: "card", vendor: "FreshMart Express", fulfiller: "Hannah H.", gift: "Happy birthday Sara!" },
+  { id: "SR-10402", date: "10 Nov", buyer: "Daniel Brooks", country: "🇨🇦", recipient: "Mom (Linda)", city: "Austin, TX · Downtown", deliveryDay: "Wed 12 Nov", window: "Morning", status: "cancelled", total: 27.6, items: 5, rail: "card" },
 ]
 export const allOrders: Order[] = [...orders, ...extraOrders]
-export const myOrders = allOrders.filter((o) => o.buyer === "Ali Rezaei")
+export const myOrders = allOrders.filter((o) => o.buyer === "Daniel Brooks")
 export const isActive = (s: OrderStatus) => ["paid", "arranging", "placed", "out_for_delivery", "issue"].includes(s)
 
 export type Line = { pid: string; qty: number; est?: boolean; final?: number; sub?: string }
@@ -14,7 +14,7 @@ export type Line = { pid: string; qty: number; est?: boolean; final?: number; su
 export function linesFor(o: Order): Line[] {
   const base: Line[] = [
     { pid: "p1", qty: 2, est: true, final: 3.1 },
-    { pid: "p28", qty: 2, sub: "Pegah yogurt (Kalleh out of stock)" },
+    { pid: "p28", qty: 2, sub: "Dairy Co. yogurt (Farmhouse out of stock)" },
     { pid: "p15", qty: 1 },
     { pid: "p4", qty: 2 },
     { pid: "p13", qty: 2 },
@@ -35,10 +35,10 @@ export const stepIndex = (s: OrderStatus) => (s === "issue" ? 4 : s === "cancell
 export const walletHistory = [
   { id: "w1", kind: "credit", title: "Settle-up · SR-10474", note: "Pomegranates weighed 0.6 kg under estimate", amt: 1.2, date: "14 Dec" },
   { id: "w2", kind: "refund", title: "Refund · SR-10473", note: "Order cancelled before purchase", amt: 27.6, date: "13 Dec" },
-  { id: "w3", kind: "debit", title: "Paid with wallet · SR-10478", note: "Grandma Mahin delivery", amt: -41.3, date: "15 Dec" },
+  { id: "w3", kind: "debit", title: "Paid with wallet · SR-10478", note: "Grandma Dorothy delivery", amt: -41.3, date: "15 Dec" },
   { id: "w4", kind: "topup", title: "Top-up", note: "Visa •••• 4242", amt: 30, date: "6 Dec" },
   { id: "w5", kind: "credit", title: "Settle-up · SR-10455", note: "Cucumbers cheaper than estimate", amt: 0.5, date: "4 Dec" },
-  { id: "w6", kind: "gift", title: "Gift credit from Dariush", note: "Thanks for the Yalda tip!", amt: 5, date: "1 Dec" },
+  { id: "w6", kind: "gift", title: "Gift credit from Dariush", note: "Thanks for the tip!", amt: 5, date: "1 Dec" },
 ]
 
 export type Sub = { id: string; plan: string; planId: string; recipientId: string; day: string; freq: "weekly" | "monthly"; status: "active" | "paused"; price: number; next: string; pausedUntil?: string }

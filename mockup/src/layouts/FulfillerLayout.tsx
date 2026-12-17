@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { MockBanner } from "./MockBanner"
 
-/** Phone-sized shell for the Iran-side fulfiller PWA. Shown in a device frame on desktop. */
+/** Phone-sized shell for the local fulfiller PWA. Shown in a device frame on desktop. */
 export default function FulfillerLayout() {
   const { pathname } = useLocation()
   const [offline, setOffline] = useState(false)
@@ -17,7 +17,7 @@ export default function FulfillerLayout() {
         <header className="flex items-center justify-between bg-brand-700 px-4 py-3 text-white">
           <div>
             <div className="text-sm font-semibold">SnapRemote · Fulfiller</div>
-            <div className="text-xs text-white/70">Reza M. · Tehran north</div>
+            <div className="text-xs text-white/70">Jake M. · West Austin</div>
           </div>
           <label className="flex items-center gap-2 text-xs">
             Simulate offline <Switch checked={offline} onCheckedChange={setOffline} />

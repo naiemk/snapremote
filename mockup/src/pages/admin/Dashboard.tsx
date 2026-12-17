@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
 import { KPIStat, PageHeader, Pill, StatusBadge, SlaTimer } from "@/components/commerce"
-import { alerts, fmtIrr, fmtUsd, fulfillers, orders, type OrderStatus } from "@/data/mock"
+import { alerts, fmtUsd0, fmtUsd, fulfillers, orders, type OrderStatus } from "@/data/mock"
 import { Section, sevTone } from "./_ops/shared"
 
 const byHour = [2, 1, 0, 0, 0, 1, 3, 6, 9, 12, 8, 7, 5, 6, 9, 11, 7, 4].map((n, i) => ({ h: `${i + 6}:00`, n }))
@@ -16,7 +16,7 @@ export default function Dashboard() {
   const board: OrderStatus[] = ["paid", "arranging", "placed", "out_for_delivery", "delivered", "issue"]
   return (
     <div className="p-6">
-      <PageHeader title="Ops dashboard" description="Tue 16 Dec · all times Tehran" actions={<Button variant="outline" onClick={() => toast("Dashboard refreshed")}>Refresh</Button>} />
+      <PageHeader title="Ops dashboard" description="Tue 16 Dec · all times Central" actions={<Button variant="outline" onClick={() => toast("Dashboard refreshed")}>Refresh</Button>} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <KPIStat label="Orders today" value="41" delta={12} icon={ShoppingCart} hint="vs last Tue" />
         <KPIStat label="GMV today" value={fmtUsd(3020)} delta={-4} icon={DollarSign} />
@@ -77,7 +77,7 @@ export default function Dashboard() {
         <Section title="Quick actions" className="lg:col-span-3">
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => nav("/admin/fulfillment")}><Truck /> Assign unplaced</Button>
-            <Button variant="outline" onClick={() => nav("/admin/fulfillers")}><Wallet /> Top up float ({fmtIrr(120_000_000)})</Button>
+            <Button variant="outline" onClick={() => nav("/admin/fulfillers")}><Wallet /> Top up float ({fmtUsd0(483)})</Button>
             <Button variant="outline" onClick={() => nav("/admin/compliance")}><AlertTriangle /> Review screening hit</Button>
             <Button variant="outline" onClick={() => nav("/admin/care")}><Users /> Care inbox</Button>
             <Button variant="outline" onClick={() => toast.success("Daily ops digest sent to Slack #ops")}>Send digest</Button>

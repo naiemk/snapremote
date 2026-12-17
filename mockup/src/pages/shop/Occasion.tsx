@@ -20,29 +20,29 @@ const cards = [
 export default function Occasion() {
   const { t, add } = useApp()
   const nav = useNavigate()
-  const yalda = plans.filter((p) => p.tier === "Occasion" || p.id === "k3")
+  const winter = plans.filter((p) => p.tier === "Occasion" || p.id === "k3")
   const [sel, setSel] = useState<string[]>(["r1"])
   const [card, setCard] = useState(0)
-  const [pkg, setPkg] = useState(yalda[0].id)
+  const [pkg, setPkg] = useState(winter[0].id)
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id])
   const price = plans.find((p) => p.id === pkg)!.price
   const addAll = () => {
     sel.forEach((rid) => ["p27", "p1", "p20", "p21"].forEach((pid) => add(pid, 1, rid)))
-    toast.success(t(`Yalda box added for ${sel.length} recipient(s)`, `بسته یلدا برای ${sel.length} گیرنده اضافه شد`))
+    toast.success(t(`Holiday feast box added for ${sel.length} recipient(s)`, `بسته شب یلدا برای ${sel.length} گیرنده اضافه شد`))
     nav("/shop/cart")
   }
   return (
     <div className="pb-24">
       <section className="relative overflow-hidden px-4 py-10 text-center text-white" style={{ background: "linear-gradient(160deg,#1b1233,#4a1530 70%,#7a1f2b)" }}>
         <div className="text-6xl">🍉🔴🌙</div>
-        <h1 className="mt-3 text-3xl font-bold">{t("Yalda Night", "شب یلدا")}</h1>
+        <h1 className="mt-3 text-3xl font-bold">{t("Holiday Feast", "شب یلدا")}</h1>
         <p className="mx-auto mt-1 max-w-sm text-sm text-white/80">{t("Send the longest night to the people you miss: watermelon, pomegranates and nuts at their door.", "بلندترین شب را برای عزیزانتان بفرستید: هندوانه، انار و آجیل دم در.")}</p>
         <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-saffron-500 px-3 py-1 text-sm font-medium text-ink-900"><Clock className="size-4" />{t("Order by Thu 18 Dec for 21 Dec delivery", "تا پنجشنبه ۲۷ آذر سفارش دهید")}</div>
       </section>
       <Page narrow={false}>
-        <div className="font-semibold">{t("Yalda boxes", "بسته‌های یلدا")}</div>
+        <div className="font-semibold">{t("Holiday feast boxes", "بسته‌های شب یلدا")}</div>
         <div className="grid gap-3 sm:grid-cols-2">
-          {yalda.map((p) => (
+          {winter.map((p) => (
             <Card key={p.id} onClick={() => setPkg(p.id)} className={cn("cursor-pointer flex-row items-center gap-3 p-4", pkg === p.id && "ring-2 ring-pomegranate-600")}>
               <span className="text-4xl">{p.emoji}</span>
               <div className="flex-1"><div className="font-semibold">{p.name}</div><div className="text-xs text-ink-600">{p.items} {t("items", "قلم")}</div></div>
@@ -68,7 +68,7 @@ export default function Occasion() {
         </div>
         <p className="flex items-center gap-1.5 text-sm text-ink-600"><Gift className="size-4" />“{cards[card][3]}”</p>
 
-        <div className="flex items-center justify-between pt-2"><div className="font-semibold">{t("Yalda favourites", "پیشنهاد یلدا")}</div><Pill tone="warn">{t("Limited", "محدود")}</Pill></div>
+        <div className="flex items-center justify-between pt-2"><div className="font-semibold">{t("Holiday favorites", "پیشنهاد یلدا")}</div><Pill tone="warn">{t("Limited", "محدود")}</Pill></div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{products.filter((p) => ["p27", "p1", "p20", "p21"].includes(p.id)).map((p) => <ProductCard key={p.id} p={p} />)}</div>
       </Page>
       <div className="fixed inset-x-0 bottom-16 z-30 border-t border-line-200 bg-white p-3 md:bottom-0">

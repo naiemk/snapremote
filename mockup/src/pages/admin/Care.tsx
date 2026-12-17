@@ -11,10 +11,10 @@ import { orders } from "@/data/mock"
 import { KV, Section } from "./_ops/shared"
 
 const tickets = [
-  { id: 4821, who: "Ali Rezaei", subj: "Where is my mom's order?", order: "SR-10482", msgs: ["Hi, the delivery window said morning and nothing yet. Can you check?"], draft: "Hi Ali, SR-10482 has been placed with Hyperstar Saadat Abad and is on track for tomorrow morning. We will send the photo proof as soon as it is delivered." },
-  { id: 4820, who: "Maryam T.", subj: "Item was substituted", order: "SR-10476", msgs: ["The lamb was swapped for beef without asking."], draft: "Hi Maryam, sorry about that. The lamb was unavailable and the shop substituted beef. We have credited $14.50 to your wallet." },
-  { id: 4819, who: "Kian S.", subj: "Change delivery day", order: "SR-10480", msgs: ["Can we move this to Friday?"], draft: "Hi Kian, Karaj delivers Tue/Thu/Sat, so the closest day is Saturday. Shall I move it?" },
-  { id: 4818, who: "Neda K.", subj: "Refund request", order: "SR-10481", msgs: ["I paid twice by mistake."], draft: "Hi Neda, I see one charge only. Could you send a screenshot of the second one?" },
+  { id: 4821, who: "Daniel Brooks", subj: "Where is my mom's order?", order: "SR-10482", msgs: ["Hi, the delivery window said morning and nothing yet. Can you check?"], draft: "Hi Daniel, SR-10482 has been placed with FreshMart and is on track for tomorrow morning. We will send the photo proof as soon as it is delivered." },
+  { id: 4820, who: "Olivia T.", subj: "Item was substituted", order: "SR-10476", msgs: ["The lamb was swapped for beef without asking."], draft: "Hi Maryam, sorry about that. The lamb was unavailable and the shop substituted beef. We have credited $14.50 to your wallet." },
+  { id: 4819, who: "Tyler S.", subj: "Change delivery day", order: "SR-10480", msgs: ["Can we move this to Friday?"], draft: "Hi Tyler, Dallas, TX delivers Tue/Thu/Sat, so the closest day is Saturday. Shall I move it?" },
+  { id: 4818, who: "Megan K.", subj: "Refund request", order: "SR-10481", msgs: ["I paid twice by mistake."], draft: "Hi Neda, I see one charge only. Could you send a screenshot of the second one?" },
 ]
 const macros = ["Delivery on track", "Item substituted", "Refund issued", "Need more info"]
 

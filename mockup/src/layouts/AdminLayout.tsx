@@ -33,7 +33,7 @@ const groups = [
     { to: "/admin/catalog", icon: Boxes, label: "Catalog" },
     { to: "/admin/review", icon: ClipboardCheck, label: "Review queue", badge: 7 },
     { to: "/admin/packages", icon: PackageOpen, label: "Packages" },
-    { to: "/admin/pricing", icon: BadgeDollarSign, label: "Pricing & FX" },
+    { to: "/admin/pricing", icon: BadgeDollarSign, label: "Pricing & margins" },
   ]},
   { label: "Finance", items: [
     { to: "/admin/finance", icon: Landmark, label: "CFO dashboard" },

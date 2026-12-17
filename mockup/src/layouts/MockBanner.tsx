@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 const LANGS: { key: Lang; label: string }[] = [
   { key: "en", label: "English" },
   { key: "fa", label: "فارسی" },
+  { key: "sv", label: "Svenska" },
 ]
 
 export function MockBanner() {

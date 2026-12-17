@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { PageHeader, Pill } from "@/components/commerce"
-import { fmtIrr, vendors } from "@/data/mock"
+import { fmtUsd0, vendors } from "@/data/mock"
 import { DataTable, type Col } from "./_ops/DataTable"
 import { KV } from "./_ops/shared"
 
@@ -19,7 +19,7 @@ export default function Vendors() {
     { key: "t", header: "Type", cell: (v) => v.type },
     { key: "a", header: "Areas", cell: (v) => v.areas.join(", ") },
     { key: "c", header: "Channel", cell: (v) => v.channel },
-    { key: "f", header: "Fee", cell: (v) => fmtIrr(v.fee), className: "tabular" },
+    { key: "f", header: "Fee", cell: (v) => fmtUsd0(v.fee), className: "tabular" },
     { key: "r", header: "Reliability", cell: (v) => <Pill tone={v.reliability >= 92 ? "good" : v.reliability >= 85 ? "warn" : "bad"}>{v.reliability}%</Pill>, sort: (v) => v.reliability },
   ]
   return (
@@ -32,7 +32,7 @@ export default function Vendors() {
         <SheetContent className="space-y-3 p-5">
           <SheetHeader className="p-0"><SheetTitle>{sel?.name}</SheetTitle><SheetDescription>{sel?.type}</SheetDescription></SheetHeader>
           {sel && (<>
-            <KV k="Areas" v={sel.areas.join(", ")} /><KV k="Channel" v={sel.channel} /><KV k="Fee" v={fmtIrr(sel.fee)} />
+            <KV k="Areas" v={sel.areas.join(", ")} /><KV k="Channel" v={sel.channel} /><KV k="Fee" v={fmtUsd0(sel.fee)} />
             <KV k="Reliability" v={`${sel.reliability}%`} /><KV k="Orders placed" v={sel.placed} /><KV k="Avg placement" v={`${sel.avgPlaceMins} min`} />
             <Textarea defaultValue="Closes 21:00. Ask for Mr. Karimi for large orders. Accepts Telegram voice notes." />
             <div className="flex gap-2"><Button onClick={() => { toast.success("Vendor saved"); setSel(null) }}>Save</Button><Button variant="outline" onClick={() => { toast("Vendor paused"); setSel(null) }}>Pause vendor</Button></div>
@@ -42,7 +42,7 @@ export default function Vendors() {
       <Sheet open={adding} onOpenChange={setAdding}>
         <SheetContent className="space-y-3 p-5">
           <SheetHeader className="p-0"><SheetTitle>Add vendor</SheetTitle></SheetHeader>
-          <Input placeholder="Name" /><Input placeholder="Type (hypermarket, app, butcher…)" /><Input placeholder="Areas" /><Input placeholder="Channel" /><Input placeholder="Fee (IRR)" />
+          <Input placeholder="Name" /><Input placeholder="Type (hypermarket, app, butcher…)" /><Input placeholder="Areas" /><Input placeholder="Channel" /><Input placeholder="Fee (USD)" />
           <Button onClick={() => { toast.success("Vendor added"); setAdding(false) }}>Add vendor</Button>
         </SheetContent>
       </Sheet>
