@@ -17,6 +17,8 @@ import { implement, type RouteImpl } from "../registry.js";
 import { notificationRoutes } from "./notifications.js";
 import { ledgerRouteImpls } from "./ledger.js";
 import { paymentRouteImpls } from "./payments.js";
+import { areaRoutes } from "./areas.js";
+import { recipientRoutes } from "./recipients.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -127,4 +129,6 @@ export const routeImpls: RouteImpl[] = [
   ...notificationRoutes,
   ...paymentRouteImpls,
   ...ledgerRouteImpls,
+  ...recipientRoutes,
+  ...areaRoutes,
 ];

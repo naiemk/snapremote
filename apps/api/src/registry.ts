@@ -49,7 +49,7 @@ export interface AuditSpec<I, O> {
   manual?: boolean;
   /** Return true to write no audit row (e.g. an idempotent no-op). */
   skip?: (before: unknown, output: O) => boolean;
-  after?: (output: O, input: I) => unknown;
+  after?: (output: O, input: I, ctx: RouteCtx<I>) => unknown | Promise<unknown>;
 }
 
 export interface RouteImpl<I = unknown, O = unknown> {
@@ -68,11 +68,13 @@ export function implement<R extends RouteDef>(
   opts: {
     tags: string[];
     mcp?: boolean;
+    /** A non-GET route that does not change state (e.g. a lookup that carries a secret in the body). */
+    readOnly?: boolean;
     handler: (ctx: RouteCtx<z.infer<R["input"]>>) => Promise<z.input<R["output"]>>;
     audit?: AuditSpec<z.infer<R["input"]>, z.input<R["output"]>>;
   },
 ): RouteImpl {
-  if (def.method !== "GET" && !opts.audit) throw new Error(`Mutation ${def.method} ${def.path} must declare an audit spec`);
+  if (def.method !== "GET" && !opts.audit && !opts.readOnly) throw new Error(`Mutation ${def.method} ${def.path} must declare an audit spec`);
   return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"] };
 }
 
@@ -98,7 +100,7 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
       entityType: audit.entityType,
       entityId: audit.entityId(input, output),
       before,
-      after: audit.after ? audit.after(output, input) : output,
+      after: audit.after ? await audit.after(output, input, ctx) : output,
     });
     return output;
   });

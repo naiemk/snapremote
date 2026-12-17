@@ -343,6 +343,33 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       expect(tools.find((t) => t.name === "create_api_token")!.inputSchema.properties).toHaveProperty("scopes");
     });
 
+    it("buyer sessions get buyer tools; tokens never see them; the kill switch is not a tool", async () => {
+      const email = "mcp-buyer@example.com";
+      await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+      const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+      const cookie = cookiesOf(await post("/v1/auth/sign-in/email-otp", { email, otp: entry.otp }));
+      const call = (method: string, params?: unknown) =>
+        app.inject({ method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream", "content-type": "application/json", cookie }, payload: { jsonrpc: "2.0", id: 1, method, params } });
+      const names = ((await call("tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
+      expect(names).toEqual(
+        [
+          "check_address_service_area", "create_address", "create_address_confirm_link", "create_recipient", "delete_address", "delete_recipient",
+          "get_recipient", "list_countries", "list_recipients", "update_address", "update_recipient", "whoami",
+        ].sort(),
+      );
+      const created = (await call("tools/call", { name: "create_recipient", arguments: { name: "Mom", countryCode: "US" } })).json().result;
+      expect(created.isError).toBeUndefined();
+      const listed = (await call("tools/call", { name: "list_recipients", arguments: {} })).json().result;
+      expect(listed.structuredContent.recipients.map((r: { id: string }) => r.id)).toContain(created.structuredContent.id);
+
+      // A token holding tokens:manage still gets no buyer tools, and calling one is denied.
+      const all = await tokenWith(["tokens:manage"]);
+      const tokenNames = ((await rpc(all.token, "tools/list")).json().result.tools as { name: string }[]).map((t) => t.name);
+      expect(tokenNames).not.toContain("create_recipient");
+      const denied = (await rpc(all.token, "tools/call", { name: "list_recipients", arguments: {} })).json().result;
+      expect(denied.isError).toBe(true);
+    });
+
     it("tools/call honours scopes and runs the same handlers", async () => {
       const plain = await tokenWith(["catalog:read"]);
       const denied = (await rpc(plain.token, "tools/call", { name: "list_api_tokens", arguments: {} })).json().result;
@@ -360,6 +387,10 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       expect(created.isError).toBeUndefined();
       const [row] = await db.select().from(auditLog).where(eq(auditLog.entityId, created.structuredContent.id));
       expect(row).toMatchObject({ action: "api_token.create", actorType: "token", actorId: admin.id });
+
+      const human = (await rpc(admin.token, "tools/call", { name: "create_api_token", arguments: { name: "kill", scopes: ["countries:write"], expiresAt } })).json().result;
+      expect(human.isError).toBe(true);
+      expect(await db.select().from(apiTokens).where(eq(apiTokens.name, "kill"))).toHaveLength(0);
 
       const invalid = (await rpc(admin.token, "tools/call", { name: "create_api_token", arguments: { name: "" } })).json().result;
       expect(invalid.structuredContent.code).toBe("validation_error");

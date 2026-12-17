@@ -20,3 +20,4 @@
 - TODO: schedule `reconcilePendingRefunds` (apps/api/src/payments/service.ts) in the worker; refunds left `pending` by a provider timeout are only resumed by a same-key retry or a webhook until then.
 - TODO: the order state machine must call `postRevenueRecognition(tx, deliveryId)` when a delivery is delivered; refunds debit 4200 only after that entry exists.
 - Deploy: non-dev starts now require PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID (the fake rail is dev-only).
+- TODO(staff sign-in): the back office uses a shared `BACKOFFICE_API_TOKEN`, so admin Settings/Areas are read-only (mutating server actions removed; changes go via API/MCP). Re-add the controls once staff sessions exist.
