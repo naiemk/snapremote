@@ -16,6 +16,7 @@ import { DevEmailSender, DevMailbox, type EmailSender } from "./auth/email.js";
 import { resolvePrincipal } from "./auth/principal.js";
 import { ApiError, registerErrorHandlers } from "./errors.js";
 import { registerMcp } from "./mcp.js";
+import { registerMediaHttp } from "./media-http.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
 
@@ -122,6 +123,7 @@ export async function buildApp({
     });
   }
 
+  await registerMediaHttp(app, db);
   registerRestRoutes(app, routeImpls, db);
   registerMcp(app, routeImpls, db);
 

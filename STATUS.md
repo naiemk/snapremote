@@ -14,3 +14,8 @@
 ## Follow-ups
 
 - DB roles: the app currently runs as the table owner, so append-only/no-delete triggers can be dropped by the app role. Hardening will split a migrate-owner role from a restricted app role.
+
+## M1 catalog
+- Catalog, media, public browse: done (API + MCP tools via the route registry).
+- Backoffice /admin/catalog is READ-ONLY (needs BACKOFFICE_API_TOKEN). No staff sign-in exists, so no anonymous server actions: create/edit/publish/upload are API/MCP-only for now. Add editor forms once session auth lands.
+- Dev seed: SEED_DEMO_CATALOG=1 with the seed CLI. Shop reads the API at runtime via INTERNAL_API_URL/API_URL (no next.config rewrites).

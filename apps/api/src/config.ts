@@ -35,6 +35,8 @@ const envSchema = z.object({
       if (t === "true") return true;
       return /^\d+$/.test(t) ? Number(t) : t;
     }),
+  /** Where uploaded images and their renditions are stored. Read from the environment at use (see media.ts). */
+  UPLOAD_DIR: z.string().default("/data/uploads"),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
 });

@@ -1,0 +1,756 @@
+import {
+  archiveProductRoute,
+  archiveVariantRoute,
+  createCategoryRoute,
+  createPriceListRoute,
+  createProductRoute,
+  createVariantRoute,
+  deleteCategoryRoute,
+  deleteMediaRoute,
+  getAdminProductRoute,
+  listAdminProductsRoute,
+  listCategoriesRoute,
+  listMediaRoute,
+  listPriceListsRoute,
+  MAX_UPLOAD_BYTES,
+  publicGetProductRoute,
+  publicListCategoriesRoute,
+  publicListProductsRoute,
+  publishProductRoute,
+  removeVariantPriceRoute,
+  setProductMediaRoute,
+  setVariantPriceRoute,
+  unpublishProductRoute,
+  updateCategoryRoute,
+  updateMediaRoute,
+  updateProductRoute,
+  updateVariantRoute,
+  uploadMediaRoute,
+  type AdminProduct,
+  type CatalogCategory,
+  type Locale,
+  type MediaImage,
+  type PublicProduct,
+  type Variant,
+} from "@snapremote/schemas";
+import {
+  categories,
+  media,
+  priceLists,
+  prices,
+  productCountries,
+  productTranslations,
+  productVariants,
+  products,
+} from "@snapremote/db";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { DbExec } from "../audit.js";
+import { ApiError } from "../errors.js";
+import { processImage, removeImageFiles } from "../media.js";
+import { implement, type RouteImpl } from "../registry.js";
+
+type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+type LocText = Partial<Record<Locale, string>>;
+const LOCALES: Locale[] = ["en", "sv", "fa", "tr"];
+const SIZES = ["320", "640", "1280"];
+
+// ---- helpers ----------------------------------------------------------------------------
+function pgCode(err: unknown): string | undefined {
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e?.code ?? e?.cause?.code;
+}
+/** Maps unique / foreign-key violations to 409 / 400 problems. */
+async function guarded<T>(fn: () => Promise<T>, what: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    const c = pgCode(err);
+    if (c === "23505") throw new ApiError(409, "conflict", `${what} already exists`);
+    if (c === "23503") throw new ApiError(400, "invalid_reference", `${what}: a referenced record does not exist`);
+    throw err;
+  }
+}
+
+const toCategory = (r: Row<typeof categories>): CatalogCategory => ({
+  id: r.id,
+  parentId: r.parentId,
+  slug: r.slug,
+  name: r.name as LocText,
+  sort: r.sort,
+  archived: r.archivedAt !== null,
+});
+
+function mediaImage(r: Row<typeof media>): MediaImage {
+  const urls: Record<string, string> = {};
+  for (const v of r.variants as { name: string }[]) urls[v.name] = `/v1/media/${r.id}/${v.name}`;
+  return { id: r.id, alt: r.alt as LocText, sort: r.sort, urls };
+}
+
+interface Bundle {
+  products: Row<typeof products>[];
+  translations: Map<string, Row<typeof productTranslations>[]>;
+  countries: Map<string, string[]>;
+  variants: Map<string, Row<typeof productVariants>[]>;
+  prices: Map<string, Row<typeof prices>[]>;
+  lists: Map<string, Row<typeof priceLists>>;
+  media: Map<string, Row<typeof media>[]>;
+}
+
+function group<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = key(r);
+    const a = m.get(k);
+    if (a) a.push(r);
+    else m.set(k, [r]);
+  }
+  return m;
+}
+
+/** Loads everything the DTOs need for the given product ids, in a handful of queries. */
+async function loadBundle(db: DbExec, ids: string[]): Promise<Bundle> {
+  if (ids.length === 0) {
+    return { products: [], translations: new Map(), countries: new Map(), variants: new Map(), prices: new Map(), lists: new Map(), media: new Map() };
+  }
+  const ps = await db.select().from(products).where(inArray(products.id, ids));
+  const order = new Map(ids.map((id, i) => [id, i]));
+  ps.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  const [trs, cs, vs, ms] = await Promise.all([
+    db.select().from(productTranslations).where(inArray(productTranslations.productId, ids)),
+    db.select().from(productCountries).where(and(inArray(productCountries.productId, ids), eq(productCountries.available, true))),
+    db.select().from(productVariants).where(and(inArray(productVariants.productId, ids), isNull(productVariants.archivedAt))).orderBy(asc(productVariants.createdAt)),
+    db.select().from(media).where(inArray(media.productId, ids)).orderBy(asc(media.sort), asc(media.createdAt)),
+  ]);
+  const vids = vs.map((v) => v.id);
+  const prs = vids.length ? await db.select().from(prices).where(inArray(prices.variantId, vids)) : [];
+  const lids = [...new Set(prs.map((p) => p.priceListId))];
+  const ls = lids.length ? await db.select().from(priceLists).where(inArray(priceLists.id, lids)) : [];
+  return {
+    products: ps,
+    translations: group(trs, (t) => t.productId),
+    countries: new Map([...group(cs, (c) => c.productId)].map(([k, v]) => [k, v.map((c) => c.countryCode).sort()])),
+    variants: group(vs, (v) => v.productId),
+    prices: group(prs, (p) => p.variantId),
+    lists: new Map(ls.map((l) => [l.id, l])),
+    media: group(ms, (m) => m.productId!),
+  };
+}
+
+function variantDto(b: Bundle, v: Row<typeof productVariants>): Variant {
+  return {
+    id: v.id,
+    productId: v.productId,
+    sku: v.sku,
+    name: v.name as LocText,
+    weightG: v.weightG,
+    active: v.active,
+    prices: (b.prices.get(v.id) ?? []).map((p) => ({ priceListId: p.priceListId, amountMinor: Number(p.amountMinor), currency: p.currency })),
+  };
+}
+
+function adminDto(b: Bundle, p: Row<typeof products>): AdminProduct {
+  return {
+    id: p.id,
+    slug: p.slug,
+    categoryId: p.categoryId,
+    status: p.status,
+    unit: p.unit,
+    perishable: p.perishable,
+    essential: p.essential,
+    version: p.version,
+    translations: (b.translations.get(p.id) ?? [])
+      .sort((x, y) => LOCALES.indexOf(x.locale as Locale) - LOCALES.indexOf(y.locale as Locale))
+      .map((t) => ({ locale: t.locale as Locale, name: t.name, description: t.description, approved: t.approved })),
+    countries: (b.countries.get(p.id) ?? []) as AdminProduct["countries"],
+    variants: (b.variants.get(p.id) ?? []).map((v) => variantDto(b, v)),
+    images: (b.media.get(p.id) ?? []).map(mediaImage),
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  };
+}
+
+async function loadAdminProduct(db: DbExec, id: string): Promise<AdminProduct> {
+  const b = await loadBundle(db, [id]);
+  const p = b.products[0];
+  if (!p) throw new ApiError(404, "not_found", "Product not found");
+  return adminDto(b, p);
+}
+
+async function setCountries(db: DbExec, productId: string, codes: string[]) {
+  await db.delete(productCountries).where(eq(productCountries.productId, productId));
+  const unique = [...new Set(codes)];
+  if (unique.length) await db.insert(productCountries).values(unique.map((countryCode) => ({ productId, countryCode, available: true })));
+}
+
+async function upsertTranslations(db: DbExec, productId: string, trs: { locale: Locale; name: string; description?: string | null; approved: boolean }[]) {
+  for (const t of trs) {
+    await db
+      .insert(productTranslations)
+      .values({ productId, locale: t.locale, name: t.name, description: t.description ?? null, approved: t.approved })
+      .onConflictDoUpdate({
+        target: [productTranslations.productId, productTranslations.locale],
+        set: { name: t.name, description: t.description ?? null, approved: t.approved, updatedAt: new Date() },
+      });
+  }
+}
+
+async function loadVariant(db: DbExec, id: string): Promise<Variant> {
+  const [v] = await db.select().from(productVariants).where(and(eq(productVariants.id, id), isNull(productVariants.archivedAt))).limit(1);
+  if (!v) throw new ApiError(404, "not_found", "Variant not found");
+  const prs = await db.select().from(prices).where(eq(prices.variantId, id));
+  return variantDto({ prices: new Map([[id, prs]]) } as unknown as Bundle, v);
+}
+
+const bump = () => ({ updatedAt: new Date(), version: sql`${products.version} + 1` });
+
+async function touchProduct(db: DbExec, id: string) {
+  await db.update(products).set(bump()).where(eq(products.id, id));
+}
+
+async function productIdOfVariant(db: DbExec, variantId: string): Promise<string> {
+  const [v] = await db.select({ p: productVariants.productId }).from(productVariants).where(eq(productVariants.id, variantId)).limit(1);
+  if (!v) throw new ApiError(404, "not_found", "Variant not found");
+  return v.p;
+}
+
+const mediaDto = (r: Row<typeof media>) => ({ ...mediaImage(r), productId: r.productId });
+
+// ---- public query helpers ----------------------------------------------------------------------
+type Money = { amountMinor: number; currency: string };
+
+/** Published price lists usable for a country: the country's own lists first, then global ones; newest version first. */
+async function pricingLists(db: DbExec, country: string) {
+  const ls = await db
+    .select()
+    .from(priceLists)
+    .where(and(eq(priceLists.status, "published"), or(eq(priceLists.countryCode, country), isNull(priceLists.countryCode))));
+  return ls.sort((a, b) => Number(b.countryCode === country) - Number(a.countryCode === country) || b.version - a.version);
+}
+
+function pickLocale(trs: Row<typeof productTranslations>[], locale: Locale): { t: Row<typeof productTranslations>; locale: Locale } | null {
+  const ok = trs.filter((t) => t.approved);
+  for (const l of [locale, "en" as const]) {
+    const t = ok.find((x) => x.locale === l);
+    if (t) return { t, locale: l };
+  }
+  const any = ok[0];
+  return any ? { t: any, locale: any.locale as Locale } : null;
+}
+
+const pickName = (n: LocText, locale: Locale): string => n[locale] ?? n.en ?? Object.values(n)[0] ?? "";
+
+async function publicDtos(db: DbExec, ids: string[], country: string, locale: Locale): Promise<PublicProduct[]> {
+  const b = await loadBundle(db, ids);
+  const lists = await pricingLists(db, country);
+  const cats = await db.select().from(categories).where(isNull(categories.archivedAt));
+  const catById = new Map(cats.map((c) => [c.id, c]));
+  const out: PublicProduct[] = [];
+  for (const p of b.products) {
+    const picked = pickLocale(b.translations.get(p.id) ?? [], locale);
+    if (!picked) continue;
+    const variants = [];
+    for (const v of b.variants.get(p.id) ?? []) {
+      if (!v.active) continue;
+      const vps = b.prices.get(v.id) ?? [];
+      const list = lists.find((l) => vps.some((x) => x.priceListId === l.id));
+      const pr = list && vps.find((x) => x.priceListId === list.id);
+      if (!pr) continue;
+      variants.push({
+        id: v.id,
+        sku: v.sku,
+        name: pickName(v.name as LocText, locale) || null,
+        weightG: v.weightG,
+        price: { amountMinor: Number(pr.amountMinor), currency: pr.currency },
+      });
+    }
+    if (variants.length === 0) continue;
+    const priceFrom = variants.map((v) => v.price).reduce<Money>((m, x) => (x.currency === m.currency && x.amountMinor < m.amountMinor ? x : m), variants[0]!.price);
+    const cat = p.categoryId ? catById.get(p.categoryId) : undefined;
+    out.push({
+      id: p.id,
+      slug: p.slug,
+      name: picked.t.name,
+      description: picked.t.description,
+      locale: picked.locale,
+      unit: p.unit,
+      perishable: p.perishable,
+      category: cat ? { id: cat.id, slug: cat.slug, name: pickName(cat.name as LocText, locale) } : null,
+      images: (b.media.get(p.id) ?? []).map(mediaImage),
+      variants,
+      priceFrom,
+    });
+  }
+  return out;
+}
+
+/** Visible = published, not archived, available in the country, with an approved translation. */
+function visibleWhere(country: string): SQL {
+  return and(
+    eq(products.status, "published"),
+    isNull(products.archivedAt),
+    sql`exists (select 1 from product_countries pc where pc.product_id = ${products.id} and pc.country_code = ${country} and pc.available)`,
+    sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and pt.approved)`,
+    sql`exists (select 1 from product_variants pv join prices pr on pr.variant_id = pv.id join price_lists pl on pl.id = pr.price_list_id
+      where pv.product_id = ${products.id} and pv.active and pv.archived_at is null and pl.status = 'published' and (pl.country_code = ${country} or pl.country_code is null))`,
+  )!;
+}
+
+const like = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
+// ---- publish checks ------------------------------------------------------------------------------
+function publishProblems(p: AdminProduct): string[] {
+  const out: string[] = [];
+  if (!p.translations.some((t) => t.approved)) out.push("needs at least one approved translation");
+  if (p.countries.length === 0) out.push("needs at least one available country");
+  const active = p.variants.filter((v) => v.active);
+  if (active.length === 0) out.push("needs at least one active variant");
+  else if (!active.some((v) => v.prices.length > 0)) out.push("needs a price on at least one active variant");
+  return out;
+}
+
+const auditProduct = (action: string) => ({
+  action,
+  entityType: "product",
+  entityId: (_i: unknown, o: AdminProduct) => o.id,
+  before: async ({ db, input }: { db: DbExec; input: { id: string } }) => loadAdminProduct(db, input.id).catch(() => null),
+});
+
+async function setStatus(db: DbExec, id: string, status: "published" | "draft") {
+  await db.update(products).set({ status, ...bump() }).where(and(eq(products.id, id), isNull(products.archivedAt)));
+}
+
+export const uploadMediaImpl = implement(uploadMediaRoute, {
+  tags: ["media"],
+  bodyLimit: Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 4096,
+  handler: async ({ db, input, principal }) => {
+    const data = Buffer.from(input.dataBase64, "base64");
+    const id = crypto.randomUUID();
+    if (input.productId) {
+      const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, input.productId)).limit(1);
+      if (!p) throw new ApiError(404, "not_found", "Product not found");
+    }
+    const img = await processImage(id, data);
+    try {
+      let sort = 0;
+      if (input.productId) {
+        const [m] = await db.select({ s: sql<number>`coalesce(max(${media.sort}), -1) + 1` }).from(media).where(eq(media.productId, input.productId));
+        sort = Number(m?.s ?? 0);
+      }
+      const [row] = await db
+        .insert(media)
+        .values({
+          id,
+          path: `${id}/1280.webp`,
+          mime: img.mime,
+          width: img.width,
+          height: img.height,
+          variants: img.variants,
+          alt: input.alt,
+          productId: input.productId ?? null,
+          sort,
+          createdBy: principal?.type === "staff" ? principal.id : null,
+        })
+        .returning();
+      if (input.productId) await touchProduct(db, input.productId);
+      return mediaDto(row!);
+    } catch (err) {
+      await removeImageFiles(id);
+      throw err;
+    }
+  },
+  audit: { action: "media.upload", entityType: "media", entityId: (_i, o) => o.id },
+});
+
+export const catalogRouteImpls: RouteImpl[] = [
+  // ---- categories
+  implement(listCategoriesRoute, {
+    tags: ["catalog"],
+    handler: async ({ db }) => ({ categories: (await db.select().from(categories).orderBy(asc(categories.sort), asc(categories.slug))).map(toCategory) }),
+  }),
+  implement(createCategoryRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [r] = await guarded(() => db.insert(categories).values({ slug: input.slug, parentId: input.parentId ?? null, name: input.name, sort: input.sort }).returning(), "Category slug");
+      return toCategory(r!);
+    },
+    audit: { action: "category.create", entityType: "category", entityId: (_i, o) => o.id },
+  }),
+  implement(updateCategoryRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      if (input.parentId === input.id) throw new ApiError(400, "invalid_parent", "A category cannot be its own parent");
+      const set: Partial<typeof categories.$inferInsert> = { updatedAt: new Date() };
+      if (input.slug !== undefined) set.slug = input.slug;
+      if (input.parentId !== undefined) set.parentId = input.parentId;
+      if (input.name !== undefined) set.name = input.name;
+      if (input.sort !== undefined) set.sort = input.sort;
+      const [r] = await guarded(() => db.update(categories).set(set).where(eq(categories.id, input.id)).returning(), "Category slug");
+      if (!r) throw new ApiError(404, "not_found", "Category not found");
+      return toCategory(r);
+    },
+    audit: {
+      action: "category.update",
+      entityType: "category",
+      entityId: (i) => i.id,
+      before: async ({ db, input }) => {
+        const [r] = await db.select().from(categories).where(eq(categories.id, input.id)).limit(1);
+        return r ? toCategory(r) : null;
+      },
+    },
+  }),
+  implement(deleteCategoryRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [{ n } = { n: 0 }] = await db
+        .select({ n: count() })
+        .from(products)
+        .where(and(eq(products.categoryId, input.id), isNull(products.archivedAt)));
+      if (n > 0) throw new ApiError(409, "category_in_use", "Move or archive its products first");
+      const [r] = await db.update(categories).set({ archivedAt: new Date(), updatedAt: new Date() }).where(eq(categories.id, input.id)).returning();
+      if (!r) throw new ApiError(404, "not_found", "Category not found");
+      return toCategory(r);
+    },
+    audit: { action: "category.archive", entityType: "category", entityId: (i) => i.id },
+  }),
+
+  // ---- products (staff)
+  implement(listAdminProductsRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const conds: SQL[] = [];
+      conds.push(input.status ? eq(products.status, input.status) : sql`${products.status} <> 'archived'`);
+      if (input.categoryId) conds.push(eq(products.categoryId, input.categoryId));
+      if (input.q) {
+        const p = like(input.q);
+        conds.push(
+          sql`(${products.slug} ilike ${p} or exists (select 1 from product_translations pt where pt.product_id = ${products.id} and pt.name ilike ${p}))`,
+        );
+      }
+      const where = and(...conds);
+      const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(products).where(where);
+      const rows = await db.select({ id: products.id }).from(products).where(where).orderBy(desc(products.updatedAt), asc(products.slug)).limit(input.limit).offset(input.offset);
+      const b = await loadBundle(db, rows.map((r) => r.id));
+      return {
+        total: n,
+        products: b.products.map((p) => {
+          const a = adminDto(b, p);
+          const all = a.variants.flatMap((v) => v.prices);
+          const low = all.length ? all.reduce((m, x) => (x.currency === m.currency && x.amountMinor < m.amountMinor ? x : m), all[0]!) : null;
+          return {
+            id: p.id,
+            slug: p.slug,
+            categoryId: p.categoryId,
+            status: p.status,
+            names: Object.fromEntries(a.translations.map((t) => [t.locale, t.name])) as LocText,
+            countries: a.countries,
+            variantCount: a.variants.length,
+            imageCount: a.images.length,
+            thumb: a.images[0] ?? null,
+            priceFrom: low ? { amountMinor: low.amountMinor, currency: low.currency } : null,
+            updatedAt: a.updatedAt,
+          };
+        }),
+      };
+    },
+  }),
+  implement(getAdminProductRoute, { tags: ["catalog"], handler: ({ db, input }) => loadAdminProduct(db, input.id) }),
+  implement(createProductRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [p] = await guarded(
+        () =>
+          db
+            .insert(products)
+            .values({ slug: input.slug, categoryId: input.categoryId ?? null, unit: input.unit, perishable: input.perishable, essential: input.essential })
+            .returning(),
+        "Product slug",
+      );
+      await upsertTranslations(db, p!.id, input.translations);
+      await guarded(() => setCountries(db, p!.id, input.countries), "Country");
+      for (const v of input.variants) {
+        await guarded(() => db.insert(productVariants).values({ productId: p!.id, sku: v.sku, name: v.name, weightG: v.weightG ?? null, active: v.active }), "SKU");
+      }
+      return loadAdminProduct(db, p!.id);
+    },
+    audit: { action: "product.create", entityType: "product", entityId: (_i, o) => o.id },
+  }),
+  implement(updateProductRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [cur] = await db.select().from(products).where(eq(products.id, input.id)).limit(1);
+      if (!cur) throw new ApiError(404, "not_found", "Product not found");
+      if (input.version !== undefined && input.version !== cur.version) {
+        throw new ApiError(409, "version_conflict", `Product changed since version ${input.version}; reload and retry`);
+      }
+      const set: Partial<typeof products.$inferInsert> = {};
+      if (input.slug !== undefined) set.slug = input.slug;
+      if (input.categoryId !== undefined) set.categoryId = input.categoryId;
+      if (input.unit !== undefined) set.unit = input.unit;
+      if (input.perishable !== undefined) set.perishable = input.perishable;
+      if (input.essential !== undefined) set.essential = input.essential;
+      await guarded(() => db.update(products).set({ ...set, ...bump() }).where(eq(products.id, input.id)), "Product slug");
+      if (input.translations) await upsertTranslations(db, input.id, input.translations);
+      if (input.countries) await guarded(() => setCountries(db, input.id, input.countries!), "Country");
+      return loadAdminProduct(db, input.id);
+    },
+    audit: auditProduct("product.update"),
+  }),
+  implement(archiveProductRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [r] = await db.update(products).set({ status: "archived", archivedAt: new Date(), ...bump() }).where(eq(products.id, input.id)).returning({ id: products.id });
+      if (!r) throw new ApiError(404, "not_found", "Product not found");
+      return loadAdminProduct(db, input.id);
+    },
+    audit: auditProduct("product.archive"),
+  }),
+  implement(publishProductRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const p = await loadAdminProduct(db, input.id);
+      if (p.status === "archived") throw new ApiError(409, "archived", "Archived products cannot be published");
+      const problems = publishProblems(p);
+      if (problems.length) throw new ApiError(422, "not_publishable", `Cannot publish: ${problems.join("; ")}`);
+      if (p.status !== "published") await setStatus(db, input.id, "published");
+      return loadAdminProduct(db, input.id);
+    },
+    audit: auditProduct("product.publish"),
+  }),
+  implement(unpublishProductRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const p = await loadAdminProduct(db, input.id);
+      if (p.status === "published") await setStatus(db, input.id, "draft");
+      return loadAdminProduct(db, input.id);
+    },
+    audit: auditProduct("product.unpublish"),
+  }),
+
+  // ---- variants and prices
+  implement(createVariantRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, input.id)).limit(1);
+      if (!p) throw new ApiError(404, "not_found", "Product not found");
+      const [v] = await guarded(
+        () => db.insert(productVariants).values({ productId: input.id, sku: input.sku, name: input.name, weightG: input.weightG ?? null, active: input.active }).returning(),
+        "SKU",
+      );
+      await touchProduct(db, input.id);
+      return loadVariant(db, v!.id);
+    },
+    audit: { action: "variant.create", entityType: "variant", entityId: (_i, o) => o.id },
+  }),
+  implement(updateVariantRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const set: Partial<typeof productVariants.$inferInsert> = { updatedAt: new Date() };
+      if (input.sku !== undefined) set.sku = input.sku;
+      if (input.name !== undefined) set.name = input.name;
+      if (input.weightG !== undefined) set.weightG = input.weightG;
+      if (input.active !== undefined) set.active = input.active;
+      const [r] = await guarded(() => db.update(productVariants).set(set).where(and(eq(productVariants.id, input.id), isNull(productVariants.archivedAt))).returning(), "SKU");
+      if (!r) throw new ApiError(404, "not_found", "Variant not found");
+      await touchProduct(db, r.productId);
+      return loadVariant(db, input.id);
+    },
+    audit: {
+      action: "variant.update",
+      entityType: "variant",
+      entityId: (i) => i.id,
+      before: ({ db, input }) => loadVariant(db, input.id).catch(() => null),
+    },
+  }),
+  implement(archiveVariantRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const v = await loadVariant(db, input.id);
+      await db.update(productVariants).set({ archivedAt: new Date(), active: false, updatedAt: new Date() }).where(eq(productVariants.id, input.id));
+      await touchProduct(db, v.productId);
+      return { ...v, active: false };
+    },
+    audit: { action: "variant.archive", entityType: "variant", entityId: (i) => i.id },
+  }),
+  implement(setVariantPriceRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const productId = await productIdOfVariant(db, input.id);
+      const [list] = await db.select().from(priceLists).where(eq(priceLists.id, input.priceListId)).limit(1);
+      if (!list) throw new ApiError(404, "not_found", "Price list not found");
+      await db
+        .insert(prices)
+        .values({ priceListId: list.id, variantId: input.id, amountMinor: BigInt(input.amountMinor), currency: list.currency })
+        .onConflictDoUpdate({ target: [prices.priceListId, prices.variantId], set: { amountMinor: BigInt(input.amountMinor), currency: list.currency } });
+      await touchProduct(db, productId);
+      return loadVariant(db, input.id);
+    },
+    audit: {
+      action: "price.set",
+      entityType: "variant",
+      entityId: (i) => i.id,
+      before: ({ db, input }) => loadVariant(db, input.id).then((v) => v.prices).catch(() => null),
+      after: (o) => o.prices,
+    },
+  }),
+  implement(removeVariantPriceRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const productId = await productIdOfVariant(db, input.id);
+      await db.delete(prices).where(and(eq(prices.variantId, input.id), eq(prices.priceListId, input.priceListId)));
+      await touchProduct(db, productId);
+      return loadVariant(db, input.id);
+    },
+    audit: {
+      action: "price.remove",
+      entityType: "variant",
+      entityId: (i) => i.id,
+      before: ({ db, input }) => loadVariant(db, input.id).then((v) => v.prices).catch(() => null),
+      after: (o) => o.prices,
+    },
+  }),
+  implement(listPriceListsRoute, {
+    tags: ["catalog"],
+    handler: async ({ db }) => ({
+      priceLists: (await db.select().from(priceLists).orderBy(asc(priceLists.name))).map((l) => ({
+        id: l.id,
+        name: l.name,
+        currency: l.currency,
+        countryCode: l.countryCode as "US" | null,
+        version: l.version,
+        status: l.status,
+      })),
+    }),
+  }),
+  implement(createPriceListRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input, principal }) => {
+      const [l] = await guarded(
+        () =>
+          db
+            .insert(priceLists)
+            .values({
+              name: input.name,
+              currency: input.currency,
+              countryCode: input.countryCode ?? null,
+              status: input.status,
+              publishedAt: input.status === "published" ? new Date() : null,
+              createdBy: principal?.type === "staff" ? principal.id : null,
+            })
+            .returning(),
+        "Price list",
+      );
+      return { id: l!.id, name: l!.name, currency: l!.currency, countryCode: l!.countryCode as "US" | null, version: l!.version, status: l!.status };
+    },
+    audit: { action: "price_list.create", entityType: "price_list", entityId: (_i, o) => o.id },
+  }),
+
+  // ---- media
+  uploadMediaImpl,
+  implement(listMediaRoute, {
+    tags: ["media"],
+    handler: async ({ db, input }) => {
+      const conds: SQL[] = [];
+      if (input.productId) conds.push(eq(media.productId, input.productId));
+      if (input.unattached) conds.push(isNull(media.productId));
+      const rows = await db.select().from(media).where(and(...conds)).orderBy(desc(media.createdAt)).limit(input.limit);
+      return { media: rows.map(mediaDto) };
+    },
+  }),
+  implement(updateMediaRoute, {
+    tags: ["media"],
+    handler: async ({ db, input }) => {
+      const set: Partial<typeof media.$inferInsert> = {};
+      if (input.alt !== undefined) set.alt = input.alt;
+      const [r] = Object.keys(set).length
+        ? await db.update(media).set(set).where(eq(media.id, input.id)).returning()
+        : await db.select().from(media).where(eq(media.id, input.id)).limit(1);
+      if (!r) throw new ApiError(404, "not_found", "Media not found");
+      return mediaDto(r);
+    },
+    audit: { action: "media.update", entityType: "media", entityId: (i) => i.id },
+  }),
+  implement(deleteMediaRoute, {
+    tags: ["media"],
+    handler: async ({ db, input }) => {
+      const [r] = await db.delete(media).where(eq(media.id, input.id)).returning();
+      if (!r) throw new ApiError(404, "not_found", "Media not found");
+      await removeImageFiles(r.id);
+      if (r.productId) await touchProduct(db, r.productId);
+      return { id: r.id, deleted: true as const };
+    },
+    audit: { action: "media.delete", entityType: "media", entityId: (i) => i.id },
+  }),
+  implement(setProductMediaRoute, {
+    tags: ["media"],
+    handler: async ({ db, input }) => {
+      const ids = [...new Set(input.mediaIds)];
+      const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, input.id)).limit(1);
+      if (!p) throw new ApiError(404, "not_found", "Product not found");
+      if (ids.length) {
+        const found = await db.select({ id: media.id, productId: media.productId }).from(media).where(inArray(media.id, ids));
+        if (found.length !== ids.length) throw new ApiError(404, "not_found", "Some media do not exist");
+        if (found.some((m) => m.productId && m.productId !== input.id)) throw new ApiError(409, "media_in_use", "Some media belong to another product");
+      }
+      await db.update(media).set({ productId: null, sort: 0 }).where(and(eq(media.productId, input.id), ids.length ? sql`${media.id} not in ${ids}` : sql`true`));
+      for (const [i, id] of ids.entries()) await db.update(media).set({ productId: input.id, sort: i }).where(eq(media.id, id));
+      await touchProduct(db, input.id);
+      return loadAdminProduct(db, input.id);
+    },
+    audit: auditProduct("product.media"),
+  }),
+
+  // ---- public catalog
+  implement(publicListCategoriesRoute, {
+    tags: ["shop"],
+    handler: async ({ db, input }) => {
+      const cats = await db.select().from(categories).where(isNull(categories.archivedAt)).orderBy(asc(categories.sort), asc(categories.slug));
+      const rows = await db
+        .select({ categoryId: products.categoryId, n: count() })
+        .from(products)
+        .where(visibleWhere(input.country))
+        .groupBy(products.categoryId);
+      const own = new Map(rows.map((r) => [r.categoryId, r.n]));
+      const children = group(cats, (c) => c.parentId ?? "");
+      const total = (id: string): number => (own.get(id) ?? 0) + (children.get(id) ?? []).reduce((s, c) => s + total(c.id), 0);
+      return {
+        categories: cats
+          .map((c) => ({ id: c.id, parentId: c.parentId, slug: c.slug, name: pickName(c.name as LocText, input.locale), sort: c.sort, productCount: total(c.id) }))
+          .filter((c) => c.productCount > 0),
+      };
+    },
+  }),
+  implement(publicListProductsRoute, {
+    tags: ["shop"],
+    handler: async ({ db, input }) => {
+      const conds: SQL[] = [visibleWhere(input.country)];
+      if (input.category) {
+        const cats = await db.select().from(categories).where(isNull(categories.archivedAt));
+        const root = cats.find((c) => c.slug === input.category);
+        if (!root) return { products: [], total: 0 };
+        const ids = new Set([root.id]);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const c of cats) if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) (ids.add(c.id), (grew = true));
+        }
+        conds.push(inArray(products.categoryId, [...ids]));
+      }
+      if (input.q) {
+        const p = like(input.q);
+        conds.push(sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and pt.approved and pt.name ilike ${p})`);
+      }
+      const where = and(...conds);
+      const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(products).where(where);
+      const rows = await db.select({ id: products.id }).from(products).where(where).orderBy(asc(products.createdAt), asc(products.slug)).limit(input.limit).offset(input.offset);
+      return { products: await publicDtos(db, rows.map((r) => r.id), input.country, input.locale), total: n };
+    },
+  }),
+  implement(publicGetProductRoute, {
+    tags: ["shop"],
+    handler: async ({ db, input }) => {
+      const [row] = await db.select({ id: products.id }).from(products).where(and(eq(products.slug, input.slug), visibleWhere(input.country))).limit(1);
+      const [dto] = row ? await publicDtos(db, [row.id], input.country, input.locale) : [];
+      if (!dto) throw new ApiError(404, "not_found", "Product not found");
+      return dto;
+    },
+  }),
+];

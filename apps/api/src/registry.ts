@@ -58,6 +58,8 @@ export interface RouteImpl<I = unknown, O = unknown> {
   mcp: boolean;
   handler: (ctx: RouteCtx<I>) => Promise<O>;
   audit?: AuditSpec<I, O>;
+  /** Max request body in bytes (REST). Defaults to Fastify's 1 MB. */
+  bodyLimit?: number;
 }
 
 /** Binds a registry definition to its handler. Every non-GET route must declare how it is audited. */
@@ -66,12 +68,13 @@ export function implement<R extends RouteDef>(
   opts: {
     tags: string[];
     mcp?: boolean;
+    bodyLimit?: number;
     handler: (ctx: RouteCtx<z.infer<R["input"]>>) => Promise<z.input<R["output"]>>;
     audit?: AuditSpec<z.infer<R["input"]>, z.input<R["output"]>>;
   },
 ): RouteImpl {
   if (def.method !== "GET" && !opts.audit) throw new Error(`Mutation ${def.method} ${def.path} must declare an audit spec`);
-  return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"] };
+  return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"], bodyLimit: opts.bodyLimit };
 }
 
 /** The single execution path shared by REST and MCP: scope check, input validation, handler, audit. */
@@ -111,6 +114,7 @@ export function registerRestRoutes(app: FastifyInstance, impls: RouteImpl[], db:
       url: def.path,
       schema: { response: { 200: def.output }, tags: impl.tags, operationId: impl.name },
       preHandler: requireScope(def.scope),
+      ...(impl.bodyLimit ? { bodyLimit: impl.bodyLimit } : {}),
       handler: async (req) => {
         const raw = { ...(req.query as object), ...(def.method === "GET" || def.method === "DELETE" ? {} : ((req.body as object) ?? {})), ...(req.params as object) };
         return (await invoke(impl, { db, principal: req.principal ?? null }, raw)) as never;

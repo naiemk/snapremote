@@ -228,3 +228,4 @@ export const problemSchema = z.object({
 export type Problem = z.infer<typeof problemSchema>;
 export * from "./commerce.js";
 export * from "./notifications.js";
+export * from "./catalog.js";

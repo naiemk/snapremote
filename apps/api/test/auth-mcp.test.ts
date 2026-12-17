@@ -333,11 +333,15 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     it("tools/list is generated from the registry and filtered by scope", async () => {
       const plain = await tokenWith(["catalog:read"]);
       const names = ((await rpc(plain.token, "tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
-      expect(names).toEqual(["list_countries", "whoami"]);
+      expect(names).toEqual(expect.arrayContaining(["list_countries", "whoami", "browse_products", "list_products"]));
+      expect(names).not.toContain("create_product");
+      expect(names).not.toContain("list_api_tokens");
 
       const admin = await tokenWith(["tokens:manage"]);
       const tools = (await rpc(admin.token, "tools/list")).json().result.tools as { name: string; inputSchema: { type: string; properties: object } }[];
-      expect(tools.map((t) => t.name).sort()).toEqual(["create_api_token", "list_api_tokens", "list_countries", "revoke_api_token", "whoami"]);
+      const adminNames = tools.map((t) => t.name);
+      expect(adminNames).toEqual(expect.arrayContaining(["create_api_token", "list_api_tokens", "list_countries", "revoke_api_token", "whoami"]));
+      expect(adminNames).not.toContain("list_products");
       expect(tools.find((t) => t.name === "create_api_token")!.inputSchema.properties).toHaveProperty("scopes");
     });
 
