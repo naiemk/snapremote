@@ -16,6 +16,7 @@ import { DevEmailSender, DevMailbox, type EmailSender } from "./auth/email.js";
 import { resolvePrincipal } from "./auth/principal.js";
 import { ApiError, registerErrorHandlers } from "./errors.js";
 import { registerMcp } from "./mcp.js";
+import { registerMediaHttp } from "./media-http.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
 
@@ -122,6 +123,7 @@ export async function buildApp({
     });
   }
 
+  await registerMediaHttp(app, db);
   if (rateLimit) {
     // Public confirm endpoints take a guessable-in-theory secret: cap attempts per client IP (token bucket, in memory).
     const bucket = new Map<string, { tokens: number; at: number }>();

@@ -37,6 +37,10 @@ export interface RouteCtx<I> {
   principal: Principal | null;
   /** A transaction for mutations (the audit row commits with the change), the pool for reads. */
   db: DbExec;
+  /** Result of the route's `prepare` step (heavy work done before the transaction opened). */
+  prepared: unknown;
+  /** Run after the transaction commits (e.g. removing files). Skipped when the handler or commit fails. */
+  afterCommit: (fn: () => Promise<void>) => void;
 }
 
 export interface AuditSpec<I, O> {
@@ -57,7 +61,13 @@ export interface RouteImpl<I = unknown, O = unknown> {
   /** Expose as an MCP tool (default true). */
   mcp: boolean;
   handler: (ctx: RouteCtx<I>) => Promise<O>;
+  /** CPU/IO-heavy work run after validation but before any DB transaction opens. */
+  prepare?: (input: I) => Promise<unknown>;
+  /** Called with the prepared value when the handler or the transaction fails, to undo prepare's side effects. */
+  discard?: (prepared: unknown) => Promise<void>;
   audit?: AuditSpec<I, O>;
+  /** Max request body in bytes (REST). Defaults to Fastify's 1 MB. */
+  bodyLimit?: number;
 }
 
 /** Binds a registry definition to its handler. Every non-GET route must declare how it is audited. */
@@ -66,6 +76,9 @@ export function implement<R extends RouteDef>(
   opts: {
     tags: string[];
     mcp?: boolean;
+    bodyLimit?: number;
+    prepare?: (input: z.infer<R["input"]>) => Promise<unknown>;
+    discard?: (prepared: unknown) => Promise<void>;
     /** A non-GET route that does not change state (e.g. a lookup that carries a secret in the body). */
     readOnly?: boolean;
     handler: (ctx: RouteCtx<z.infer<R["input"]>>) => Promise<z.input<R["output"]>>;
@@ -73,7 +86,7 @@ export function implement<R extends RouteDef>(
   },
 ): RouteImpl {
   if (def.method !== "GET" && !opts.audit && !opts.readOnly) throw new Error(`Mutation ${def.method} ${def.path} must declare an audit spec`);
-  return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"] };
+  return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"], bodyLimit: opts.bodyLimit, prepare: opts.prepare as RouteImpl["prepare"], discard: opts.discard };
 }
 
 /** The single execution path shared by REST and MCP: scope check, input validation, handler, audit. */
@@ -84,10 +97,31 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
     throw new ApiError(400, "validation_error", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
   }
   const input = parsed.data;
-  if (!impl.audit) return impl.handler({ input, principal: env.principal, db: env.db });
+  const prepared = impl.prepare ? await impl.prepare(input) : undefined;
+  const after: (() => Promise<void>)[] = [];
+  const afterCommit = (fn: () => Promise<void>) => void after.push(fn);
+  let output: unknown;
+  try {
+    output = await run(impl, env, input, prepared, afterCommit);
+  } catch (err) {
+    if (impl.discard) await impl.discard(prepared).catch((e: unknown) => console.error(`[registry] discard failed for ${impl.def.name}`, e));
+    throw err;
+  }
+  for (const fn of after) await fn().catch((e: unknown) => console.error(`[registry] afterCommit failed for ${impl.def.name}`, e));
+  return output;
+}
+
+async function run(
+  impl: RouteImpl,
+  env: { db: Db; principal: Principal | null },
+  input: unknown,
+  prepared: unknown,
+  afterCommit: RouteCtx<unknown>["afterCommit"],
+): Promise<unknown> {
+  if (!impl.audit) return impl.handler({ input, principal: env.principal, db: env.db, prepared, afterCommit });
   const audit = impl.audit;
   return env.db.transaction(async (tx) => {
-    const ctx = { input, principal: env.principal, db: tx };
+    const ctx = { input, principal: env.principal, db: tx, prepared, afterCommit };
     const before = audit.before ? await audit.before(ctx) : undefined;
     const output = await impl.handler(ctx);
     if (audit.skip?.(before, output)) return output;
@@ -113,6 +147,7 @@ export function registerRestRoutes(app: FastifyInstance, impls: RouteImpl[], db:
       url: def.path,
       schema: { response: { 200: def.output }, tags: impl.tags, operationId: impl.name },
       preHandler: requireScope(def.scope),
+      ...(impl.bodyLimit ? { bodyLimit: impl.bodyLimit } : {}),
       handler: async (req) => {
         const raw = { ...(req.query as object), ...(def.method === "GET" || def.method === "DELETE" ? {} : ((req.body as object) ?? {})), ...(req.params as object) };
         return (await invoke(impl, { db, principal: req.principal ?? null }, raw)) as never;

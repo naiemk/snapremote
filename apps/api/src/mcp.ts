@@ -45,7 +45,7 @@ function errorResult(err: unknown) {
 
 /** POST /mcp: stateless Streamable HTTP. One Server per request; the bearer token decides the tools. */
 export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): void {
-  app.post("/mcp", { schema: { hide: true } }, async (req, reply) => {
+  app.post("/mcp", { schema: { hide: true }, bodyLimit: 1024 * 1024 }, async (req, reply) => {
     const principal = await req.server.resolvePrincipal(req);
     if (!principal) throw new ApiError(401, "unauthorized", "Bearer token required");
 
