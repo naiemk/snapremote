@@ -194,8 +194,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "confirm_token": {
-          "name": "confirm_token",
+        "confirm_token_hash": {
+          "name": "confirm_token_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -243,18 +243,18 @@
           "method": "btree",
           "with": {}
         },
-        "addresses_confirm_token_uq": {
-          "name": "addresses_confirm_token_uq",
+        "addresses_confirm_token_hash_uq": {
+          "name": "addresses_confirm_token_hash_uq",
           "columns": [
             {
-              "expression": "confirm_token",
+              "expression": "confirm_token_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"addresses\".\"confirm_token\" is not null",
+          "where": "\"addresses\".\"confirm_token_hash\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -799,8 +799,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "anon_token": {
-          "name": "anon_token",
+        "anon_token_hash": {
+          "name": "anon_token_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -862,18 +862,18 @@
           "method": "btree",
           "with": {}
         },
-        "carts_anon_token_uq": {
-          "name": "carts_anon_token_uq",
+        "carts_anon_token_hash_uq": {
+          "name": "carts_anon_token_hash_uq",
           "columns": [
             {
-              "expression": "anon_token",
+              "expression": "anon_token_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"carts\".\"anon_token\" is not null",
+          "where": "\"carts\".\"anon_token_hash\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -897,7 +897,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "carts_currency_fmt_chk": {
+          "name": "carts_currency_fmt_chk",
+          "value": "\"carts\".\"currency\" ~ '^[A-Z]{3}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.categories": {
@@ -1137,8 +1142,8 @@
           "notNull": true,
           "default": "'best_match'"
         },
-        "tracking_token": {
-          "name": "tracking_token",
+        "tracking_token_hash": {
+          "name": "tracking_token_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1174,11 +1179,11 @@
           "method": "btree",
           "with": {}
         },
-        "deliveries_tracking_token_uq": {
-          "name": "deliveries_tracking_token_uq",
+        "deliveries_tracking_token_hash_uq": {
+          "name": "deliveries_tracking_token_hash_uq",
           "columns": [
             {
-              "expression": "tracking_token",
+              "expression": "tracking_token_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1248,19 +1253,6 @@
         }
       },
       "foreignKeys": {
-        "deliveries_order_id_orders_id_fk": {
-          "name": "deliveries_order_id_orders_id_fk",
-          "tableFrom": "deliveries",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "deliveries_recipient_id_recipients_id_fk": {
           "name": "deliveries_recipient_id_recipients_id_fk",
           "tableFrom": "deliveries",
@@ -1312,12 +1304,41 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "deliveries_order_currency_fk": {
+          "name": "deliveries_order_currency_fk",
+          "tableFrom": "deliveries",
+          "tableTo": "orders",
+          "columnsFrom": [
+            "order_id",
+            "currency"
+          ],
+          "columnsTo": [
+            "id",
+            "currency"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "deliveries_id_order_uq": {
+          "name": "deliveries_id_order_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "order_id"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "deliveries_currency_fmt_chk": {
+          "name": "deliveries_currency_fmt_chk",
+          "value": "\"deliveries\".\"currency\" ~ '^[A-Z]{3}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.delivery_days": {
@@ -1770,7 +1791,16 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "fulfillment_tasks_cost_currency_chk": {
+          "name": "fulfillment_tasks_cost_currency_chk",
+          "value": "\"fulfillment_tasks\".\"actual_cost_minor\" is null or \"fulfillment_tasks\".\"cost_currency\" is not null"
+        },
+        "fulfillment_tasks_cost_currency_fmt_chk": {
+          "name": "fulfillment_tasks_cost_currency_fmt_chk",
+          "value": "\"fulfillment_tasks\".\"cost_currency\" is null or \"fulfillment_tasks\".\"cost_currency\" ~ '^[A-Z]{3}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.idempotency_keys": {
@@ -1779,6 +1809,12 @@
       "columns": {
         "scope": {
           "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "principal_id": {
+          "name": "principal_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1840,10 +1876,11 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
-        "idempotency_keys_scope_key_pk": {
-          "name": "idempotency_keys_scope_key_pk",
+        "idempotency_keys_scope_principal_id_key_pk": {
+          "name": "idempotency_keys_scope_principal_id_key_pk",
           "columns": [
             "scope",
+            "principal_id",
             "key"
           ]
         }
@@ -1894,6 +1931,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "posted_xid": {
+          "name": "posted_xid",
+          "type": "xid8",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "pg_current_xact_id()"
         }
       },
       "indexes": {
@@ -2048,6 +2092,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "journal_lines_currency_fmt_chk": {
+          "name": "journal_lines_currency_fmt_chk",
+          "value": "\"journal_lines\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "journal_lines_one_side_chk": {
           "name": "journal_lines_one_side_chk",
           "value": "\"journal_lines\".\"debit_minor\" >= 0 and \"journal_lines\".\"credit_minor\" >= 0 and (\"journal_lines\".\"debit_minor\" > 0) <> (\"journal_lines\".\"credit_minor\" > 0)"
@@ -2084,6 +2132,13 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "created_at": {
           "name": "created_at",
@@ -2588,6 +2643,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "price_list_version": {
+          "name": "price_list_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "est_cost_irr_minor": {
+          "name": "est_cost_irr_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fx_rate_ref": {
+          "name": "fx_rate_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "qty": {
           "name": "qty",
           "type": "integer",
@@ -2660,32 +2733,6 @@
         }
       },
       "foreignKeys": {
-        "order_items_order_id_orders_id_fk": {
-          "name": "order_items_order_id_orders_id_fk",
-          "tableFrom": "order_items",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "order_items_delivery_id_deliveries_id_fk": {
-          "name": "order_items_delivery_id_deliveries_id_fk",
-          "tableFrom": "order_items",
-          "tableTo": "deliveries",
-          "columnsFrom": [
-            "delivery_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "order_items_variant_id_product_variants_id_fk": {
           "name": "order_items_variant_id_product_variants_id_fk",
           "tableFrom": "order_items",
@@ -2711,6 +2758,36 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "order_items_delivery_order_fk": {
+          "name": "order_items_delivery_order_fk",
+          "tableFrom": "order_items",
+          "tableTo": "deliveries",
+          "columnsFrom": [
+            "delivery_id",
+            "order_id"
+          ],
+          "columnsTo": [
+            "id",
+            "order_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "order_items_order_currency_fk": {
+          "name": "order_items_order_currency_fk",
+          "tableFrom": "order_items",
+          "tableTo": "orders",
+          "columnsFrom": [
+            "order_id",
+            "currency"
+          ],
+          "columnsTo": [
+            "id",
+            "currency"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2720,6 +2797,18 @@
         "order_items_qty_chk": {
           "name": "order_items_qty_chk",
           "value": "\"order_items\".\"qty\" > 0 and \"order_items\".\"unit_price_minor\" >= 0 and \"order_items\".\"line_total_minor\" >= 0"
+        },
+        "order_items_line_total_chk": {
+          "name": "order_items_line_total_chk",
+          "value": "\"order_items\".\"line_total_minor\" = \"order_items\".\"qty\" * \"order_items\".\"unit_price_minor\""
+        },
+        "order_items_est_cost_chk": {
+          "name": "order_items_est_cost_chk",
+          "value": "\"order_items\".\"est_cost_irr_minor\" is null or \"order_items\".\"est_cost_irr_minor\" >= 0"
+        },
+        "order_items_currency_fmt_chk": {
+          "name": "order_items_currency_fmt_chk",
+          "value": "\"order_items\".\"currency\" ~ '^[A-Z]{3}$'"
         }
       },
       "isRLSEnabled": false
@@ -2915,12 +3004,29 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "orders_id_currency_uq": {
+          "name": "orders_id_currency_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "currency"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
+        "orders_currency_fmt_chk": {
+          "name": "orders_currency_fmt_chk",
+          "value": "\"orders\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "orders_amounts_chk": {
           "name": "orders_amounts_chk",
           "value": "\"orders\".\"subtotal_minor\" >= 0 and \"orders\".\"delivery_fee_minor\" >= 0 and \"orders\".\"discount_minor\" >= 0 and \"orders\".\"total_minor\" >= 0"
+        },
+        "orders_total_chk": {
+          "name": "orders_total_chk",
+          "value": "\"orders\".\"total_minor\" = \"orders\".\"subtotal_minor\" + \"orders\".\"delivery_fee_minor\" - \"orders\".\"discount_minor\""
         }
       },
       "isRLSEnabled": false
@@ -3054,18 +3160,41 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "payment_intents_state_expires_idx": {
+          "name": "payment_intents_state_expires_idx",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "payment_intents_order_id_orders_id_fk": {
-          "name": "payment_intents_order_id_orders_id_fk",
+        "payment_intents_order_currency_fk": {
+          "name": "payment_intents_order_currency_fk",
           "tableFrom": "payment_intents",
           "tableTo": "orders",
           "columnsFrom": [
-            "order_id"
+            "order_id",
+            "currency"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "currency"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -3075,6 +3204,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "payment_intents_currency_fmt_chk": {
+          "name": "payment_intents_currency_fmt_chk",
+          "value": "\"payment_intents\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "payment_intents_amount_chk": {
           "name": "payment_intents_amount_chk",
           "value": "\"payment_intents\".\"amount_minor\" > 0"
@@ -3218,24 +3351,39 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "payments_order_id_orders_id_fk": {
-          "name": "payments_order_id_orders_id_fk",
+        "payments_order_currency_fk": {
+          "name": "payments_order_currency_fk",
           "tableFrom": "payments",
           "tableTo": "orders",
           "columnsFrom": [
-            "order_id"
+            "order_id",
+            "currency"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "currency"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "payments_id_currency_uq": {
+          "name": "payments_id_currency_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "currency"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
+        "payments_currency_fmt_chk": {
+          "name": "payments_currency_fmt_chk",
+          "value": "\"payments\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "payments_amount_chk": {
           "name": "payments_amount_chk",
           "value": "\"payments\".\"amount_minor\" > 0"
@@ -3361,7 +3509,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "price_lists_currency_fmt_chk": {
+          "name": "price_lists_currency_fmt_chk",
+          "value": "\"price_lists\".\"currency\" ~ '^[A-Z]{3}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.prices": {
@@ -3473,6 +3626,10 @@
         "prices_amount_chk": {
           "name": "prices_amount_chk",
           "value": "\"prices\".\"amount_minor\" >= 0"
+        },
+        "prices_currency_fmt_chk": {
+          "name": "prices_currency_fmt_chk",
+          "value": "\"prices\".\"currency\" ~ '^[A-Z]{3}$'"
         }
       },
       "isRLSEnabled": false
@@ -4136,7 +4293,7 @@
           "name": "payment_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "order_id": {
           "name": "order_id",
@@ -4246,22 +4403,46 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "refunds_payment_idx": {
+          "name": "refunds_payment_idx",
+          "columns": [
+            {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "refunds_provider_uq": {
+          "name": "refunds_provider_uq",
+          "columns": [
+            {
+              "expression": "rail",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "provider_refund_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"refunds\".\"provider_refund_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "refunds_payment_id_payments_id_fk": {
-          "name": "refunds_payment_id_payments_id_fk",
-          "tableFrom": "refunds",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "refunds_order_id_orders_id_fk": {
           "name": "refunds_order_id_orders_id_fk",
           "tableFrom": "refunds",
@@ -4300,12 +4481,31 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "refunds_payment_currency_fk": {
+          "name": "refunds_payment_currency_fk",
+          "tableFrom": "refunds",
+          "tableTo": "payments",
+          "columnsFrom": [
+            "payment_id",
+            "currency"
+          ],
+          "columnsTo": [
+            "id",
+            "currency"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "refunds_currency_fmt_chk": {
+          "name": "refunds_currency_fmt_chk",
+          "value": "\"refunds\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "refunds_amount_chk": {
           "name": "refunds_amount_chk",
           "value": "\"refunds\".\"amount_minor\" > 0"
@@ -4774,7 +4974,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "substitutions_currency_fmt_chk": {
+          "name": "substitutions_currency_fmt_chk",
+          "value": "\"substitutions\".\"currency\" ~ '^[A-Z]{3}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.two_factors": {

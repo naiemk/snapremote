@@ -6,7 +6,9 @@ import {
   boolean,
   char,
   check,
+  customType,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -18,9 +20,12 @@ import {
   text,
   time,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -181,6 +186,8 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull(
 const archivedAt = () => timestamp("archived_at", { withTimezone: true });
 const money = (name: string) => bigint(name, { mode: "bigint" }).notNull();
 const currency = (name = "currency") => char(name, { length: 3 }).notNull();
+const currencyChk = (table: string, col: AnyPgColumn) =>
+  check(`${table}_currency_fmt_chk`, sql`${col} ~ '^[A-Z]{3}$'`);
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
 export const LOCALES = ["en", "sv", "fa", "tr"] as const;
@@ -322,7 +329,7 @@ export const priceLists = pgTable(
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
   },
-  (t) => [index("price_lists_status_idx").on(t.status, t.countryCode)],
+  (t) => [index("price_lists_status_idx").on(t.status, t.countryCode), currencyChk("price_lists", t.currency)],
 );
 
 export const prices = pgTable(
@@ -339,6 +346,7 @@ export const prices = pgTable(
     uniqueIndex("prices_list_variant_uq").on(t.priceListId, t.variantId),
     index("prices_variant_idx").on(t.variantId),
     check("prices_amount_chk", sql`${t.amountMinor} >= 0`),
+    currencyChk("prices", t.currency),
   ],
 );
 
@@ -457,8 +465,8 @@ export const addresses = pgTable(
     /** Copied from the country schema (IR: true). When true, lat/lng are required once confirmed. */
     pinRequired: boolean("pin_required").notNull().default(false),
     confirmedAt: ts("confirmed_at"),
-    /** "Confirm your address" link for the recipient (no account needed). */
-    confirmToken: text("confirm_token"),
+    /** sha256 hex of the "Confirm your address" link token (never store the token itself). */
+    confirmTokenHash: text("confirm_token_hash"),
     confirmTokenExpiresAt: ts("confirm_token_expires_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -466,7 +474,7 @@ export const addresses = pgTable(
   },
   (t) => [
     index("addresses_recipient_idx").on(t.recipientId),
-    uniqueIndex("addresses_confirm_token_uq").on(t.confirmToken).where(sql`${t.confirmToken} is not null`),
+    uniqueIndex("addresses_confirm_token_hash_uq").on(t.confirmTokenHash).where(sql`${t.confirmTokenHash} is not null`),
     check("addresses_lat_lng_chk", sql`(${t.lat} is null) = (${t.lng} is null)`),
     check(
       "addresses_pin_confirmed_chk",
@@ -481,8 +489,8 @@ export const carts = pgTable(
   {
     id: id(),
     userId: uuid("user_id").references(() => users.id),
-    /** Anonymous carts are identified by this token. */
-    anonToken: text("anon_token"),
+    /** sha256 hex of the anonymous cart token (never store the token itself). */
+    anonTokenHash: text("anon_token_hash"),
     currency: currency(),
     /** open | converted | abandoned */
     status: text("status").notNull().default("open"),
@@ -492,7 +500,8 @@ export const carts = pgTable(
   },
   (t) => [
     index("carts_user_idx").on(t.userId, t.status),
-    uniqueIndex("carts_anon_token_uq").on(t.anonToken).where(sql`${t.anonToken} is not null`),
+    uniqueIndex("carts_anon_token_hash_uq").on(t.anonTokenHash).where(sql`${t.anonTokenHash} is not null`),
+    currencyChk("carts", t.currency),
   ],
 );
 
@@ -555,7 +564,10 @@ export const orders = pgTable(
     uniqueIndex("orders_ref_uq").on(t.ref),
     index("orders_user_idx").on(t.userId, t.createdAt),
     index("orders_state_idx").on(t.state),
+    unique("orders_id_currency_uq").on(t.id, t.currency),
+    currencyChk("orders", t.currency),
     check("orders_amounts_chk", sql`${t.subtotalMinor} >= 0 and ${t.deliveryFeeMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.totalMinor} >= 0`),
+    check("orders_total_chk", sql`${t.totalMinor} = ${t.subtotalMinor} + ${t.deliveryFeeMinor} - ${t.discountMinor}`),
   ],
 );
 
@@ -563,7 +575,7 @@ export const deliveries = pgTable(
   "deliveries",
   {
     id: id(),
-    orderId: uuid("order_id").notNull().references(() => orders.id),
+    orderId: uuid("order_id").notNull(),
     ref: text("ref").notNull(),
     state: deliveryState("state").notNull().default("scheduled"),
     recipientId: uuid("recipient_id").references(() => recipients.id),
@@ -577,14 +589,17 @@ export const deliveries = pgTable(
     currency: currency(),
     giftMessage: text("gift_message"),
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
-    /** Public recipient tracking link token. */
-    trackingToken: text("tracking_token").notNull(),
+    /** sha256 hex of the public recipient tracking link token. */
+    trackingTokenHash: text("tracking_token_hash").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex("deliveries_ref_uq").on(t.ref),
-    uniqueIndex("deliveries_tracking_token_uq").on(t.trackingToken),
+    uniqueIndex("deliveries_tracking_token_hash_uq").on(t.trackingTokenHash),
+    currencyChk("deliveries", t.currency),
+    unique("deliveries_id_order_uq").on(t.id, t.orderId),
+    foreignKey({ name: "deliveries_order_currency_fk", columns: [t.orderId, t.currency], foreignColumns: [orders.id, orders.currency] }),
     index("deliveries_order_idx").on(t.orderId),
     index("deliveries_state_date_idx").on(t.state, t.deliveryDate),
     index("deliveries_country_date_idx").on(t.countryCode, t.deliveryDate),
@@ -595,13 +610,18 @@ export const orderItems = pgTable(
   "order_items",
   {
     id: id(),
-    orderId: uuid("order_id").notNull().references(() => orders.id),
-    deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id),
+    orderId: uuid("order_id").notNull(),
+    deliveryId: uuid("delivery_id").notNull(),
     variantId: uuid("variant_id").notNull().references(() => productVariants.id),
     /** Snapshots */
     nameSnapshot: jsonb("name_snapshot").notNull(),
     unit: text("unit").notNull(),
     priceListId: uuid("price_list_id").references(() => priceLists.id),
+    /** Snapshot of price_lists.version at order time. */
+    priceListVersion: integer("price_list_version").notNull(),
+    /** Snapshot: estimated vendor cost in IRR minor units, and the FX rate it used. */
+    estCostIrrMinor: bigint("est_cost_irr_minor", { mode: "bigint" }),
+    fxRateRef: text("fx_rate_ref"),
     qty: integer("qty").notNull(),
     unitPriceMinor: money("unit_price_minor"),
     lineTotalMinor: money("line_total_minor"),
@@ -613,6 +633,11 @@ export const orderItems = pgTable(
     index("order_items_order_idx").on(t.orderId),
     index("order_items_delivery_idx").on(t.deliveryId),
     check("order_items_qty_chk", sql`${t.qty} > 0 and ${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),
+    check("order_items_line_total_chk", sql`${t.lineTotalMinor} = ${t.qty} * ${t.unitPriceMinor}`),
+    check("order_items_est_cost_chk", sql`${t.estCostIrrMinor} is null or ${t.estCostIrrMinor} >= 0`),
+    currencyChk("order_items", t.currency),
+    foreignKey({ name: "order_items_delivery_order_fk", columns: [t.deliveryId, t.orderId], foreignColumns: [deliveries.id, deliveries.orderId] }),
+    foreignKey({ name: "order_items_order_currency_fk", columns: [t.orderId, t.currency], foreignColumns: [orders.id, orders.currency] }),
   ],
 );
 
@@ -633,7 +658,7 @@ export const substitutions = pgTable(
     decidedAt: ts("decided_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("substitutions_item_idx").on(t.orderItemId)],
+  (t) => [index("substitutions_item_idx").on(t.orderItemId), currencyChk("substitutions", t.currency)],
 );
 
 export const orderEvents = pgTable(
@@ -658,7 +683,7 @@ export const paymentIntents = pgTable(
   "payment_intents",
   {
     id: id(),
-    orderId: uuid("order_id").notNull().references(() => orders.id),
+    orderId: uuid("order_id").notNull(),
     rail: paymentRail("rail").notNull(),
     state: paymentIntentState("state").notNull().default("created"),
     amountMinor: money("amount_minor"),
@@ -673,6 +698,9 @@ export const paymentIntents = pgTable(
     uniqueIndex("payment_intents_idem_uq").on(t.idempotencyKey),
     uniqueIndex("payment_intents_provider_uq").on(t.rail, t.providerId).where(sql`${t.providerId} is not null`),
     index("payment_intents_order_idx").on(t.orderId),
+    index("payment_intents_state_expires_idx").on(t.state, t.expiresAt),
+    currencyChk("payment_intents", t.currency),
+    foreignKey({ name: "payment_intents_order_currency_fk", columns: [t.orderId, t.currency], foreignColumns: [orders.id, orders.currency] }),
     check("payment_intents_amount_chk", sql`${t.amountMinor} > 0`),
   ],
 );
@@ -682,7 +710,7 @@ export const payments = pgTable(
   {
     id: id(),
     intentId: uuid("intent_id").notNull().references(() => paymentIntents.id),
-    orderId: uuid("order_id").notNull().references(() => orders.id),
+    orderId: uuid("order_id").notNull(),
     rail: paymentRail("rail").notNull(),
     providerPaymentId: text("provider_payment_id").notNull(),
     amountMinor: money("amount_minor"),
@@ -696,6 +724,9 @@ export const payments = pgTable(
     uniqueIndex("payments_provider_uq").on(t.rail, t.providerPaymentId),
     index("payments_order_idx").on(t.orderId),
     index("payments_intent_idx").on(t.intentId),
+    unique("payments_id_currency_uq").on(t.id, t.currency),
+    currencyChk("payments", t.currency),
+    foreignKey({ name: "payments_order_currency_fk", columns: [t.orderId, t.currency], foreignColumns: [orders.id, orders.currency] }),
     check("payments_amount_chk", sql`${t.amountMinor} > 0`),
   ],
 );
@@ -704,7 +735,7 @@ export const refunds = pgTable(
   "refunds",
   {
     id: id(),
-    paymentId: uuid("payment_id").references(() => payments.id),
+    paymentId: uuid("payment_id").notNull(),
     orderId: uuid("order_id").notNull().references(() => orders.id),
     deliveryId: uuid("delivery_id").references(() => deliveries.id),
     rail: paymentRail("rail").notNull(),
@@ -721,6 +752,10 @@ export const refunds = pgTable(
   (t) => [
     uniqueIndex("refunds_idem_uq").on(t.idempotencyKey),
     index("refunds_order_idx").on(t.orderId),
+    index("refunds_payment_idx").on(t.paymentId),
+    uniqueIndex("refunds_provider_uq").on(t.rail, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
+    currencyChk("refunds", t.currency),
+    foreignKey({ name: "refunds_payment_currency_fk", columns: [t.paymentId, t.currency], foreignColumns: [payments.id, payments.currency] }),
     check("refunds_amount_chk", sql`${t.amountMinor} > 0`),
   ],
 );
@@ -733,6 +768,8 @@ export const ledgerAccounts = pgTable(
     code: text("code").notNull(),
     name: text("name").notNull(),
     type: ledgerAccountType("type").notNull(),
+    /** Only name and active may change after creation (trigger-enforced); rows are never deleted. */
+    active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("ledger_accounts_code_uq").on(t.code)],
@@ -748,6 +785,8 @@ export const journalEntries = pgTable(
     sourceId: text("source_id").notNull(),
     memo: text("memo"),
     postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Transaction that created the entry; lines may only be added in that same transaction (trigger-enforced). */
+    postedXid: xid8("posted_xid").notNull().default(sql`pg_current_xact_id()`),
   },
   (t) => [uniqueIndex("journal_entries_posting_key_uq").on(t.postingKey), index("journal_entries_source_idx").on(t.sourceType, t.sourceId)],
 );
@@ -765,6 +804,7 @@ export const journalLines = pgTable(
   (t) => [
     index("journal_lines_entry_idx").on(t.entryId),
     index("journal_lines_account_idx").on(t.accountId),
+    currencyChk("journal_lines", t.currency),
     check(
       "journal_lines_one_side_chk",
       sql`${t.debitMinor} >= 0 and ${t.creditMinor} >= 0 and (${t.debitMinor} > 0) <> (${t.creditMinor} > 0)`,
@@ -792,6 +832,8 @@ export const fulfillmentTasks = pgTable(
   (t) => [
     uniqueIndex("fulfillment_tasks_delivery_attempt_uq").on(t.deliveryId, t.attempt),
     index("fulfillment_tasks_queue_idx").on(t.state, t.deadlineAt),
+    check("fulfillment_tasks_cost_currency_chk", sql`${t.actualCostMinor} is null or ${t.costCurrency} is not null`),
+    check("fulfillment_tasks_cost_currency_fmt_chk", sql`${t.costCurrency} is null or ${t.costCurrency} ~ '^[A-Z]{3}$'`),
   ],
 );
 
@@ -855,6 +897,8 @@ export const idempotencyKeys = pgTable(
   "idempotency_keys",
   {
     scope: text("scope").notNull(),
+    /** Who owns the key (user id, token id or "anon:<hash>"), so principals cannot collide on a key. */
+    principalId: text("principal_id").notNull(),
     key: text("key").notNull(),
     requestHash: text("request_hash").notNull(),
     statusCode: integer("status_code"),
@@ -862,5 +906,5 @@ export const idempotencyKeys = pgTable(
     createdAt: createdAt(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.scope, t.key] }), index("idempotency_keys_expires_idx").on(t.expiresAt)],
+  (t) => [primaryKey({ columns: [t.scope, t.principalId, t.key] }), index("idempotency_keys_expires_idx").on(t.expiresAt)],
 );

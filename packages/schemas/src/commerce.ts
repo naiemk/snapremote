@@ -171,6 +171,9 @@ export const orderItemSchema = z.object({
   unitPriceMinor: minorSchema,
   lineTotalMinor: minorSchema,
   currency: currencySchema,
+  priceListVersion: z.number().int().positive(),
+  estCostIrrMinor: minorSchema.nullable(),
+  fxRateRef: z.string().nullable(),
 });
 export const deliverySchema = z.object({
   id: uuid,
@@ -220,7 +223,7 @@ export type PaymentIntent = z.infer<typeof paymentIntentSchema>;
 export const refundSchema = z.object({
   id: uuid,
   orderId: uuid,
-  paymentId: uuid.nullable(),
+  paymentId: uuid,
   state: z.enum(["pending", "succeeded", "failed"]),
   amountMinor: minorSchema.positive(),
   currency: currencySchema,
@@ -280,4 +283,4 @@ export const notificationOutboxSchema = z.object({
 
 // ---- settings -----------------------------------------------------------------------------
 export const freeDeliveryThresholdSchema = moneySchema;
-export const iranEnabledSettingSchema = z.boolean();
+// The Iran kill switch is countries.enabled for IR, not a setting.
