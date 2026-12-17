@@ -263,6 +263,7 @@ export async function refundPayment(db: Db, rails: Rails, a: RefundArgs): Promis
         currency: payment.currency,
         reason,
         idempotencyKey: key,
+        attemptAt: sql`now()`, // the creator holds the lease
         createdBy: a.actor?.type === "staff" ? a.actor.id : null,
       })
       .returning();
@@ -270,7 +271,29 @@ export async function refundPayment(db: Db, rails: Rails, a: RefundArgs): Promis
     return { refund: row!, created: true };
   });
   if (refund.state !== "pending") return { refund, replayed: !created };
-  return { refund: await settleRefund(db, rails, refund), replayed: !created };
+  if (!created && !(await acquireRefundLease(db, refund.id))) {
+    // Another request is calling the provider for this refund right now: report it as pending, do not POST again.
+    return { refund, replayed: true };
+  }
+  try {
+    return { refund: await settleRefund(db, rails, refund), replayed: !created };
+  } finally {
+    await releaseRefundLease(db, refund.id);
+  }
+}
+
+/** Lease for talking to the provider about one refund. Stale after a minute (crashed holder). True if we now hold it. */
+async function acquireRefundLease(db: Db, refundId: string): Promise<boolean> {
+  const rows = await db
+    .update(refunds)
+    .set({ attemptAt: sql`now()` })
+    .where(and(eq(refunds.id, refundId), sql`(${refunds.attemptAt} is null or ${refunds.attemptAt} < now() - interval '1 minute')`))
+    .returning({ id: refunds.id });
+  return rows.length > 0;
+}
+
+async function releaseRefundLease(db: Db, refundId: string): Promise<void> {
+  await db.update(refunds).set({ attemptAt: null }).where(eq(refunds.id, refundId));
 }
 
 /** The provider honours a repeated request id only for a limited window (PayPal: about 24h), so we never POST past it. */
@@ -346,13 +369,31 @@ export async function reconcilePendingRefunds(
   const stale = await db
     .select()
     .from(refunds)
-    .where(and(eq(refunds.state, "pending"), lt(refunds.updatedAt, cutoff), sql`${refunds.idempotencyKey} not like 'webhook:%'`))
+    .where(
+      and(
+        eq(refunds.state, "pending"),
+        lt(refunds.updatedAt, cutoff),
+        sql`${refunds.idempotencyKey} not like 'webhook:%'`,
+        // Rows flagged needs_review (no provider id, past the re-POST window) stay pending forever: leave them out
+        // so they cannot fill the batch and starve newer refunds.
+        sql`(${refunds.providerRefundId} is not null or ${refunds.createdAt} > now() - interval '24 hours')`,
+      ),
+    )
     .orderBy(refunds.createdAt)
     .limit(opts.limit ?? 50);
   const out = { checked: stale.length, succeeded: 0, failed: 0, stillPending: 0 };
   for (const r of stale) {
     try {
-      const done = await settleRefund(db, rails, r, opts.log);
+      if (!(await acquireRefundLease(db, r.id))) {
+        out.stillPending++;
+        continue;
+      }
+      let done: RefundRow;
+      try {
+        done = await settleRefund(db, rails, r, opts.log);
+      } finally {
+        await releaseRefundLease(db, r.id);
+      }
       if (done.state === "succeeded") out.succeeded++;
       else out.stillPending++;
     } catch (e) {
@@ -446,13 +487,16 @@ export async function postRevenueRecognition(tx: Tx, deliveryId: string): Promis
   const last = done.length === others.length;
   let discount: bigint;
   if (last) {
-    // remainder: total discount minus what earlier deliveries took
-    const prev = others.length
-      ? await tx.execute(sql`select coalesce(sum(l.credit_minor), 0)::text as s from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id where a.code = '4000' and e.posting_key in (${sql.join(others.map((o) => sql`${`delivery:${o.id}:recognize`}`), sql`, `)})`)
-      : null;
-    const prevProduct = prev ? BigInt((prev.rows[0] as { s: string }).s) : 0n;
-    const prevItems = sums.filter((x) => x.deliveryId !== d.id).reduce((a, x) => a + BigInt(x.s), 0n);
-    discount = order!.discountMinor - (prevItems - prevProduct);
+    // Remainder: total discount minus what earlier deliveries took. Recomputed from item totals and the pro-rata
+    // rule (what each earlier delivery used), not from their 4000 credits, which are net of pre-recognition refunds.
+    let taken = 0n;
+    for (const o of others) {
+      const oi = BigInt(sums.find((x) => x.deliveryId === o.id)?.s ?? "0");
+      let dd = orderItemsTotal > 0n ? (order!.discountMinor * oi) / orderItemsTotal : 0n;
+      if (dd > oi) dd = oi;
+      taken += dd;
+    }
+    discount = order!.discountMinor - taken;
   } else {
     discount = orderItemsTotal > 0n ? (order!.discountMinor * items) / orderItemsTotal : 0n;
   }
@@ -471,6 +515,20 @@ export async function postRevenueRecognition(tx: Tx, deliveryId: string): Promis
   product -= fromProduct;
   left -= fromProduct;
   delivery -= left < delivery ? left : delivery;
+  if (last) {
+    // Order-level refunds (no delivery) that succeeded before the order's last delivery was recognised released 2010
+    // (isRevenueRecognised is false for them until every delivery is recognised). We net them against the final
+    // delivery's recognition, so 2010 clears. Any excess over this delivery's revenue stays in 2010 for finance.
+    const [orf] = await tx
+      .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+      .from(refunds)
+      .where(and(eq(refunds.orderId, d.orderId), isNull(refunds.deliveryId), eq(refunds.state, "succeeded")));
+    let rest = BigInt(orf!.s);
+    const p2 = rest < product ? rest : product;
+    product -= p2;
+    rest -= p2;
+    delivery -= rest < delivery ? rest : delivery;
+  }
   if (product + delivery <= 0n) return { posted: false };
   const r = await postJournal(tx, recognitionEntry({ deliveryId: d.id, product: money(product, d.currency), delivery: money(delivery, d.currency) }));
   return { posted: r.posted };

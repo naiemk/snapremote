@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, countries, createDb, deliveries, orders, payments, refunds, runMigrations, users } from "@snapremote/db";
+import { apiTokens, auditLog, countries, createDb, deliveries, orderItems, orders, payments, productVariants, products, refunds, runMigrations, users } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 import pg from "pg";
@@ -335,11 +335,11 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     await db.execute(sql`update refunds set created_at = now() - interval '25 hours' where id = ${row!.id}`);
     const mine = () => flaky.calls.filter((c) => c.op === "refund" && (c.input as { reference: string }).reference === row!.id).length;
     const before = mine();
-    const warns: unknown[] = [];
-    await reconcilePendingRefunds(db, r2, { olderThanMs: -1, log: { warn: ((o: unknown) => warns.push(o)) as never } });
+    // reconcile skips such rows (they would starve the batch); the same-key retry is what flags it
     await reconcilePendingRefunds(db, r2, { olderThanMs: -1 });
     expect(mine()).toBe(before);
-    expect(warns.length).toBeGreaterThan(0);
+    await expect(refundPayment(db, r2, { paymentId: payment.id, amountMinor: 700n, reason: "old", idempotencyKey: "key-old00001" })).resolves.toMatchObject({ refund: { state: "pending" } });
+    expect(mine()).toBe(before);
     expect((await db.select().from(refunds).where(eq(refunds.id, row!.id)))[0]!.state).toBe("pending");
     expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "refund.needs_review"), eq(auditLog.entityId, row!.id)))).toHaveLength(1);
   });
@@ -370,6 +370,121 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     expect(a.refund.id).toBe(b.refund.id);
     expect(await db.select().from(refunds).where(eq(refunds.paymentId, payment.id))).toHaveLength(1);
     expect(f.calls.filter((c) => c.op === "refund")).toHaveLength(1);
+  });
+
+  async function mkDiscountOrder(items: number[], discount: number) {
+    const subtotal = items.reduce((a, b) => a + b, 0);
+    const [o] = await db
+      .insert(orders)
+      .values({ ref: `SR-T-${Date.now()}-${++seq}`, userId, currency: "USD", subtotalMinor: BigInt(subtotal), discountMinor: BigInt(discount), totalMinor: BigInt(subtotal - discount) })
+      .returning();
+    const [p] = await db.insert(products).values({ slug: `p-${Date.now()}-${++seq}` }).returning();
+    const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `sku-${Date.now()}-${++seq}` }).returning();
+    const ds = [];
+    for (const amt of items) {
+      const d = await mkDelivery(o!.id, 0);
+      await db.insert(orderItems).values({ orderId: o!.id, deliveryId: d.id, variantId: v!.id, nameSnapshot: {}, unit: "pcs", priceListVersion: 1, qty: 1, unitPriceMinor: BigInt(amt), lineTotalMinor: BigInt(amt), currency: "USD" });
+      ds.push(d);
+    }
+    const { intent } = await createPaymentIntent(db, rails, { orderId: o!.id });
+    const cap = await capturePayment(db, rails, { intentId: intent.id });
+    return { order: o!, payment: cap.payment!, ds };
+  }
+  async function balanceOf(code: string, side: "credit" | "debit", prefixes: string[]) {
+    const r = await db.execute(sql`
+      select coalesce(sum(l.credit_minor - l.debit_minor), 0)::text as b, coalesce(sum(l.credit_minor), 0)::text as c
+      from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id
+      where a.code = ${code} and (${sql.join(prefixes.map((x) => sql`e.posting_key like ${x + "%"}`), sql` or `)})`);
+    const row = r.rows[0] as { b: string; c: string };
+    return BigInt(side === "credit" ? row.c : row.b);
+  }
+
+  it("the last delivery's discount remainder ignores refunds netted out of earlier recognitions", async () => {
+    const { payment, ds } = await mkDiscountOrder([1000, 1000], 100);
+    await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 300n, reason: "before recognition", idempotencyKey: "key-disc0001", deliveryId: ds[0]!.id });
+    for (const d of ds) await db.transaction((tx) => postRevenueRecognition(tx, d.id));
+    const refundIds = (await db.select().from(refunds).where(eq(refunds.paymentId, payment.id))).map((r) => `refund:${r.id}:`);
+    const prefixes = [`payment:${payment.id}:capture`, ...ds.map((d) => `delivery:${d.id}:recognize`), ...refundIds];
+    expect(await balanceOf("2010", "debit", prefixes)).toBe(0n);
+    // 2000 of items - 100 discount - 300 refunded = 1600 recognised as revenue
+    expect(await balanceOf("4000", "credit", ds.map((d) => `delivery:${d.id}:recognize`))).toBe(1600n);
+  });
+
+  it("order-level refunds that succeed before recognition are netted against the final delivery", async () => {
+    const { payment, ds } = await mkDiscountOrder([1000, 1000], 0);
+    const r = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 300n, reason: "order level", idempotencyKey: "key-ordl0001" });
+    expect((await entriesFor(`refund:${r.refund.id}:`)).map((x) => x.code)).toEqual(["1005", "2010"]);
+    for (const d of ds) await db.transaction((tx) => postRevenueRecognition(tx, d.id));
+    const prefixes = [`payment:${payment.id}:capture`, ...ds.map((d) => `delivery:${d.id}:recognize`), `refund:${r.refund.id}:`];
+    expect(await balanceOf("2010", "debit", prefixes)).toBe(0n);
+    expect(await balanceOf("4000", "credit", ds.map((d) => `delivery:${d.id}:recognize`))).toBe(1700n);
+  });
+
+  it("reconcile is not starved by 50 stuck needs_review rows", async () => {
+    const flaky = new LostResponseRail();
+    const r2 = new Rails([flaky], "fake");
+    const { payment } = await paid(10_000);
+    await db.insert(refunds).values(
+      Array.from({ length: 52 }, (_, i) => ({
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        rail: payment.rail,
+        state: "pending" as const,
+        amountMinor: 1n,
+        currency: payment.currency,
+        reason: "stuck",
+        idempotencyKey: `${payment.id}:stuck-${i}`,
+        createdAt: new Date(Date.now() - 48 * 3600_000),
+        updatedAt: new Date(Date.now() - 48 * 3600_000),
+      })),
+    );
+    flaky.lose = 1;
+    await expect(refundPayment(db, r2, { paymentId: payment.id, amountMinor: 500n, reason: "fresh", idempotencyKey: "key-starve01" })).rejects.toMatchObject({ code: "refund_pending" });
+    await reconcilePendingRefunds(db, r2, { olderThanMs: -1 });
+    const [fresh] = await db.select().from(refunds).where(eq(refunds.idempotencyKey, `${payment.id}:key-starve01`));
+    expect(fresh!.state).toBe("succeeded");
+  });
+
+  it("a refund lease stops a concurrent retry from POSTing again, and expires after a minute", async () => {
+    const f = new FakeRail();
+    const r2 = new Rails([f], "fake");
+    const { payment } = await paid(3_000);
+    const args = { paymentId: payment.id, amountMinor: 400n, reason: "lease", idempotencyKey: "key-lease001" };
+    f.failNext("refund", new RailError("transient", "down"));
+    await expect(refundPayment(db, r2, args)).rejects.toMatchObject({ code: "refund_pending" });
+    const [row] = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    expect(row!.attemptAt).toBeNull(); // released after the failed attempt
+    await db.execute(sql`update refunds set attempt_at = now() where id = ${row!.id}`);
+    const posts = () => f.calls.filter((c) => c.op === "refund").length;
+    const p0 = posts();
+    const held = await refundPayment(db, r2, args);
+    expect(held.refund.state).toBe("pending");
+    expect(posts()).toBe(p0);
+    await db.execute(sql`update refunds set attempt_at = now() - interval '2 minutes' where id = ${row!.id}`);
+    const done = await refundPayment(db, r2, args);
+    expect(done.refund.state).toBe("succeeded");
+  });
+
+  it("an unparsed webhook event is audited and acknowledged with no state change", async () => {
+    const before = { refunds: (await db.select().from(refunds)).length, payments: (await db.select().from(payments)).length, entries: await entryCount() };
+    const res = await webhook({ id: "evt-unp-1", type: "unparsed" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().result).toBe("flagged");
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, "fake:evt-unp-1")))).toHaveLength(1);
+    expect({ refunds: (await db.select().from(refunds)).length, payments: (await db.select().from(payments)).length, entries: await entryCount() }).toEqual(before);
+  });
+
+  it("PayPal turns a capture or refund event without an amount into an unparsed event", async () => {
+    const fetchOk = (async (url: string) =>
+      new Response(JSON.stringify(String(url).endsWith("/oauth2/token") ? { access_token: "t", expires_in: 3600 } : { verification_status: "SUCCESS" }))) as unknown as typeof fetch;
+    const pp = new PayPalRail({ clientId: "i", clientSecret: "s", webhookId: "w", env: "sandbox", fetch: fetchOk });
+    const hdr = { "paypal-transmission-id": "1", "paypal-transmission-time": "t", "paypal-transmission-sig": "s", "paypal-cert-url": "u", "paypal-auth-algo": "a" };
+    for (const type of ["PAYMENT.CAPTURE.COMPLETED", "PAYMENT.REFUND.COMPLETED"]) {
+      const ev = await pp.parseWebhook(JSON.stringify({ id: `WH-${type}`, event_type: type, resource: {} }), hdr);
+      expect(ev.kind).toBe("unparsed");
+      expect(await handleWebhookEvent(db, "paypal", ev)).toBe("flagged");
+      expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `paypal:WH-${type}`)))).toHaveLength(1);
+    }
   });
 
   it("two refunds racing for the same payment respect the cap", async () => {

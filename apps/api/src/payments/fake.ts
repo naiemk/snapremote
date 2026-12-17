@@ -119,6 +119,7 @@ export class FakeRail implements PaymentRail {
     if (b.type === "refund_completed" || b.type === "refund_failed") {
       return { kind: b.type, eventId: b.id, providerRefundId: b.providerRefundId!, providerPaymentId: b.providerPaymentId ?? null, reference: b.reference ?? null, amount, raw: b };
     }
+    if (b.type === "unparsed") return { kind: "unparsed", eventId: b.id, type: b.type, reason: "event without an amount", raw: b };
     return { kind: "ignored", eventId: b.id, type: b.type };
   }
 }
