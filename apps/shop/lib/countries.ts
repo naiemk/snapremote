@@ -9,7 +9,7 @@ type ApiCountry = { code?: string; iso2?: string; enabled?: boolean }
  * configured, unreachable or errors, no country is offered (a kill switch must never fail open).
  */
 export async function getEnabledCountries(): Promise<CountryCode[]> {
-  const base = process.env.API_URL
+  const base = process.env.INTERNAL_API_URL ?? process.env.API_URL
   if (!base) return []
   try {
     const res = await fetch(`${base.replace(/\/$/, "")}/v1/countries`, { cache: "no-store", signal: AbortSignal.timeout(1500) })

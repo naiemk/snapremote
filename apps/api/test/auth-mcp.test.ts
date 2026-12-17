@@ -205,6 +205,8 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     // human-only scope refused
     const bad = await post("/v1/admin/tokens", { name: "x", scopes: ["staff:manage"] }, bearer(admin.token));
     expect(bad.statusCode).toBe(400);
+    const badPublish = await post("/v1/admin/tokens", { name: "x", scopes: ["pricing:publish"] }, bearer(admin.token));
+    expect(badPublish.statusCode).toBe(400);
 
     expect((await app.inject({ url: "/v1/whoami", headers: bearer(body.token) })).json()).toMatchObject({ type: "token", scopes: ["catalog:read"] });
     const listed = await app.inject({ url: "/v1/admin/tokens", headers: bearer(admin.token) });
@@ -335,11 +337,15 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     it("tools/list is generated from the registry and filtered by scope", async () => {
       const plain = await tokenWith(["catalog:read"]);
       const names = ((await rpc(plain.token, "tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
-      expect(names).toEqual(["list_countries", "whoami"]);
+      expect(names).toEqual(expect.arrayContaining(["list_countries", "whoami", "browse_products", "list_products"]));
+      expect(names).not.toContain("create_product");
+      expect(names).not.toContain("list_api_tokens");
 
       const admin = await tokenWith(["tokens:manage"]);
       const tools = (await rpc(admin.token, "tools/list")).json().result.tools as { name: string; inputSchema: { type: string; properties: object } }[];
-      expect(tools.map((t) => t.name).sort()).toEqual(["create_api_token", "list_api_tokens", "list_countries", "revoke_api_token", "whoami"]);
+      const adminNames = tools.map((t) => t.name);
+      expect(adminNames).toEqual(expect.arrayContaining(["create_api_token", "list_api_tokens", "list_countries", "revoke_api_token", "whoami"]));
+      expect(adminNames).not.toContain("list_products");
       expect(tools.find((t) => t.name === "create_api_token")!.inputSchema.properties).toHaveProperty("scopes");
     });
 
@@ -353,6 +359,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       const names = ((await call("tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
       expect(names).toEqual(
         [
+          "browse_categories", "browse_product", "browse_products",
           "check_address_service_area", "create_address", "create_address_confirm_link", "create_recipient", "delete_address", "delete_recipient",
           "get_recipient", "list_countries", "list_recipients", "update_address", "update_recipient", "whoami",
         ].sort(),

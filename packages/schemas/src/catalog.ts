@@ -1,0 +1,424 @@
+import { z } from "zod";
+import { defineRoute } from "./index.js";
+import { countryCodeSchema, currencySchema, localeSchema, minorSchema, productStatusSchema } from "./commerce.js";
+
+const uuid = z.string().uuid();
+const iso = z.string().datetime();
+const slugSchema = z.string().min(1).max(120).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "lowercase letters, digits and dashes");
+/** Per-locale text. Partial: a locale may be missing (draft). */
+export const localizedTextSchema = z.partialRecord(localeSchema, z.string().max(200));
+
+export const MEDIA_SIZES = [320, 640, 1280] as const;
+export type MediaSize = (typeof MEDIA_SIZES)[number];
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+// ---- models -------------------------------------------------------------------------------
+export const catalogCategorySchema = z.object({
+  id: uuid,
+  parentId: uuid.nullable(),
+  slug: z.string(),
+  name: localizedTextSchema,
+  sort: z.number().int(),
+  archived: z.boolean(),
+});
+export type CatalogCategory = z.infer<typeof catalogCategorySchema>;
+
+export const translationInputSchema = z.object({
+  locale: localeSchema,
+  name: z.string().min(1).max(200),
+  description: z.string().max(5000).nullish(),
+  /** Staff-entered text is approved by default; set false for machine drafts. */
+  approved: z.boolean().default(true),
+});
+export const translationSchema = z.object({
+  locale: localeSchema,
+  name: z.string(),
+  description: z.string().nullable(),
+  approved: z.boolean(),
+});
+
+export const mediaImageSchema = z.object({
+  id: uuid,
+  alt: localizedTextSchema,
+  sort: z.number().int(),
+  /** Relative API paths per width, e.g. {"320": "/v1/media/<id>/320"}. */
+  urls: z.record(z.string(), z.string()),
+});
+export type MediaImage = z.infer<typeof mediaImageSchema>;
+
+export const priceEntrySchema = z.object({ priceListId: uuid, amountMinor: minorSchema, currency: currencySchema });
+
+export const variantSchema = z.object({
+  id: uuid,
+  productId: uuid,
+  sku: z.string(),
+  name: localizedTextSchema,
+  weightG: z.number().int().nullable(),
+  active: z.boolean(),
+  prices: z.array(priceEntrySchema),
+});
+export type Variant = z.infer<typeof variantSchema>;
+
+export const adminProductSchema = z.object({
+  id: uuid,
+  slug: z.string(),
+  categoryId: uuid.nullable(),
+  status: productStatusSchema,
+  unit: z.string(),
+  perishable: z.boolean(),
+  essential: z.boolean(),
+  version: z.number().int(),
+  translations: z.array(translationSchema),
+  /** Countries where the product is available. */
+  countries: z.array(countryCodeSchema),
+  variants: z.array(variantSchema),
+  images: z.array(mediaImageSchema),
+  createdAt: iso,
+  updatedAt: iso,
+});
+export type AdminProduct = z.infer<typeof adminProductSchema>;
+
+export const adminProductSummarySchema = z.object({
+  id: uuid,
+  slug: z.string(),
+  categoryId: uuid.nullable(),
+  status: productStatusSchema,
+  names: localizedTextSchema,
+  countries: z.array(countryCodeSchema),
+  variantCount: z.number().int(),
+  imageCount: z.number().int(),
+  thumb: mediaImageSchema.nullable(),
+  /** Lowest price across variants and price lists, for the table. */
+  priceFrom: z.object({ amountMinor: minorSchema, currency: currencySchema }).nullable(),
+  updatedAt: iso,
+});
+
+export const priceListAdminSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  currency: currencySchema,
+  countryCode: countryCodeSchema.nullable(),
+  version: z.number().int(),
+  status: z.enum(["draft", "published", "archived"]),
+});
+
+// public shapes
+export const publicVariantSchema = z.object({
+  id: uuid,
+  sku: z.string(),
+  name: z.string().nullable(),
+  weightG: z.number().int().nullable(),
+  price: z.object({ amountMinor: minorSchema, currency: currencySchema }),
+});
+export const publicProductSchema = z.object({
+  id: uuid,
+  slug: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  locale: localeSchema,
+  unit: z.string(),
+  perishable: z.boolean(),
+  category: z.object({ id: uuid, slug: z.string(), name: z.string() }).nullable(),
+  images: z.array(mediaImageSchema),
+  variants: z.array(publicVariantSchema),
+  priceFrom: z.object({ amountMinor: minorSchema, currency: currencySchema }),
+});
+export type PublicProduct = z.infer<typeof publicProductSchema>;
+export const publicCategorySchema = z.object({
+  id: uuid,
+  parentId: uuid.nullable(),
+  slug: z.string(),
+  name: z.string(),
+  sort: z.number().int(),
+  productCount: z.number().int(),
+});
+export type PublicCategory = z.infer<typeof publicCategorySchema>;
+
+// ---- categories (staff) ------------------------------------------------------------------------
+export const listCategoriesRoute = defineRoute({
+  name: "list_categories",
+  method: "GET",
+  path: "/v1/admin/categories",
+  input: z.object({}),
+  output: z.object({ categories: z.array(catalogCategorySchema) }),
+  scope: "catalog:read",
+});
+export const createCategoryRoute = defineRoute({
+  name: "create_category",
+  method: "POST",
+  path: "/v1/admin/categories",
+  input: z.object({ slug: slugSchema, parentId: uuid.nullish(), name: localizedTextSchema, sort: z.number().int().default(0) }),
+  output: catalogCategorySchema,
+  scope: "catalog:write",
+});
+export const updateCategoryRoute = defineRoute({
+  name: "update_category",
+  method: "PATCH",
+  path: "/v1/admin/categories/:id",
+  input: z.object({
+    id: uuid,
+    slug: slugSchema.optional(),
+    parentId: uuid.nullish(),
+    name: localizedTextSchema.optional(),
+    sort: z.number().int().optional(),
+  }),
+  output: catalogCategorySchema,
+  scope: "catalog:write",
+});
+export const deleteCategoryRoute = defineRoute({
+  name: "archive_category",
+  method: "DELETE",
+  path: "/v1/admin/categories/:id",
+  input: z.object({ id: uuid }),
+  output: catalogCategorySchema,
+  scope: "catalog:write",
+});
+
+// ---- products (staff) -----------------------------------------------------------------------------
+export const listAdminProductsRoute = defineRoute({
+  name: "list_products",
+  method: "GET",
+  path: "/v1/admin/products",
+  input: z.object({
+    q: z.string().max(100).optional(),
+    status: productStatusSchema.optional(),
+    categoryId: uuid.optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  }),
+  output: z.object({ products: z.array(adminProductSummarySchema), total: z.number().int() }),
+  scope: "catalog:read",
+});
+export const getAdminProductRoute = defineRoute({
+  name: "get_product",
+  method: "GET",
+  path: "/v1/admin/products/:id",
+  input: z.object({ id: uuid }),
+  output: adminProductSchema,
+  scope: "catalog:read",
+});
+const variantInputSchema = z.object({
+  sku: z.string().min(1).max(64),
+  name: localizedTextSchema.default({}),
+  weightG: z.number().int().positive().nullish(),
+  active: z.boolean().default(true),
+});
+export const createProductRoute = defineRoute({
+  name: "create_product",
+  method: "POST",
+  path: "/v1/admin/products",
+  input: z.object({
+    slug: slugSchema,
+    categoryId: uuid.nullish(),
+    unit: z.string().min(1).max(20).default("pcs"),
+    perishable: z.boolean().default(false),
+    essential: z.boolean().default(false),
+    translations: z.array(translationInputSchema).default([]),
+    countries: z.array(countryCodeSchema).default([]),
+    variants: z.array(variantInputSchema).default([]),
+  }),
+  output: adminProductSchema,
+  scope: "catalog:write",
+});
+export const updateProductRoute = defineRoute({
+  name: "update_product",
+  method: "PATCH",
+  path: "/v1/admin/products/:id",
+  input: z.object({
+    id: uuid,
+    /** Optimistic lock: when given it must equal the stored version. */
+    version: z.number().int().optional(),
+    slug: slugSchema.optional(),
+    categoryId: uuid.nullish(),
+    unit: z.string().min(1).max(20).optional(),
+    perishable: z.boolean().optional(),
+    essential: z.boolean().optional(),
+    /** Upserted per locale. */
+    translations: z.array(translationInputSchema).optional(),
+    /** Replaces the availability list. */
+    countries: z.array(countryCodeSchema).optional(),
+  }),
+  output: adminProductSchema,
+  scope: "catalog:write",
+});
+export const archiveProductRoute = defineRoute({
+  name: "archive_product",
+  method: "DELETE",
+  path: "/v1/admin/products/:id",
+  input: z.object({ id: uuid }),
+  output: adminProductSchema,
+  scope: "catalog:write",
+});
+export const publishProductRoute = defineRoute({
+  name: "publish_product",
+  method: "POST",
+  path: "/v1/admin/products/:id/publish",
+  input: z.object({ id: uuid }),
+  output: adminProductSchema,
+  scope: "catalog:write",
+});
+export const unpublishProductRoute = defineRoute({
+  name: "unpublish_product",
+  method: "POST",
+  path: "/v1/admin/products/:id/unpublish",
+  input: z.object({ id: uuid }),
+  output: adminProductSchema,
+  scope: "catalog:write",
+});
+
+// ---- variants and prices (staff) -------------------------------------------------------------------
+export const createVariantRoute = defineRoute({
+  name: "create_variant",
+  method: "POST",
+  path: "/v1/admin/products/:id/variants",
+  input: variantInputSchema.extend({ id: uuid }),
+  output: variantSchema,
+  scope: "catalog:write",
+});
+export const updateVariantRoute = defineRoute({
+  name: "update_variant",
+  method: "PATCH",
+  path: "/v1/admin/variants/:id",
+  input: z.object({
+    id: uuid,
+    sku: z.string().min(1).max(64).optional(),
+    name: localizedTextSchema.optional(),
+    weightG: z.number().int().positive().nullish(),
+    active: z.boolean().optional(),
+  }),
+  output: variantSchema,
+  scope: "catalog:write",
+});
+export const archiveVariantRoute = defineRoute({
+  name: "archive_variant",
+  method: "DELETE",
+  path: "/v1/admin/variants/:id",
+  input: z.object({ id: uuid }),
+  output: variantSchema,
+  scope: "catalog:write",
+});
+export const setVariantPriceRoute = defineRoute({
+  name: "set_variant_price",
+  method: "PUT",
+  path: "/v1/admin/variants/:id/prices/:priceListId",
+  input: z.object({ id: uuid, priceListId: uuid, amountMinor: minorSchema }),
+  output: variantSchema,
+  scope: "pricing:propose",
+});
+export const removeVariantPriceRoute = defineRoute({
+  name: "remove_variant_price",
+  method: "DELETE",
+  path: "/v1/admin/variants/:id/prices/:priceListId",
+  input: z.object({ id: uuid, priceListId: uuid }),
+  output: variantSchema,
+  scope: "pricing:propose",
+});
+export const listPriceListsRoute = defineRoute({
+  name: "list_price_lists",
+  method: "GET",
+  path: "/v1/admin/price-lists",
+  input: z.object({}),
+  output: z.object({ priceLists: z.array(priceListAdminSchema) }),
+  scope: "catalog:read",
+});
+export const createPriceListRoute = defineRoute({
+  name: "create_price_list",
+  method: "POST",
+  path: "/v1/admin/price-lists",
+  input: z.object({
+    name: z.string().min(1).max(100),
+    currency: currencySchema,
+    countryCode: countryCodeSchema.nullish(),
+  }),
+  output: priceListAdminSchema,
+  scope: "pricing:propose",
+});
+export const publishPriceListRoute = defineRoute({
+  name: "publish_price_list",
+  method: "POST",
+  path: "/v1/admin/price-lists/:id/publish",
+  input: z.object({ id: uuid }),
+  output: priceListAdminSchema,
+  scope: "pricing:publish",
+});
+
+// ---- media (staff) ------------------------------------------------------------------------------------
+export const uploadMediaRoute = defineRoute({
+  name: "upload_media",
+  method: "POST",
+  path: "/v1/admin/media/base64",
+  input: z.object({
+    filename: z.string().max(200).optional(),
+    dataBase64: z.string().min(1).max(Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 8),
+    alt: localizedTextSchema.default({}),
+    productId: uuid.optional(),
+  }),
+  output: mediaImageSchema.extend({ productId: uuid.nullable() }),
+  scope: "media:write",
+});
+export const listMediaRoute = defineRoute({
+  name: "list_media",
+  method: "GET",
+  path: "/v1/admin/media",
+  input: z.object({ productId: uuid.optional(), unattached: z.coerce.boolean().optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }),
+  output: z.object({ media: z.array(mediaImageSchema.extend({ productId: uuid.nullable() })) }),
+  scope: "catalog:read",
+});
+export const updateMediaRoute = defineRoute({
+  name: "update_media",
+  method: "PATCH",
+  path: "/v1/admin/media/:id",
+  input: z.object({ id: uuid, alt: localizedTextSchema.optional() }),
+  output: mediaImageSchema.extend({ productId: uuid.nullable() }),
+  scope: "media:write",
+});
+export const deleteMediaRoute = defineRoute({
+  name: "delete_media",
+  method: "DELETE",
+  path: "/v1/admin/media/:id",
+  input: z.object({ id: uuid }),
+  output: z.object({ id: uuid, deleted: z.literal(true) }),
+  scope: "media:write",
+});
+export const setProductMediaRoute = defineRoute({
+  name: "set_product_media",
+  method: "PUT",
+  path: "/v1/admin/products/:id/media",
+  input: z.object({ id: uuid, mediaIds: z.array(uuid).max(20) }),
+  output: adminProductSchema,
+  scope: "media:write",
+});
+
+// ---- public catalog -----------------------------------------------------------------------------------
+const publicCtx = { locale: localeSchema.default("en"), country: countryCodeSchema };
+export const publicListCategoriesRoute = defineRoute({
+  name: "browse_categories",
+  method: "GET",
+  path: "/v1/catalog/categories",
+  input: z.object(publicCtx),
+  output: z.object({ categories: z.array(publicCategorySchema) }),
+  scope: "public",
+});
+export const publicListProductsRoute = defineRoute({
+  name: "browse_products",
+  method: "GET",
+  path: "/v1/catalog/products",
+  input: z.object({
+    ...publicCtx,
+    /** Category slug; includes its sub-categories. */
+    category: z.string().optional(),
+    q: z.string().max(100).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(24),
+    offset: z.coerce.number().int().min(0).default(0),
+  }),
+  output: z.object({ products: z.array(publicProductSchema), total: z.number().int() }),
+  scope: "public",
+});
+export const publicGetProductRoute = defineRoute({
+  name: "browse_product",
+  method: "GET",
+  path: "/v1/catalog/products/:slug",
+  input: z.object({ ...publicCtx, slug: z.string() }),
+  output: publicProductSchema,
+  scope: "public",
+});

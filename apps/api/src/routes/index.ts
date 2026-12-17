@@ -17,6 +17,7 @@ import { implement, type RouteImpl } from "../registry.js";
 import { notificationRoutes } from "./notifications.js";
 import { ledgerRouteImpls } from "./ledger.js";
 import { paymentRouteImpls } from "./payments.js";
+import { catalogRouteImpls } from "./catalog.js";
 import { areaRoutes } from "./areas.js";
 import { recipientRoutes } from "./recipients.js";
 
@@ -34,6 +35,7 @@ const toApiToken = (r: TokenRow): ApiToken => ({
 });
 
 export const routeImpls: RouteImpl[] = [
+  ...catalogRouteImpls,
   implement(listCountriesRoute, {
     tags: ["countries"],
     handler: async ({ db }) => {

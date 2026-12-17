@@ -43,6 +43,8 @@ const envSchema = z.object({
   PAYPAL_ENV: z.enum(["sandbox", "live"]).default("sandbox"),
   PAYPAL_RETURN_URL: z.string().url().optional(),
   PAYPAL_CANCEL_URL: z.string().url().optional(),
+  /** Where uploaded images and their renditions are stored. Read from the environment at use (see media.ts). */
+  UPLOAD_DIR: z.string().default("/data/uploads"),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
 });

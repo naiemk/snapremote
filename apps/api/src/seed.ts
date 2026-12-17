@@ -1,6 +1,6 @@
-import { accounts, staffRoles, users, type Db } from "@snapremote/db";
+import { accounts, categories, priceLists, prices, productCountries, productTranslations, productVariants, products, staffRoles, users, type Db } from "@snapremote/db";
 import { hashPassword } from "better-auth/crypto";
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 
 /**
  * Creates the bootstrap admin when no staff user exists. The account has no TOTP yet:
@@ -29,4 +29,76 @@ export async function seedBootstrapAdmin(
   });
   if (outcome === "email_taken") log.warn({ email }, "bootstrap admin not created: the email already belongs to a non-staff user");
   return outcome;
+}
+
+type SeedProduct = {
+  slug: string;
+  cat: string;
+  sku: string;
+  cents: number;
+  unit?: string;
+  weightG: number;
+  countries: string[];
+  tr: Partial<Record<"en" | "sv" | "fa" | "tr", { name: string; description: string }>>;
+  variant: Record<string, string>;
+};
+
+const SEED_CATEGORIES = [
+  { slug: "pantry", sort: 1, name: { en: "Pantry", sv: "Skafferi", fa: "خواربار", tr: "Kiler" } },
+  { slug: "snacks", sort: 2, name: { en: "Snacks", sv: "Snacks", fa: "تنقلات", tr: "Atıştırmalık" } },
+  { slug: "drinks", sort: 3, name: { en: "Drinks", sv: "Drycker", fa: "نوشیدنی", tr: "İçecekler" } },
+];
+
+const SEED_PRODUCTS: SeedProduct[] = [
+  // American catalogue (English, United States)
+  { slug: "peanut-butter-creamy", cat: "pantry", sku: "US-PB-340", cents: 549, weightG: 340, countries: ["US"], variant: { en: "12 oz jar" }, tr: { en: { name: "Creamy peanut butter", description: "Classic smooth peanut butter in a 12 oz jar." } } },
+  { slug: "maple-syrup-pure", cat: "pantry", sku: "US-MS-473", cents: 1299, weightG: 640, countries: ["US"], variant: { en: "16 fl oz bottle" }, tr: { en: { name: "Pure maple syrup", description: "Grade A amber maple syrup." } } },
+  { slug: "tortilla-chips", cat: "snacks", sku: "US-TC-311", cents: 399, weightG: 311, countries: ["US"], variant: { en: "11 oz bag" }, tr: { en: { name: "Tortilla chips", description: "Lightly salted corn tortilla chips." } } },
+  { slug: "root-beer", cat: "drinks", sku: "US-RB-6", cents: 649, weightG: 2130, countries: ["US"], variant: { en: "6-pack of cans" }, tr: { en: { name: "Root beer", description: "Old-fashioned root beer, six cans." } } },
+  // Swedish catalogue (Swedish, Sweden)
+  { slug: "knackebrod", cat: "pantry", sku: "SE-KN-260", cents: 349, weightG: 260, countries: ["SE"], variant: { sv: "260 g paket" }, tr: { sv: { name: "Knäckebröd", description: "Frasigt rågknäcke, perfekt till frukost." }, en: { name: "Crispbread", description: "Crunchy rye crispbread." } } },
+  { slug: "lingonsylt", cat: "pantry", sku: "SE-LS-400", cents: 429, weightG: 480, countries: ["SE"], variant: { sv: "400 g burk" }, tr: { sv: { name: "Lingonsylt", description: "Klassisk lingonsylt till köttbullar." }, en: { name: "Lingonberry jam", description: "Classic jam for meatballs." } } },
+  { slug: "kalles-kaviar", cat: "pantry", sku: "SE-KK-300", cents: 379, weightG: 330, countries: ["SE"], variant: { sv: "300 g tub" }, tr: { sv: { name: "Kaviar", description: "Mild rökt torskrom på tub." }, en: { name: "Smoked cod roe spread", description: "Mild spread in a tube." } } },
+  { slug: "kanelbullar-mix", cat: "snacks", sku: "SE-KB-500", cents: 599, weightG: 520, countries: ["SE"], variant: { sv: "500 g påse" }, tr: { sv: { name: "Kanelbullar, bakmix", description: "Allt du behöver för hemmagjorda kanelbullar." }, en: { name: "Cinnamon bun mix", description: "Baking mix for cinnamon buns." } } },
+  // Iranian catalogue (Persian, Iran)
+  { slug: "saffron-1g", cat: "pantry", sku: "IR-SF-1", cents: 899, weightG: 10, countries: ["IR"], variant: { fa: "۱ گرم" }, tr: { fa: { name: "زعفران", description: "زعفران سرگل درجه یک، ۱ گرم." } } },
+  { slug: "basmati-rice-fa", cat: "pantry", sku: "IR-RC-2", cents: 1199, weightG: 2000, countries: ["IR"], variant: { fa: "۲ کیلوگرم" }, tr: { fa: { name: "برنج ایرانی", description: "برنج دانه بلند معطر، بسته ۲ کیلویی." } } },
+  { slug: "pistachio-roasted", cat: "snacks", sku: "IR-PS-4", cents: 1499, weightG: 450, countries: ["IR"], variant: { fa: "۴۵۰ گرم" }, tr: { fa: { name: "پسته برشته", description: "پسته احمدآقایی شور، بسته ۴۵۰ گرمی." } } },
+  { slug: "doogh", cat: "drinks", sku: "IR-DG-1", cents: 249, weightG: 1100, countries: ["IR"], variant: { fa: "۱ لیتر" }, tr: { fa: { name: "دوغ", description: "دوغ گازدار با نعناع." } } },
+];
+
+/**
+ * Dev-only demo catalogue: one national flavour per market. English products are
+ * American and sold in the US, Swedish ones in Sweden, Persian ones in Iran. No-op when
+ * any product already exists. Image uploads are optional and left to the admin UI.
+ */
+export async function seedDemoCatalog(db: Db): Promise<"seeded" | "skipped"> {
+  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(products);
+  if (n > 0) return "skipped";
+  await db.transaction(async (tx) => {
+    const cats = new Map<string, string>();
+    for (const c of SEED_CATEGORIES) {
+      const [r] = await tx.insert(categories).values(c).returning({ id: categories.id });
+      cats.set(c.slug, r!.id);
+    }
+    const [pl] = await tx
+      .insert(priceLists)
+      .values({ name: "Demo USD", currency: "USD", status: "draft" })
+      .returning({ id: priceLists.id });
+    for (const sp of SEED_PRODUCTS) {
+      const [p] = await tx
+        .insert(products)
+        .values({ slug: sp.slug, categoryId: cats.get(sp.cat)!, status: "published", unit: sp.unit ?? "pcs", essential: sp.cat === "pantry" })
+        .returning({ id: products.id });
+      await tx.insert(productTranslations).values(Object.entries(sp.tr).map(([locale, t]) => ({ productId: p!.id, locale, name: t.name, description: t.description, approved: true })));
+      await tx.insert(productCountries).values(sp.countries.map((countryCode) => ({ productId: p!.id, countryCode, available: true })));
+      const [v] = await tx.insert(productVariants).values({ productId: p!.id, sku: sp.sku, name: sp.variant, weightG: sp.weightG }).returning({ id: productVariants.id });
+      await tx.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(sp.cents), currency: "USD" });
+    }
+    await tx
+      .update(priceLists)
+      .set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` })
+      .where(eq(priceLists.id, pl!.id));
+  });
+  return "seeded";
 }

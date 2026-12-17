@@ -20,4 +20,8 @@
 - TODO: schedule `reconcilePendingRefunds` (apps/api/src/payments/service.ts) in the worker; refunds left `pending` by a provider timeout are only resumed by a same-key retry or a webhook until then.
 - TODO: the order state machine must call `postRevenueRecognition(tx, deliveryId)` when a delivery is delivered; refunds debit 4200 only after that entry exists.
 - Deploy: non-dev starts now require PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID (the fake rail is dev-only).
+## M1 catalog
+- Catalog, media, public browse: done (API + MCP tools via the route registry).
+- Backoffice /admin/catalog is READ-ONLY (needs BACKOFFICE_API_TOKEN). No staff sign-in exists, so no anonymous server actions: create/edit/publish/upload are API/MCP-only for now. Add editor forms once session auth lands.
+- Dev seed: SEED_DEMO_CATALOG=1 with the seed CLI. Shop reads the API at runtime via INTERNAL_API_URL/API_URL (no next.config rewrites).
 - TODO(staff sign-in): the back office uses a shared `BACKOFFICE_API_TOKEN`, so admin Settings/Areas are read-only (mutating server actions removed; changes go via API/MCP). Re-add the controls once staff sessions exist.

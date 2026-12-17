@@ -1,9 +1,17 @@
 import Link from "next/link"
-import { Button, Card, CardContent } from "@snapremote/ui"
+import { Button } from "@snapremote/ui"
+import { ProductCard } from "../components/product-card"
+import { getCountry, listCategories, listProducts } from "../lib/catalog"
 import { getT } from "../lib/locale"
 
 export default async function Home() {
-  const { t } = await getT()
+  const { locale, t } = await getT()
+  const country = await getCountry(locale)
+  let failed = false
+  const [categories, featured] = await Promise.all([
+    listCategories(country, locale).catch(() => ((failed = true), [])),
+    listProducts(country, locale, { limit: 8 }).catch(() => ((failed = true), { products: [], total: 0 })),
+  ])
   return (
     <div className="space-y-6">
       <section className="space-y-3 rounded-2xl bg-brand-50 p-5">
@@ -13,17 +21,29 @@ export default async function Home() {
           <Link href="/onboarding">{t("shop.home.cta")}</Link>
         </Button>
       </section>
+      {failed && <p className="rounded-xl bg-surface-100 p-3 text-sm text-ink-600">{t("shop.catalog.error")}</p>}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">{t("shop.home.categories")}</h2>
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} aria-hidden className="aspect-square rounded-2xl bg-surface-100" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+          {categories.map((c) => (
+            <Link key={c.id} href={`/c/${c.slug}`} className="flex aspect-[4/3] flex-col justify-end rounded-2xl bg-surface-100 p-3 transition hover:bg-brand-50">
+              <span className="font-medium">{c.name}</span>
+              <span className="text-xs text-ink-600">{t("shop.catalog.products", { n: c.productCount })}</span>
+            </Link>
           ))}
         </div>
-        <Card>
-          <CardContent className="text-sm text-ink-600">{t("shop.home.categoriesPlaceholder")}</CardContent>
-        </Card>
+        {!failed && categories.length === 0 && <p className="text-sm text-ink-600">{t("shop.catalog.empty")}</p>}
       </section>
+      {featured.products.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">{t("shop.catalog.featured")}</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {featured.products.map((p) => (
+              <ProductCard key={p.id} p={p} locale={locale} noPhoto={t("shop.catalog.noPhoto")} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
