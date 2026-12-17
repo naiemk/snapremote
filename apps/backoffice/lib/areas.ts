@@ -23,6 +23,7 @@ export const AREAS: Record<Area, { title: MessageKey; items: AreaItem[] }> = {
       { slug: "", label: "bo.ops.orders", icon: "orders" },
       { slug: "fulfilment", label: "bo.ops.fulfilment", icon: "fulfilment" },
       { slug: "substitutions", label: "bo.ops.substitutions", icon: "substitutions" },
+      { slug: "notifications", label: "bo.ops.notifications", icon: "notifications" },
       { slug: "support", label: "bo.ops.support", icon: "support" },
     ],
   },

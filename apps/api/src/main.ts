@@ -1,12 +1,14 @@
 import { createDb } from "@snapremote/db";
 import { buildApp } from "./app.js";
 import { DEV_AUTH_SECRET, loadConfig } from "./config.js";
-import { SmtpEmailSender } from "./auth/email.js";
+import { DevEmailSender, DevMailbox, SmtpEmailSender, type EmailSender, type MailSender } from "./auth/email.js";
 import { seedBootstrapAdmin } from "./seed.js";
 import { startWorker } from "./worker.js";
 
 const config = loadConfig();
 const { db, close } = createDb(config.DATABASE_URL);
+const mailbox = new DevMailbox();
+const smtp = config.SMTP_URL ? new SmtpEmailSender(config.SMTP_URL, config.SMTP_FROM) : undefined;
 const app = await buildApp({
   db,
   logLevel: config.LOG_LEVEL,
@@ -14,7 +16,8 @@ const app = await buildApp({
   devMailbox: config.DEV_MAILBOX,
   authSecret: config.BETTER_AUTH_SECRET ?? (config.DEV_MODE ? DEV_AUTH_SECRET : undefined),
   baseUrl: config.PUBLIC_BASE_URL ?? (config.DEV_MODE ? `http://localhost:${config.PORT}` : undefined),
-  emailSender: config.SMTP_URL ? new SmtpEmailSender(config.SMTP_URL, config.SMTP_FROM) : undefined,
+  emailSender: smtp,
+  mailbox,
   trustedOrigins: config.TRUSTED_ORIGINS,
   trustProxy: config.TRUST_PROXY,
 });
@@ -23,7 +26,9 @@ if (config.BOOTSTRAP_ADMIN_EMAIL && config.BOOTSTRAP_ADMIN_PASSWORD) {
   app.log.info({ result: r }, "bootstrap admin");
 }
 
-const boss = config.ROLE.includes("worker") ? await startWorker(config.DATABASE_URL, app.log) : undefined;
+// Without SMTP (dev mode) mail goes to the dev mailbox shared with the API in this process.
+const mail: EmailSender & MailSender = smtp ?? new DevEmailSender(mailbox, app.log);
+const boss = config.ROLE.includes("worker") ? await startWorker({ databaseUrl: config.DATABASE_URL, log: app.log, db, mail }) : undefined;
 if (config.ROLE.includes("api")) {
   await app.listen({ port: config.PORT, host: "0.0.0.0" });
 }

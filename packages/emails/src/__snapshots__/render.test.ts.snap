@@ -1,0 +1,825 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`email templates > delivered / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order SR-1042 was delivered</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Delivered</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hi Alex Morgan, the delivery to Jamie Carter for order SR-1042 is complete.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Photo proof of delivery: https://shop.example.com/pod/SR-1042.jpg</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/pod/SR-1042.jpg" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">View delivery photo</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Order SR-1042 was delivered",
+  "text": "Delivered
+
+Hi Alex Morgan, the delivery to Jamie Carter for order SR-1042 is complete.
+Photo proof of delivery: https://shop.example.com/pod/SR-1042.jpg
+
+View delivery photo: https://shop.example.com/pod/SR-1042.jpg
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivered / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سفارش SR-1042 تحویل داده شد</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">تحویل داده شد</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">سارا احمدی عزیز، تحویل سفارش SR-1042 به مریم رضایی انجام شد.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">عکس تحویل: https://shop.example.com/pod/SR-1042.jpg</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/pod/SR-1042.jpg" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">مشاهده عکس تحویل</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "سفارش SR-1042 تحویل داده شد",
+  "text": "تحویل داده شد
+
+سارا احمدی عزیز، تحویل سفارش SR-1042 به مریم رضایی انجام شد.
+عکس تحویل: https://shop.example.com/pod/SR-1042.jpg
+
+مشاهده عکس تحویل: https://shop.example.com/pod/SR-1042.jpg
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivered / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order SR-1042 har levererats</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Levererad</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hej Erik Lindqvist, leveransen till Anna Svensson för order SR-1042 är klar.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Leveransbevis (foto): https://shop.example.com/pod/SR-1042.jpg</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/pod/SR-1042.jpg" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Visa leveransfoto</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Order SR-1042 har levererats",
+  "text": "Levererad
+
+Hej Erik Lindqvist, leveransen till Anna Svensson för order SR-1042 är klar.
+Leveransbevis (foto): https://shop.example.com/pod/SR-1042.jpg
+
+Visa leveransfoto: https://shop.example.com/pod/SR-1042.jpg
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivered / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SR-1042 siparişi teslim edildi</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Teslim edildi</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Merhaba Elif Yılmaz, SR-1042 siparişinin Ayşe Demir adresine teslimatı tamamlandı.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Teslimat fotoğrafı: https://shop.example.com/pod/SR-1042.jpg</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/pod/SR-1042.jpg" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Teslimat fotoğrafını gör</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "SR-1042 siparişi teslim edildi",
+  "text": "Teslim edildi
+
+Merhaba Elif Yılmaz, SR-1042 siparişinin Ayşe Demir adresine teslimatı tamamlandı.
+Teslimat fotoğrafı: https://shop.example.com/pod/SR-1042.jpg
+
+Teslimat fotoğrafını gör: https://shop.example.com/pod/SR-1042.jpg
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivery_scheduled / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery scheduled for Friday, March 6</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Delivery scheduled</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hi Alex Morgan, the delivery to Jamie Carter for order SR-1042 is scheduled for Friday, March 6.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">View your order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Delivery scheduled for Friday, March 6",
+  "text": "Delivery scheduled
+
+Hi Alex Morgan, the delivery to Jamie Carter for order SR-1042 is scheduled for Friday, March 6.
+
+View your order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivery_scheduled / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تحویل برای جمعه ۱۵ اسفند زمان‌بندی شد</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">تحویل زمان‌بندی شد</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">سارا احمدی عزیز، تحویل سفارش SR-1042 به مریم رضایی برای جمعه ۱۵ اسفند زمان‌بندی شد.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">مشاهده سفارش</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "تحویل برای جمعه ۱۵ اسفند زمان‌بندی شد",
+  "text": "تحویل زمان‌بندی شد
+
+سارا احمدی عزیز، تحویل سفارش SR-1042 به مریم رضایی برای جمعه ۱۵ اسفند زمان‌بندی شد.
+
+مشاهده سفارش: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivery_scheduled / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Leverans bokad till fredag 6 mars</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Leverans bokad</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hej Erik Lindqvist, leveransen till Anna Svensson för order SR-1042 är bokad till fredag 6 mars.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Visa din order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Leverans bokad till fredag 6 mars",
+  "text": "Leverans bokad
+
+Hej Erik Lindqvist, leveransen till Anna Svensson för order SR-1042 är bokad till fredag 6 mars.
+
+Visa din order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > delivery_scheduled / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teslimat 6 Mart Cuma için planlandı</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Teslimat planlandı</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Merhaba Elif Yılmaz, SR-1042 siparişinin Ayşe Demir adresine teslimatı 6 Mart Cuma tarihine planlandı.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Siparişi görüntüle</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Teslimat 6 Mart Cuma için planlandı",
+  "text": "Teslimat planlandı
+
+Merhaba Elif Yılmaz, SR-1042 siparişinin Ayşe Demir adresine teslimatı 6 Mart Cuma tarihine planlandı.
+
+Siparişi görüntüle: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order SR-1042 confirmed</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Thank you, Alex Morgan</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">We received your payment of $48.00 for order SR-1042.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">We will email you when the delivery is scheduled.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">View your order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Order SR-1042 confirmed",
+  "text": "Thank you, Alex Morgan
+
+We received your payment of $48.00 for order SR-1042.
+We will email you when the delivery is scheduled.
+
+View your order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سفارش SR-1042 تأیید شد</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">سارا احمدی عزیز، سپاس</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">پرداخت شما به مبلغ ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 دریافت شد.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">پس از زمان‌بندی تحویل برایتان ایمیل می‌فرستیم.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">مشاهده سفارش</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "سفارش SR-1042 تأیید شد",
+  "text": "سارا احمدی عزیز، سپاس
+
+پرداخت شما به مبلغ ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 دریافت شد.
+پس از زمان‌بندی تحویل برایتان ایمیل می‌فرستیم.
+
+مشاهده سفارش: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order SR-1042 bekräftad</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Tack, Erik Lindqvist</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Vi har tagit emot din betalning på 480 kr för order SR-1042.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Du får ett mejl när leveransen är bokad.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Visa din order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Order SR-1042 bekräftad",
+  "text": "Tack, Erik Lindqvist
+
+Vi har tagit emot din betalning på 480 kr för order SR-1042.
+Du får ett mejl när leveransen är bokad.
+
+Visa din order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SR-1042 siparişi onaylandı</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Teşekkürler Elif Yılmaz</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">SR-1042 siparişi için ₺850,00 tutarındaki ödemenizi aldık.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Teslimat planlandığında size e-posta göndereceğiz.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Siparişi görüntüle</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "SR-1042 siparişi onaylandı",
+  "text": "Teşekkürler Elif Yılmaz
+
+SR-1042 siparişi için ₺850,00 tutarındaki ödemenizi aldık.
+Teslimat planlandığında size e-posta göndereceğiz.
+
+Siparişi görüntüle: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > out_for_delivery / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your order SR-1042 is out for delivery</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Out for delivery</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hi Alex Morgan, the delivery to Jamie Carter for order SR-1042 is on its way today.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">View your order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Your order SR-1042 is out for delivery",
+  "text": "Out for delivery
+
+Hi Alex Morgan, the delivery to Jamie Carter for order SR-1042 is on its way today.
+
+View your order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > out_for_delivery / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سفارش SR-1042 در مسیر تحویل است</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">در مسیر تحویل</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">سارا احمدی عزیز، سفارش SR-1042 امروز برای تحویل به مریم رضایی در راه است.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">مشاهده سفارش</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "سفارش SR-1042 در مسیر تحویل است",
+  "text": "در مسیر تحویل
+
+سارا احمدی عزیز، سفارش SR-1042 امروز برای تحویل به مریم رضایی در راه است.
+
+مشاهده سفارش: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > out_for_delivery / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Din order SR-1042 är ute för leverans</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Ute för leverans</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hej Erik Lindqvist, leveransen till Anna Svensson för order SR-1042 är på väg i dag.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Visa din order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Din order SR-1042 är ute för leverans",
+  "text": "Ute för leverans
+
+Hej Erik Lindqvist, leveransen till Anna Svensson för order SR-1042 är på väg i dag.
+
+Visa din order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > out_for_delivery / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SR-1042 siparişiniz dağıtımda</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Dağıtımda</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Merhaba Elif Yılmaz, SR-1042 siparişi bugün Ayşe Demir adresine teslim edilmek üzere yolda.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Siparişi görüntüle</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "SR-1042 siparişiniz dağıtımda",
+  "text": "Dağıtımda
+
+Merhaba Elif Yılmaz, SR-1042 siparişi bugün Ayşe Demir adresine teslim edilmek üzere yolda.
+
+Siparişi görüntüle: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > payment_failed / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment failed for order SR-1042</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Your payment did not go through</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hi Alex Morgan, we could not take the payment of $48.00 for order SR-1042.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">No money was taken. You can try again with the same or another payment method.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042/pay" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Try again</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Payment failed for order SR-1042",
+  "text": "Your payment did not go through
+
+Hi Alex Morgan, we could not take the payment of $48.00 for order SR-1042.
+No money was taken. You can try again with the same or another payment method.
+
+Try again: https://shop.example.com/orders/SR-1042/pay
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > payment_failed / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>پرداخت سفارش SR-1042 ناموفق بود</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">پرداخت شما انجام نشد</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">سارا احمدی عزیز، پرداخت ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 انجام نشد.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">مبلغی از شما کسر نشده است. می‌توانید دوباره با همان روش یا روشی دیگر پرداخت کنید.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042/pay" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">تلاش دوباره</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "پرداخت سفارش SR-1042 ناموفق بود",
+  "text": "پرداخت شما انجام نشد
+
+سارا احمدی عزیز، پرداخت ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 انجام نشد.
+مبلغی از شما کسر نشده است. می‌توانید دوباره با همان روش یا روشی دیگر پرداخت کنید.
+
+تلاش دوباره: https://shop.example.com/orders/SR-1042/pay
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > payment_failed / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Betalningen för order SR-1042 misslyckades</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Din betalning gick inte igenom</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hej Erik Lindqvist, vi kunde inte dra betalningen på 480 kr för order SR-1042.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Inga pengar har dragits. Du kan försöka igen med samma eller en annan betalmetod.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042/pay" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Försök igen</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Betalningen för order SR-1042 misslyckades",
+  "text": "Din betalning gick inte igenom
+
+Hej Erik Lindqvist, vi kunde inte dra betalningen på 480 kr för order SR-1042.
+Inga pengar har dragits. Du kan försöka igen med samma eller en annan betalmetod.
+
+Försök igen: https://shop.example.com/orders/SR-1042/pay
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > payment_failed / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SR-1042 siparişi için ödeme başarısız</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Ödemeniz tamamlanamadı</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Merhaba Elif Yılmaz, SR-1042 siparişi için ₺850,00 tutarındaki ödeme alınamadı.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hesabınızdan para çekilmedi. Aynı veya başka bir yöntemle tekrar deneyebilirsiniz.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042/pay" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Tekrar dene</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "SR-1042 siparişi için ödeme başarısız",
+  "text": "Ödemeniz tamamlanamadı
+
+Merhaba Elif Yılmaz, SR-1042 siparişi için ₺850,00 tutarındaki ödeme alınamadı.
+Hesabınızdan para çekilmedi. Aynı veya başka bir yöntemle tekrar deneyebilirsiniz.
+
+Tekrar dene: https://shop.example.com/orders/SR-1042/pay
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > recipient_confirm_address / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Alex Morgan is sending you a delivery: confirm your address</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Hello Jamie Carter</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Alex Morgan ordered a delivery for you.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Please confirm or correct your delivery address so it arrives smoothly.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/confirm/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Confirm address</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Alex Morgan is sending you a delivery: confirm your address",
+  "text": "Hello Jamie Carter
+
+Alex Morgan ordered a delivery for you.
+Please confirm or correct your delivery address so it arrives smoothly.
+
+Confirm address: https://shop.example.com/confirm/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > recipient_confirm_address / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سارا احمدی برای شما سفارش فرستاده است: آدرس خود را تأیید کنید</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">مریم رضایی عزیز، سلام</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">سارا احمدی یک سفارش برای تحویل به شما ثبت کرده است.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">لطفاً آدرس تحویل را تأیید یا اصلاح کنید تا سفارش بدون مشکل برسد.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/confirm/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">تأیید آدرس</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "سارا احمدی برای شما سفارش فرستاده است: آدرس خود را تأیید کنید",
+  "text": "مریم رضایی عزیز، سلام
+
+سارا احمدی یک سفارش برای تحویل به شما ثبت کرده است.
+لطفاً آدرس تحویل را تأیید یا اصلاح کنید تا سفارش بدون مشکل برسد.
+
+تأیید آدرس: https://shop.example.com/confirm/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > recipient_confirm_address / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Erik Lindqvist skickar en leverans till dig: bekräfta din adress</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Hej Anna Svensson</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Erik Lindqvist har beställt en leverans till dig.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Bekräfta eller rätta din leveransadress så att den når fram.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/confirm/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Bekräfta adress</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Erik Lindqvist skickar en leverans till dig: bekräfta din adress",
+  "text": "Hej Anna Svensson
+
+Erik Lindqvist har beställt en leverans till dig.
+Bekräfta eller rätta din leveransadress så att den når fram.
+
+Bekräfta adress: https://shop.example.com/confirm/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > recipient_confirm_address / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Elif Yılmaz size bir teslimat gönderiyor: adresinizi onaylayın</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Merhaba Ayşe Demir</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Elif Yılmaz sizin için bir teslimat sipariş etti.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Sorunsuz ulaşması için lütfen teslimat adresinizi onaylayın veya düzeltin.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/confirm/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Adresi onayla</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Elif Yılmaz size bir teslimat gönderiyor: adresinizi onaylayın",
+  "text": "Merhaba Ayşe Demir
+
+Elif Yılmaz sizin için bir teslimat sipariş etti.
+Sorunsuz ulaşması için lütfen teslimat adresinizi onaylayın veya düzeltin.
+
+Adresi onayla: https://shop.example.com/confirm/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > refund_issued / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Refund of $48.00 for order SR-1042</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Refund issued</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hi Alex Morgan, we refunded $48.00 for order SR-1042 to your original payment method.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">It can take a few days to show on your statement.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">View your order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Refund of $48.00 for order SR-1042",
+  "text": "Refund issued
+
+Hi Alex Morgan, we refunded $48.00 for order SR-1042 to your original payment method.
+It can take a few days to show on your statement.
+
+View your order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > refund_issued / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>بازپرداخت ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">بازپرداخت انجام شد</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">سارا احمدی عزیز، مبلغ ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 به روش پرداخت اولیه شما بازگردانده شد.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">ممکن است چند روز طول بکشد تا در صورتحساب شما دیده شود.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">مشاهده سفارش</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "بازپرداخت ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042",
+  "text": "بازپرداخت انجام شد
+
+سارا احمدی عزیز، مبلغ ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 به روش پرداخت اولیه شما بازگردانده شد.
+ممکن است چند روز طول بکشد تا در صورتحساب شما دیده شود.
+
+مشاهده سفارش: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > refund_issued / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Återbetalning på 480 kr för order SR-1042</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Återbetalning gjord</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Hej Erik Lindqvist, vi har återbetalat 480 kr för order SR-1042 till din ursprungliga betalmetod.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Det kan ta några dagar innan den syns på ditt kontoutdrag.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Visa din order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Återbetalning på 480 kr för order SR-1042",
+  "text": "Återbetalning gjord
+
+Hej Erik Lindqvist, vi har återbetalat 480 kr för order SR-1042 till din ursprungliga betalmetod.
+Det kan ta några dagar innan den syns på ditt kontoutdrag.
+
+Visa din order: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > refund_issued / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SR-1042 siparişi için ₺850,00 iade</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">İade yapıldı</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Merhaba Elif Yılmaz, SR-1042 siparişi için ₺850,00 tutarı ilk ödeme yönteminize iade edildi.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Ekstrenizde görünmesi birkaç gün sürebilir.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/orders/SR-1042" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Siparişi görüntüle</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "SR-1042 siparişi için ₺850,00 iade",
+  "text": "İade yapıldı
+
+Merhaba Elif Yılmaz, SR-1042 siparişi için ₺850,00 tutarı ilk ödeme yönteminize iade edildi.
+Ekstrenizde görünmesi birkaç gün sürebilir.
+
+Siparişi görüntüle: https://shop.example.com/orders/SR-1042
+
+-- SnapRemote
+",
+}
+`;

@@ -7,6 +7,19 @@ export interface EmailSender {
   sendOtp(email: string, otp: string, type: OtpType): Promise<void>;
 }
 
+/** Outbound transactional mail (rendered templates). Implemented by the same senders as OTP. */
+export interface OutboundMail {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  /** "rtl" for Persian; adapters may use it for headers. */
+  dir?: "ltr" | "rtl";
+}
+export interface MailSender {
+  sendMail(mail: OutboundMail): Promise<void>;
+}
+
 export interface MailboxEntry {
   email: string;
   otp: string;
@@ -26,9 +39,18 @@ export class DevMailbox {
   all(): MailboxEntry[] {
     return [...this.last.values()];
   }
+  private readonly mails: (OutboundMail & { sentAt: string })[] = [];
+  putMail(mail: OutboundMail): void {
+    this.mails.unshift({ ...mail, sentAt: new Date().toISOString() });
+    this.mails.length = Math.min(this.mails.length, 50);
+  }
+  /** Latest transactional emails, newest first (max 50). */
+  allMail(): (OutboundMail & { sentAt: string })[] {
+    return [...this.mails];
+  }
 }
 
-export class DevEmailSender implements EmailSender {
+export class DevEmailSender implements EmailSender, MailSender {
   constructor(
     readonly mailbox: DevMailbox,
     private readonly log: { info: (o: object, m: string) => void },
@@ -37,10 +59,14 @@ export class DevEmailSender implements EmailSender {
     this.mailbox.put({ email, otp, type, sentAt: new Date().toISOString() });
     this.log.info({ email, otp, type }, "dev email: OTP");
   }
+  async sendMail(mail: OutboundMail): Promise<void> {
+    this.mailbox.putMail(mail);
+    this.log.info({ to: mail.to, subject: mail.subject }, "dev email");
+  }
 }
 
 /** Production sender: plain SMTP via nodemailer. The OTP is never logged. */
-export class SmtpEmailSender implements EmailSender {
+export class SmtpEmailSender implements EmailSender, MailSender {
   private readonly transport;
   constructor(
     smtpUrl: string,
@@ -56,5 +82,8 @@ export class SmtpEmailSender implements EmailSender {
       subject,
       text: `Your code is ${otp}. It expires in 5 minutes. If you did not request it, ignore this email.`,
     });
+  }
+  async sendMail(mail: OutboundMail): Promise<void> {
+    await this.transport.sendMail({ from: this.from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text });
   }
 }

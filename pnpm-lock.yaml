@@ -38,6 +38,9 @@ importers:
       '@snapremote/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@snapremote/emails':
+        specifier: workspace:*
+        version: link:../../packages/emails
       '@snapremote/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
@@ -96,6 +99,9 @@ importers:
       '@snapremote/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@snapremote/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
       '@snapremote/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -201,6 +207,16 @@ importers:
       drizzle-kit:
         specifier: ^0.31.0
         version: 0.31.11
+
+  packages/emails:
+    dependencies:
+      zod:
+        specifier: ^4.1.5
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
 
   packages/i18n: {}
 
