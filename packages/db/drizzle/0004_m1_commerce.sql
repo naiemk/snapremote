@@ -826,6 +826,21 @@ $$;
 CREATE TRIGGER refunds_within_payment BEFORE INSERT OR UPDATE ON "refunds"
   FOR EACH ROW EXECUTE FUNCTION refund_within_payment();
 --> statement-breakpoint
+-- A captured payment's identity and amount never change (the refund cap and order match depend on them).
+CREATE FUNCTION payments_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.id, NEW.intent_id, NEW.order_id, NEW.rail, NEW.provider_payment_id, NEW.amount_minor, NEW.currency, NEW.created_at)
+     IS DISTINCT FROM
+     (OLD.id, OLD.intent_id, OLD.order_id, OLD.rail, OLD.provider_payment_id, OLD.amount_minor, OLD.currency, OLD.created_at) THEN
+    RAISE EXCEPTION 'payment % is immutable (only raw and captured_at may change)', OLD.id USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER payments_immutable BEFORE UPDATE ON "payments"
+  FOR EACH ROW EXECUTE FUNCTION payments_immutable();
+--> statement-breakpoint
 INSERT INTO "ledger_accounts" ("code", "name", "type") VALUES
   ('1000', 'Treasury - crypto wallets', 'asset'),
   ('1005', 'Processor balance - PayPal', 'asset'),

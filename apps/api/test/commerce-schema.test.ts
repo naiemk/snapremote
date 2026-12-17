@@ -227,6 +227,28 @@ describe.skipIf(!url)("M1 commerce schema (0004_m1_commerce)", () => {
       await expect(refund(paymentId, orderId, 500, { state: "failed" })).resolves.toBeTruthy();
     });
 
+    it("rejects a refund for another order and re-checks the cap when a failed refund flips back", async () => {
+      const o = await mkOrder();
+      const p = await mkPayment(o);
+      const other = await mkOrder();
+      await expect(refund(p, other, 10)).rejects.toThrow(/does not match payment order/);
+      await expect(refund(p, o, 1100)).resolves.toBeTruthy();
+      const failed = (await refund(p, o, 50, { state: "failed" })).rows[0].id;
+      await expect(client.query("update refunds set state = 'succeeded' where id = $1", [failed])).rejects.toThrow(
+        /exceed payment amount/,
+      );
+    });
+
+    it("keeps a payment's identity and amount immutable", async () => {
+      const o = await mkOrder();
+      const p = await mkPayment(o);
+      await expect(client.query("update payments set amount_minor = 1 where id = $1", [p])).rejects.toThrow(/immutable/);
+      await expect(client.query("update payments set order_id = $2 where id = $1", [p, await mkOrder()])).rejects.toThrow(
+        /immutable/,
+      );
+      await expect(client.query("update payments set captured_at = now(), raw = '{\"x\":1}' where id = $1", [p])).resolves.toBeTruthy();
+    });
+
     it("rejects a refund currency that differs from the payment", async () => {
       const o = await mkOrder();
       const p = await mkPayment(o);
