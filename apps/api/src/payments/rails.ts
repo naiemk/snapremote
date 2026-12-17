@@ -22,10 +22,16 @@ export class Rails {
   }
 }
 
-/** PayPal when PAYPAL_CLIENT_ID is set, otherwise the fake rail. The fake rail is for dev and tests only. */
-export function railsFromEnv(env: NodeJS.ProcessEnv = process.env): Rails {
+/**
+ * PayPal when PAYPAL_CLIENT_ID is set. Otherwise the fake rail, but only with allowFake (devMode and tests):
+ * the fake rail's webhook secret is public, so it must never exist in production.
+ */
+export function railsFromEnv(env: NodeJS.ProcessEnv = process.env, opts: { allowFake?: boolean } = {}): Rails {
   const clientId = env.PAYPAL_CLIENT_ID;
-  if (!clientId) return new Rails([new FakeRail()], "fake");
+  if (!clientId) {
+    if (!opts.allowFake) throw new Error("PAYPAL_CLIENT_ID (with PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID) is required unless devMode: the fake payment rail is dev-only");
+    return new Rails([new FakeRail()], "fake");
+  }
   const clientSecret = env.PAYPAL_CLIENT_SECRET;
   const webhookId = env.PAYPAL_WEBHOOK_ID;
   if (!clientSecret || !webhookId) throw new Error("PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID are required when PAYPAL_CLIENT_ID is set");
@@ -43,5 +49,6 @@ export function configureRails(r: Rails | null): void {
   current = r;
 }
 export function getRails(): Rails {
-  return (current ??= railsFromEnv());
+  if (!current) throw new Error("payment rails are not configured (buildApp configures them)");
+  return current;
 }

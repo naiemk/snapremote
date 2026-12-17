@@ -4,6 +4,8 @@ import type { Money } from "@snapremote/money";
 export const ACCOUNT = {
   processorBalance: "1005", // Processor balance - PayPal (asset)
   deferredRevenue: "2010", // Customer prepayments / deferred revenue (liability)
+  productRevenue: "4000",
+  deliveryRevenue: "4010",
   refundsAndCredits: "4200", // Refunds & credits (contra revenue)
   paymentFees: "6010", // Payment processing fees (expense)
 } as const;
@@ -68,6 +70,23 @@ export function refundEntry(p: { refundId: string; amount: Money; afterDelivery:
     lines: [
       { account: p.afterDelivery ? ACCOUNT.refundsAndCredits : ACCOUNT.deferredRevenue, debit: p.amount.amountMinor },
       { account: ACCOUNT.processorBalance, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Delivered: Dr 2010 (product + delivery) / Cr 4000 product, Cr 4010 delivery fee. */
+export function recognitionEntry(p: { deliveryId: string; product: Money; delivery: Money }): Posting {
+  const total = p.product.amountMinor + p.delivery.amountMinor;
+  return {
+    postingKey: `delivery:${p.deliveryId}:recognize`,
+    sourceType: "delivery",
+    sourceId: p.deliveryId,
+    memo: "Revenue recognised on delivery",
+    currency: p.product.currency,
+    lines: [
+      { account: ACCOUNT.deferredRevenue, debit: total },
+      ...(p.product.amountMinor > 0n ? [{ account: ACCOUNT.productRevenue, credit: p.product.amountMinor }] : []),
+      ...(p.delivery.amountMinor > 0n ? [{ account: ACCOUNT.deliveryRevenue, credit: p.delivery.amountMinor }] : []),
     ],
   };
 }

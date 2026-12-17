@@ -35,6 +35,14 @@ const envSchema = z.object({
       if (t === "true") return true;
       return /^\d+$/.test(t) ? Number(t) : t;
     }),
+  /** PayPal REST app credentials. Required (all three) unless DEV_MODE=1, where the fake payment rail is used when unset. */
+  PAYPAL_CLIENT_ID: z.string().min(1).optional(),
+  PAYPAL_CLIENT_SECRET: z.string().min(1).optional(),
+  /** The webhook id PayPal assigns when you register POST /v1/webhooks/paypal; used to verify signatures. */
+  PAYPAL_WEBHOOK_ID: z.string().min(1).optional(),
+  PAYPAL_ENV: z.enum(["sandbox", "live"]).default("sandbox"),
+  PAYPAL_RETURN_URL: z.string().url().optional(),
+  PAYPAL_CANCEL_URL: z.string().url().optional(),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
 });
@@ -48,6 +56,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!c.DEV_MODE) {
     const missing = (["BETTER_AUTH_SECRET", "PUBLIC_BASE_URL", "SMTP_URL"] as const).filter((k) => !c[k]);
     if (missing.length) throw new Error(`${missing.join(", ")} required unless DEV_MODE=1`);
+    const paypal = (["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID"] as const).filter((k) => !c[k]);
+    if (paypal.length) throw new Error(`${paypal.join(", ")} required unless DEV_MODE=1`);
   }
   return c;
 }

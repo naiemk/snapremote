@@ -1,3 +1,5 @@
+import { PayPalRail } from "../src/payments/paypal.js";
+import { Rails } from "../src/payments/rails.js";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { apiTokens, auditLog, createDb, runMigrations, users, verifications } from "@snapremote/db";
 import { createHmac } from "node:crypto";
@@ -379,7 +381,10 @@ describe("startup safety", () => {
     const { db } = dummy();
     await expect(buildApp({ db, logLevel: "silent" })).rejects.toThrow(/devMode/);
     const sender = { sendOtp: async () => undefined };
-    await expect(buildApp({ db, logLevel: "silent", authSecret: "x".repeat(32), baseUrl: "https://a.example", emailSender: sender })).resolves.toBeDefined();
+    const pp = new PayPalRail({ clientId: "i", clientSecret: "s", webhookId: "w", env: "sandbox", fetch: (async () => new Response("{}")) as unknown as typeof fetch });
+    const rails = new Rails([pp], "paypal");
+    await expect(buildApp({ db, logLevel: "silent", authSecret: "x".repeat(32), baseUrl: "https://a.example", emailSender: sender })).rejects.toThrow(/PAYPAL_CLIENT_ID/);
+    await expect(buildApp({ db, logLevel: "silent", authSecret: "x".repeat(32), baseUrl: "https://a.example", emailSender: sender, rails })).resolves.toBeDefined();
     await expect(buildApp({ db, logLevel: "silent", authSecret: "x".repeat(32), baseUrl: "https://a.example" })).rejects.toThrow(/emailSender/);
   });
 
@@ -388,7 +393,8 @@ describe("startup safety", () => {
     expect(() => loadConfig(base)).toThrow(/BETTER_AUTH_SECRET, PUBLIC_BASE_URL, SMTP_URL/);
     expect(() => loadConfig({ ...base, NODE_ENV: "", BETTER_AUTH_SECRET: "s".repeat(32), PUBLIC_BASE_URL: "https://a.example" })).toThrow(/SMTP_URL/);
     expect(loadConfig({ ...base, DEV_MODE: "1" }).DEV_MODE).toBe(true);
-    expect(loadConfig({ ...base, BETTER_AUTH_SECRET: "s".repeat(32), PUBLIC_BASE_URL: "https://a.example", SMTP_URL: "smtp://localhost" }).DEV_MAILBOX).toBe(false);
+    expect(loadConfig({ ...base, BETTER_AUTH_SECRET: "s".repeat(32), PUBLIC_BASE_URL: "https://a.example", SMTP_URL: "smtp://localhost", PAYPAL_CLIENT_ID: "id", PAYPAL_CLIENT_SECRET: "sec", PAYPAL_WEBHOOK_ID: "wh" }).DEV_MAILBOX).toBe(false);
+    expect(() => loadConfig({ ...base, BETTER_AUTH_SECRET: "s".repeat(32), PUBLIC_BASE_URL: "https://a.example", SMTP_URL: "smtp://localhost" })).toThrow(/PAYPAL_CLIENT_ID/);
   });
 });
 

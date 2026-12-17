@@ -88,7 +88,14 @@ export const ledgerRouteImpls: RouteImpl[] = [
         bal += sign * (r.debit - r.credit);
         return { entryId: r.entryId, postedAt: r.postedAt.toISOString(), postingKey: r.postingKey, sourceType: r.sourceType, sourceId: r.sourceId, memo: r.memo, debitMinor: num(r.debit), creditMinor: num(r.credit), balanceMinor: num(bal) };
       });
-      return { code: acct.code, name: acct.name, currency: input.currency, openingMinor: num(opening), closingMinor: num(bal), lines };
+      // Closing balance is its own SUM up to `to`, so it stays right when `limit` truncates the lines.
+      const [cl] = await c
+        .select({ net: sql<string>`coalesce(sum(${journalLines.debitMinor} - ${journalLines.creditMinor}), 0)::text` })
+        .from(journalLines)
+        .innerJoin(journalEntries, eq(journalEntries.id, journalLines.entryId))
+        .where(and(base, to ? lte(journalEntries.postedAt, to) : undefined));
+      const closing = sign * BigInt(cl!.net);
+      return { code: acct.code, name: acct.name, currency: input.currency, openingMinor: num(opening), closingMinor: num(closing), lines };
     },
   }),
 ];

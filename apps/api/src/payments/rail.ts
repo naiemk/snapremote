@@ -84,6 +84,14 @@ export type WebhookEvent =
       amount: Money;
       raw: unknown;
     }
+  | {
+      /** The provider took the money back (reversal, denial, dispute loss). Flagged for finance. */
+      kind: "capture_reversed";
+      eventId: string;
+      type: string;
+      providerPaymentId: string;
+      raw: unknown;
+    }
   | { kind: "ignored"; eventId: string; type: string };
 
 export interface PaymentRail {

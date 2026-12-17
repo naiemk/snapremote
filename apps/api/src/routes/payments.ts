@@ -1,7 +1,8 @@
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { listPaymentsRoute, getPaymentRoute, refundPaymentRoute, type PaymentDto, type RefundDto } from "@snapremote/schemas";
-import { paymentIntents, payments, refunds } from "@snapremote/db";
+import { paymentIntents, payments, refunds, type Db } from "@snapremote/db";
 import { ApiError } from "../errors.js";
+import { recordAudit } from "../audit.js";
 import { getRails } from "../payments/rails.js";
 import { refundPayment, type Conn, type PaymentRow, type RefundRow } from "../payments/service.js";
 import { implement, type RouteImpl } from "../registry.js";
@@ -83,13 +84,16 @@ export const paymentRouteImpls: RouteImpl[] = [
   implement(refundPaymentRoute, {
     tags: ["payments"],
     handler: async ({ db, input, principal }) => {
-      const out = await refundPayment(db as unknown as Conn, getRails(), {
+      const out = await refundPayment(db as unknown as Db, getRails(), {
         paymentId: input.id,
         amountMinor: BigInt(input.amountMinor),
         reason: input.reason,
         deliveryId: input.deliveryId,
         idempotencyKey: input.idempotencyKey,
         actor: principal,
+        // tx1 of the refund: the audit row commits with the pending refund row, before the provider is called.
+        onCreated: (tx, refund) =>
+          recordAudit(tx, { actor: principal, action: "payment.refund", entityType: "payment", entityId: input.id, after: toRefundDto(refund) }),
       });
       return { refund: toRefundDto(out.refund), replayed: out.replayed };
     },
@@ -97,7 +101,7 @@ export const paymentRouteImpls: RouteImpl[] = [
       action: "payment.refund",
       entityType: "payment",
       entityId: (i) => i.id,
-      skip: (_b, o) => o.replayed,
+      manual: true,
       after: (o) => o.refund,
     },
   }),

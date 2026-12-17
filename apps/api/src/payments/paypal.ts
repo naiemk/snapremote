@@ -190,15 +190,18 @@ export class PayPalRail implements PaymentRail {
     }
     const { status, body } = await this.raw("/v1/notifications/verify-webhook-signature", {
       method: "POST",
-      body: JSON.stringify({
-        auth_algo: h("paypal-auth-algo"),
-        cert_url: h("paypal-cert-url"),
-        transmission_id: h("paypal-transmission-id"),
-        transmission_sig: h("paypal-transmission-sig"),
-        transmission_time: h("paypal-transmission-time"),
-        webhook_id: this.cfg.webhookId,
-        webhook_event: event,
-      }),
+      // PayPal verifies the signature over the exact bytes it sent: splice the raw body in, never re-serialise it
+      // (JSON.stringify would change number formatting such as 1.10 or 1e2, and unicode escapes).
+      body: `{${[
+        ["auth_algo", h("paypal-auth-algo")],
+        ["cert_url", h("paypal-cert-url")],
+        ["transmission_id", h("paypal-transmission-id")],
+        ["transmission_sig", h("paypal-transmission-sig")],
+        ["transmission_time", h("paypal-transmission-time")],
+        ["webhook_id", this.cfg.webhookId],
+      ]
+        .map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`)
+        .join(",")},"webhook_event":${rawBody.trim()}}`,
     });
     if (status >= 500 || status === 429) throw new RailError("transient", `PayPal verify unavailable (${status})`);
     if (status !== 200 || body.verification_status !== "SUCCESS") throw new RailError("bad_signature", "PayPal webhook signature did not verify");
@@ -236,6 +239,9 @@ export class PayPalRail implements PaymentRail {
         amount,
         raw: ev,
       };
+    }
+    if (type === "PAYMENT.CAPTURE.REVERSED" || type === "PAYMENT.CAPTURE.DENIED") {
+      return { kind: "capture_reversed", eventId, type, providerPaymentId: String(r.id), raw: ev };
     }
     return { kind: "ignored", eventId, type };
   }

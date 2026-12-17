@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, createDb, orders, payments, refunds, runMigrations, users } from "@snapremote/db";
+import { apiTokens, auditLog, countries, createDb, deliveries, orders, payments, refunds, runMigrations, users } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 import pg from "pg";
@@ -8,8 +8,11 @@ import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { RailError } from "../src/payments/rail.js";
-import { Rails } from "../src/payments/rails.js";
-import { capturePayment, createPaymentIntent, refundPayment } from "../src/payments/service.js";
+import { Rails, configureRails } from "../src/payments/rails.js";
+import { PayPalRail } from "../src/payments/paypal.js";
+import { recognitionEntry } from "../src/ledger/rules.js";
+import { money } from "@snapremote/money";
+import { capturePayment, createPaymentIntent, handleWebhookEvent, postRevenueRecognition, reconcilePendingRefunds, refundPayment, refundRequestId } from "../src/payments/service.js";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -130,10 +133,12 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     expect(after!.state).toBe("paid");
   });
 
-  it("rejects a webhook with a bad signature and ignores unknown intents", async () => {
+  it("rejects a webhook with a bad signature and flags unknown intents", async () => {
     expect((await webhook({ id: "x", type: "capture_completed" }, "nope")).statusCode).toBe(400);
     const ev = { id: "evt-3", type: "capture_completed", providerId: "FAKE-USD-1-unknown", providerPaymentId: "CAPX", amountMinor: "1", currency: "USD" };
-    expect((await webhook(ev)).json().result).toBe("ignored");
+    expect((await webhook(ev)).json().result).toBe("flagged");
+    const audits = await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, "fake:evt-3")));
+    expect(audits).toHaveLength(1);
   });
 
   it("an underpayment is recorded but does not mark the order paid", async () => {
@@ -179,24 +184,166 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     ).rejects.toThrow();
   });
 
-  it("a refund after delivery debits 4200 (refunds & credits) instead of deferred revenue", async () => {
+  async function mkDelivery(orderId: string, feeMinor: number) {
+    await db.insert(countries).values({ code: "ZZ", addressSchema: {} }).onConflictDoNothing();
+    const [d] = await db
+      .insert(deliveries)
+      .values({ orderId, ref: `D-${Date.now()}-${++seq}`, addressSnapshot: {}, countryCode: "ZZ", deliveryDate: "2026-01-01", deliveryFeeMinor: BigInt(feeMinor), currency: "USD", trackingTokenHash: `h${seq}${Date.now()}` })
+      .returning();
+    return d!;
+  }
+
+  it("a refund debits 4200 only once the delivery's revenue is recognised; order state does not decide", async () => {
     const { order, payment } = await paid(2_000);
+    const d = await mkDelivery(order.id, 2_000);
     await db.update(orders).set({ state: "completed" }).where(eq(orders.id, order.id));
-    const r = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 500n, reason: "late delivery", idempotencyKey: "key-late0001" });
-    const rows = await entriesFor(`refund:${r.refund.id}:`);
-    expect(rows.map((x) => x.code)).toEqual(["1005", "4200"]);
+    const early = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 100n, reason: "before recognition", idempotencyKey: "key-late0000", deliveryId: d.id });
+    expect((await entriesFor(`refund:${early.refund.id}:`)).map((x) => x.code)).toEqual(["1005", "2010"]);
+    expect((await db.transaction((tx) => postRevenueRecognition(tx, d.id))).posted).toBe(true);
+    expect((await db.transaction((tx) => postRevenueRecognition(tx, d.id))).posted).toBe(false);
+    expect(await entriesFor(`delivery:${d.id}:recognize`)).toEqual([
+      { posting_key: `delivery:${d.id}:recognize`, code: "2010", d: "2000", c: "0" },
+      { posting_key: `delivery:${d.id}:recognize`, code: "4010", d: "0", c: "2000" },
+    ]);
+    for (const [i, amt] of [500n, 700n].entries()) {
+      const r = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: amt, reason: "after recognition", idempotencyKey: `key-late100${i}`, deliveryId: d.id });
+      expect((await entriesFor(`refund:${r.refund.id}:`)).map((x) => x.code)).toEqual(["1005", "4200"]);
+    }
   });
 
-  it("a failed rail leaves no refund row and no ledger rows", async () => {
+  it("recognition splits product and delivery revenue", () => {
+    const e = recognitionEntry({ deliveryId: "d1", product: money(900, "USD"), delivery: money(100, "USD") });
+    expect(e.postingKey).toBe("delivery:d1:recognize");
+    expect(e.lines).toEqual([{ account: "2010", debit: 1000n }, { account: "4000", credit: 900n }, { account: "4010", credit: 100n }]);
+    expect(recognitionEntry({ deliveryId: "d2", product: money(900, "USD"), delivery: money(0, "USD") }).lines).toHaveLength(2);
+  });
+
+  it("a rail failure leaves a pending refund (cap held, no ledger) and the same key resumes it", async () => {
     const { payment } = await paid(3_000);
     const before = await entryCount();
     fake.failNext("refund", new RailError("transient", "PayPal down"));
-    await expect(refundPayment(db, rails, { paymentId: payment.id, amountMinor: 1_000n, reason: "rail fails", idempotencyKey: "key-fail0001" })).rejects.toMatchObject({ status: 502 });
+    await expect(refundPayment(db, rails, { paymentId: payment.id, amountMinor: 1_000n, reason: "rail fails", idempotencyKey: "key-fail0001" })).rejects.toMatchObject({ status: 502, code: "refund_pending" });
     expect(await entryCount()).toBe(before);
-    expect(await db.select().from(refunds).where(eq(refunds.paymentId, payment.id))).toHaveLength(0);
-    // and the same key can be retried afterwards
+    const rows = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.state).toBe("pending");
+    // the pending row holds the cap
+    await expect(refundPayment(db, rails, { paymentId: payment.id, amountMinor: 2_500n, reason: "x", idempotencyKey: "key-fail0002" })).rejects.toMatchObject({ code: "refund_exceeds_payment" });
     const ok = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 1_000n, reason: "rail fails", idempotencyKey: "key-fail0001" });
+    expect(ok.refund.id).toBe(rows[0]!.id);
     expect(ok.refund.state).toBe("succeeded");
+  });
+
+  it("a definite decline marks the refund failed and frees the cap", async () => {
+    const { payment } = await paid(3_000);
+    fake.failNext("refund", new RailError("declined", "no"));
+    await expect(refundPayment(db, rails, { paymentId: payment.id, amountMinor: 3_000n, reason: "declined", idempotencyKey: "key-decl0001" })).rejects.toMatchObject({ status: 402, code: "refund_declined" });
+    const [r] = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    expect(r!.state).toBe("failed");
+    expect((await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 3_000n, reason: "again", idempotencyKey: "key-decl0002" })).refund.state).toBe("succeeded");
+  });
+
+  /** Succeeds at the provider, then the response is lost. */
+  class LostResponseRail extends FakeRail {
+    lose = 0;
+    override async refund(input: Parameters<FakeRail["refund"]>[0]) {
+      const r = await super.refund(input);
+      if (this.lose > 0) {
+        this.lose--;
+        throw new RailError("transient", "timeout");
+      }
+      return r;
+    }
+  }
+
+  it("a timeout after a successful provider refund resends the same request id: no double payout", async () => {
+    const { payment } = await paid(5_000);
+    const flaky = new LostResponseRail();
+    const r2 = new Rails([flaky], "fake");
+    flaky.lose = 1;
+    const args = { paymentId: payment.id, amountMinor: 2_000n, reason: "timeout", idempotencyKey: "key-time0001" };
+    await expect(refundPayment(db, r2, args)).rejects.toMatchObject({ code: "refund_pending" });
+    const retry = await refundPayment(db, r2, args);
+    expect(retry.refund.state).toBe("succeeded");
+    const refundCalls = flaky.calls.filter((c) => c.op === "refund").map((c) => (c.input as { requestId: string }).requestId);
+    expect(refundCalls).toHaveLength(2);
+    expect(new Set(refundCalls).size).toBe(1);
+    expect(refundCalls[0]).toBe(refundRequestId(payment.id, "key-time0001"));
+    expect(refundCalls[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(await entriesFor(`refund:${retry.refund.id}:`)).toHaveLength(2);
+    expect(await db.select().from(refunds).where(eq(refunds.paymentId, payment.id))).toHaveLength(1);
+  });
+
+  it("reconcile finalizes stale pending refunds; a webhook with no reference matches a pending refund by amount", async () => {
+    const flaky = new LostResponseRail();
+    const r2 = new Rails([flaky], "fake");
+    const { payment: p1 } = await paid(4_000);
+    flaky.lose = 1;
+    await expect(refundPayment(db, r2, { paymentId: p1.id, amountMinor: 1_500n, reason: "rec", idempotencyKey: "key-recn0001" })).rejects.toMatchObject({ code: "refund_pending" });
+    const out = await reconcilePendingRefunds(db, r2, { olderThanMs: -1 });
+    expect(out.succeeded).toBeGreaterThanOrEqual(1);
+    const [row1] = await db.select().from(refunds).where(eq(refunds.paymentId, p1.id));
+    expect(row1!.state).toBe("succeeded");
+
+    const { payment: p2 } = await paid(4_000);
+    flaky.lose = 1;
+    await expect(refundPayment(db, r2, { paymentId: p2.id, amountMinor: 1_200n, reason: "wh", idempotencyKey: "key-recn0002" })).rejects.toMatchObject({ code: "refund_pending" });
+    const ev = { id: "evt-match-1", type: "refund_completed", providerRefundId: "PP-REAL-1", providerPaymentId: p2.providerPaymentId, amountMinor: "1200", currency: "USD" };
+    expect((await webhook(ev)).json().result).toBe("refund_updated");
+    const rows = await db.select().from(refunds).where(eq(refunds.paymentId, p2.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ state: "succeeded", providerRefundId: "PP-REAL-1" });
+  });
+
+  it("two refunds racing for the same payment respect the cap", async () => {
+    const { payment } = await paid(10_000);
+    const mk = (k: string) => refundPayment(db, rails, { paymentId: payment.id, amountMinor: 6_000n, reason: "race", idempotencyKey: k });
+    const res = await Promise.allSettled([mk("key-race0001"), mk("key-race0002")]);
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const bad = res.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(bad.reason).toMatchObject({ code: "refund_exceeds_payment" });
+    const rows = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("an idempotent replay with a different reason or delivery is a conflict", async () => {
+    const { order, payment } = await paid(2_000);
+    const d = await mkDelivery(order.id, 0);
+    const base = { paymentId: payment.id, amountMinor: 100n, reason: "one", idempotencyKey: "key-conf0001" };
+    await refundPayment(db, rails, base);
+    await expect(refundPayment(db, rails, { ...base, reason: "two" })).rejects.toMatchObject({ code: "idempotency_conflict" });
+    await expect(refundPayment(db, rails, { ...base, deliveryId: d.id })).rejects.toMatchObject({ code: "idempotency_conflict" });
+  });
+
+  it("flags (audit + 200) a capture reversal, a capture on a cancelled order, and a foreign-currency external refund", async () => {
+    const unapplied = async (id: string) => (await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `fake:${id}`)))).length;
+    const { payment } = await paid(2_000);
+    const rev = { id: "evt-rev-1", kind: "capture_reversed" as const, eventId: "evt-rev-1", type: "PAYMENT.CAPTURE.REVERSED", providerPaymentId: payment.providerPaymentId, raw: {} };
+    expect(await handleWebhookEvent(db, "fake", rev)).toBe("flagged");
+    expect(await unapplied("evt-rev-1")).toBe(1);
+
+    const o = await mkOrder(900);
+    const { intent } = await createPaymentIntent(db, rails, { orderId: o.id });
+    await db.update(orders).set({ state: "cancelled" }).where(eq(orders.id, o.id));
+    const cap = { id: "evt-canc-1", type: "capture_completed", providerId: intent.providerId, providerPaymentId: "CAP-CANC-1", amountMinor: "900", currency: "USD" };
+    expect((await webhook(cap)).json().result).toBe("captured");
+    expect(await unapplied("evt-canc-1")).toBe(1);
+    expect(await db.select().from(payments).where(eq(payments.orderId, o.id))).toHaveLength(1);
+
+    const eur = { id: "evt-eur-1", type: "refund_completed", providerRefundId: "EXT-EUR", providerPaymentId: payment.providerPaymentId, amountMinor: "100", currency: "EUR" };
+    expect((await webhook(eur)).json().result).toBe("flagged");
+    expect(await unapplied("evt-eur-1")).toBe(1);
+  });
+
+  const nonDev = { authSecret: "x".repeat(32), emailSender: { sendOtp: async () => undefined } };
+  it("the fake rail refuses to start outside devMode, and its webhook route is 404 there", async () => {
+    await expect(buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: false, rateLimit: false, rails, ...nonDev })).rejects.toThrow(/fake/i);
+    const pp = new PayPalRail({ clientId: "i", clientSecret: "s", webhookId: "w", env: "sandbox", fetch: (async () => new Response("{}")) as unknown as typeof fetch });
+    const prod = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: false, rateLimit: false, rails: new Rails([pp], "paypal"), ...nonDev });
+    const res = await prod.inject({ method: "POST", url: "/v1/webhooks/fake", headers: { "content-type": "application/json", "x-fake-signature": "fake-secret" }, payload: "{}" });
+    expect(res.statusCode).toBe(404);
+    await prod.close();
+    configureRails(rails); // buildApp sets the process-wide rails; put the fake back for the other tests
   });
 
   it("a declined capture leaves no payment, no ledger rows and a paid-able order", async () => {
@@ -230,7 +377,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const [ext] = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
     expect(ext!.createdBy).toBeNull();
     const over = { ...ev, id: "evt-7", providerRefundId: "EXT-2", amountMinor: "5000" };
-    expect((await webhook(over)).json().result).toBe("ignored");
+    expect((await webhook(over)).json().result).toBe("flagged");
   });
 
   it("the trial balance nets to zero per currency and the statement tracks 1005", async () => {
@@ -251,6 +398,9 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const s = st.json();
     expect(s.openingMinor).toBe(0);
     expect(s.closingMinor).toBe(acct("1005").debitMinor - acct("1005").creditMinor);
+    const lim = await app.inject({ url: "/v1/ledger/accounts/1005/statement?limit=1", headers: bearer(t) });
+    expect(lim.json().lines).toHaveLength(1);
+    expect(lim.json().closingMinor).toBe(s.closingMinor);
     expect((await app.inject({ url: "/v1/ledger/accounts/9999/statement", headers: bearer(t) })).statusCode).toBe(404);
   });
 

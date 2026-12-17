@@ -45,6 +45,8 @@ export interface AuditSpec<I, O> {
   entityId: (input: I, output: O) => string | null;
   /** State before the change (read inside the same transaction). */
   before?: (ctx: RouteCtx<I>) => Promise<unknown>;
+  /** The handler gets the pool (not a transaction) and writes the audit row itself. */
+  manual?: boolean;
   /** Return true to write no audit row (e.g. an idempotent no-op). */
   skip?: (before: unknown, output: O) => boolean;
   after?: (output: O, input: I) => unknown;
@@ -82,7 +84,8 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
     throw new ApiError(400, "validation_error", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
   }
   const input = parsed.data;
-  if (!impl.audit) return impl.handler({ input, principal: env.principal, db: env.db });
+  // manual: the handler commits its own audit row inside its own transactions (money routes that call a provider).
+  if (!impl.audit || impl.audit.manual) return impl.handler({ input, principal: env.principal, db: env.db });
   const audit = impl.audit;
   return env.db.transaction(async (tx) => {
     const ctx = { input, principal: env.principal, db: tx };

@@ -4,7 +4,11 @@ Lives in `~/services/snapremote` on the VPS. Images come from GHCR (`:main`, bui
 
 - `compose.yml`: postgres, api (+worker), shop, backoffice; joins the shared `vps-edge` network.
 - `.env` (server only, never committed): `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `PUBLIC_BASE_URL`,
-  `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, later `PAYPAL_CLIENT_ID`/`PAYPAL_CLIENT_SECRET`.
+  `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`,
+  `PAYPAL_WEBHOOK_ID` (all three required unless `DEV_MODE=1`; the fake payment rail only exists in dev mode),
+  `PAYPAL_ENV` (`sandbox` default, or `live`), optional `PAYPAL_RETURN_URL`/`PAYPAL_CANCEL_URL`.
+  Register `POST <api>/v1/webhooks/paypal` in the PayPal app with the events PAYMENT.CAPTURE.COMPLETED/REFUNDED/REVERSED/DENIED
+  and PAYMENT.REFUND.COMPLETED/FAILED, and copy the webhook id into `PAYPAL_WEBHOOK_ID`.
 - `deploy.sh`: pull, up, wait for api health, print memory.
 - `backup.sh`: nightly `pg_dump` (keeps 7) into `backups/`.
 - `sites.conf`: copied to `~/services/gateway/apps/snapremote/sites.conf`; then `~/services/gateway/setup-tls.sh`

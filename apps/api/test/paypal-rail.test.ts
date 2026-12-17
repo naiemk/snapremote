@@ -79,6 +79,7 @@ describe("PayPal rail (mocked HTTP)", () => {
     const s = mockFetch({ ...token, "POST /v2/payments/captures/CAP1/refund": { status: 201, body: { id: "REF1", status: "COMPLETED" } } });
     const r = await mk(s.f).refund({ providerPaymentId: "CAP1", amount: money(250, "USD"), requestId: "k", reason: "damaged", reference: "refund-uuid" });
     expect(r).toMatchObject({ status: "completed", providerRefundId: "REF1" });
+    expect((await import("../src/payments/service.js")).refundRequestId("pay-1", "k")).toMatch(/^[0-9a-f]{64}$/);
     const body = s.calls.at(-1)!.body as { amount: unknown; custom_id: string };
     expect(body.amount).toEqual({ currency_code: "USD", value: "2.50" });
     expect(body.custom_id).toBe("refund-uuid");
@@ -93,6 +94,26 @@ describe("PayPal rail (mocked HTTP)", () => {
     expect(ev).toMatchObject({ kind: "capture_completed", providerId: "O1", providerPaymentId: "CAP1", eventId: "WH-EVT-1" });
     const v = s.calls.at(-1)!.body as Record<string, unknown>;
     expect(v).toMatchObject({ webhook_id: "WH-1", transmission_sig: "sig", webhook_event: evt });
+  });
+
+  it("sends the raw body text to the verify call, byte for byte", async () => {
+    const raw = '{ "id":"WH-EVT-9","event_type":"PAYMENT.CAPTURE.COMPLETED", "resource":{"id":"CAP9","amount":{"currency_code":"USD","value":"1.10"},"big":1e2,"n":12345678901234567890,"note":"caf\\u00e9 \u00e9 \ud83d\ude00"} }';
+    let sent = "";
+    const f = (async (url: string, init: RequestInit) => {
+      if (url.endsWith("/oauth2/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600 }));
+      sent = String(init.body);
+      return new Response(JSON.stringify({ verification_status: "SUCCESS" }));
+    }) as unknown as typeof fetch;
+    await mk(f).parseWebhook(raw, hdrs);
+    expect(sent).toContain(`"webhook_event":${raw.trim()}`);
+  });
+
+  it("maps CAPTURE.REVERSED and DENIED to capture_reversed", async () => {
+    for (const t of ["PAYMENT.CAPTURE.REVERSED", "PAYMENT.CAPTURE.DENIED"]) {
+      const e = { id: "E-" + t, event_type: t, resource: { id: "CAP1" } };
+      const s = mockFetch({ ...token, "POST /v1/notifications/verify-webhook-signature": { body: { verification_status: "SUCCESS" } } });
+      expect(await mk(s.f).parseWebhook(JSON.stringify(e), hdrs)).toMatchObject({ kind: "capture_reversed", providerPaymentId: "CAP1" });
+    }
   });
 
   it("rejects a webhook that does not verify, or lacks the signature headers", async () => {
@@ -110,7 +131,8 @@ describe("PayPal rail (mocked HTTP)", () => {
 
 describe("rail selection", () => {
   it("defaults to the fake rail without PAYPAL_CLIENT_ID and to PayPal with it", () => {
-    expect(railsFromEnv({}).defaultRail).toBe("fake");
+    expect(() => railsFromEnv({})).toThrow(/PAYPAL_CLIENT_ID/);
+    expect(railsFromEnv({}, { allowFake: true }).defaultRail).toBe("fake");
     expect(railsFromEnv({ PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c" } as NodeJS.ProcessEnv).defaultRail).toBe("paypal");
     expect(() => railsFromEnv({ PAYPAL_CLIENT_ID: "a" } as NodeJS.ProcessEnv)).toThrow();
   });

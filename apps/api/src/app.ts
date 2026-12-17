@@ -18,7 +18,7 @@ import { ApiError, registerErrorHandlers } from "./errors.js";
 import { registerMcp } from "./mcp.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
-import { configureRails, getRails, type Rails } from "./payments/rails.js";
+import { configureRails, getRails, railsFromEnv, type Rails } from "./payments/rails.js";
 import { registerPaymentWebhooks } from "./payments/webhook.js";
 
 export interface AppDeps {
@@ -61,6 +61,10 @@ export async function buildApp({
 }: AppDeps): Promise<FastifyInstance> {
   if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
   if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
+  // The fake rail accepts a public webhook secret: it may only exist in devMode/tests.
+  rails ??= railsFromEnv(process.env, { allowFake: devMode });
+  if (!devMode && (rails.has("fake") || rails.defaultRail === "fake")) throw new Error("the fake payment rail is only allowed in devMode");
+  configureRails(rails);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -127,9 +131,7 @@ export async function buildApp({
     });
   }
 
-  if (rails) configureRails(rails);
-  if (getRails().defaultRail === "fake" && process.env.NODE_ENV === "production") app.log.warn("payments: fake rail active in production (PAYPAL_CLIENT_ID is unset)");
-  await registerPaymentWebhooks(app, db, getRails);
+  await registerPaymentWebhooks(app, db, getRails, { devMode });
   registerRestRoutes(app, routeImpls, db);
   registerMcp(app, routeImpls, db);
 
