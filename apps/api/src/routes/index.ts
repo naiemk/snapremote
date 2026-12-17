@@ -15,6 +15,8 @@ import { generateToken } from "../auth/tokens.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { notificationRoutes } from "./notifications.js";
+import { ledgerRouteImpls } from "./ledger.js";
+import { paymentRouteImpls } from "./payments.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -123,4 +125,6 @@ export const routeImpls: RouteImpl[] = [
   }),
 
   ...notificationRoutes,
+  ...paymentRouteImpls,
+  ...ledgerRouteImpls,
 ];

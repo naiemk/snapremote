@@ -18,6 +18,8 @@ import { ApiError, registerErrorHandlers } from "./errors.js";
 import { registerMcp } from "./mcp.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
+import { configureRails, getRails, type Rails } from "./payments/rails.js";
+import { registerPaymentWebhooks } from "./payments/webhook.js";
 
 export interface AppDeps {
   db: Db;
@@ -39,6 +41,8 @@ export interface AppDeps {
   emailSender?: EmailSender;
   /** Dev mailbox to share with a worker running in the same process. */
   mailbox?: DevMailbox;
+  /** Payment rails. Default: PayPal when PAYPAL_CLIENT_ID is set, else the fake rail. */
+  rails?: Rails;
 }
 
 export async function buildApp({
@@ -53,6 +57,7 @@ export async function buildApp({
   trustedOrigins,
   emailSender,
   mailbox = new DevMailbox(),
+  rails,
 }: AppDeps): Promise<FastifyInstance> {
   if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
   if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
@@ -122,6 +127,9 @@ export async function buildApp({
     });
   }
 
+  if (rails) configureRails(rails);
+  if (getRails().defaultRail === "fake" && process.env.NODE_ENV === "production") app.log.warn("payments: fake rail active in production (PAYPAL_CLIENT_ID is unset)");
+  await registerPaymentWebhooks(app, db, getRails);
   registerRestRoutes(app, routeImpls, db);
   registerMcp(app, routeImpls, db);
 

@@ -112,7 +112,14 @@ export function registerRestRoutes(app: FastifyInstance, impls: RouteImpl[], db:
       schema: { response: { 200: def.output }, tags: impl.tags, operationId: impl.name },
       preHandler: requireScope(def.scope),
       handler: async (req) => {
-        const raw = { ...(req.query as object), ...(def.method === "GET" || def.method === "DELETE" ? {} : ((req.body as object) ?? {})), ...(req.params as object) };
+        const mutating = def.method !== "GET" && def.method !== "DELETE";
+        const idem = mutating ? req.headers["idempotency-key"] : undefined;
+        const raw = {
+          ...(req.query as object),
+          ...(mutating ? ((req.body as object) ?? {}) : {}),
+          ...(typeof idem === "string" ? { idempotencyKey: idem } : {}),
+          ...(req.params as object),
+        };
         return (await invoke(impl, { db, principal: req.principal ?? null }, raw)) as never;
       },
     });
