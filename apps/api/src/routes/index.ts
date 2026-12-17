@@ -1,0 +1,123 @@
+import {
+  createApiTokenRoute,
+  listApiTokensRoute,
+  listCountriesRoute,
+  revokeApiTokenRoute,
+  whoamiRoute,
+  HUMAN_ONLY_SCOPES,
+  hasScope,
+  type ApiToken,
+} from "@snapremote/schemas";
+import { apiTokens, countries } from "@snapremote/db";
+import { desc, eq } from "drizzle-orm";
+import type { z } from "zod";
+import { generateToken } from "../auth/tokens.js";
+import { ApiError } from "../errors.js";
+import { implement, type RouteImpl } from "../registry.js";
+
+type TokenRow = typeof apiTokens.$inferSelect;
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+const toApiToken = (r: TokenRow): ApiToken => ({
+  id: r.id,
+  name: r.name,
+  prefix: r.prefix,
+  scopes: r.scopes,
+  expiresAt: iso(r.expiresAt),
+  revokedAt: iso(r.revokedAt),
+  lastUsedAt: iso(r.lastUsedAt),
+  createdAt: r.createdAt.toISOString(),
+});
+
+export const routeImpls: RouteImpl[] = [
+  implement(listCountriesRoute, {
+    tags: ["countries"],
+    handler: async ({ db }) => {
+      const rows = await db.select().from(countries).orderBy(countries.code);
+      return {
+        countries: rows.map((c) => ({
+          code: c.code,
+          enabled: c.enabled,
+          addressSchema: c.addressSchema as z.infer<typeof listCountriesRoute.output>["countries"][number]["addressSchema"],
+        })),
+      };
+    },
+  }),
+
+  implement(whoamiRoute, {
+    tags: ["auth"],
+    handler: async ({ principal }) => {
+      const p = principal!;
+      return { type: p.type, id: p.id, email: p.email, roles: p.roles, scopes: p.scopes };
+    },
+  }),
+
+  implement(createApiTokenRoute, {
+    tags: ["tokens"],
+    handler: async ({ db, input, principal }) => {
+      const forbidden = input.scopes.filter((s) => HUMAN_ONLY_SCOPES.includes(s));
+      if (forbidden.length) throw new ApiError(400, "invalid_scope", `Scopes not grantable to tokens: ${forbidden.join(", ")}`);
+      const scopes = [...new Set(input.scopes)];
+      const held = principal?.scopes ?? [];
+      const escalated = scopes.filter((s) => !hasScope(held, s));
+      if (escalated.length) throw new ApiError(403, "scope_escalation", `Cannot grant scopes you do not hold: ${escalated.join(", ")}`);
+      const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+      if (expiresAt && expiresAt <= new Date()) throw new ApiError(400, "invalid_expiry", "expiresAt must be in the future");
+      let parentTokenId: string | null = null;
+      if (principal?.type === "token") {
+        const [parent] = await db.select().from(apiTokens).where(eq(apiTokens.id, principal.id)).limit(1);
+        if (!parent) throw new ApiError(401, "unauthorized", "Token not found");
+        if (!expiresAt) throw new ApiError(400, "invalid_expiry", "Tokens created by a token must set expiresAt");
+        if (parent.expiresAt && expiresAt > parent.expiresAt) {
+          throw new ApiError(400, "invalid_expiry", "expiresAt cannot be later than the creating token's expiry");
+        }
+        parentTokenId = parent.id;
+      }
+      const { token, prefix, hash } = generateToken();
+      const [row] = await db
+        .insert(apiTokens)
+        .values({
+          name: input.name,
+          prefix,
+          tokenHash: hash,
+          scopes,
+          parentTokenId,
+          createdBy: principal?.type === "staff" ? principal.id : null,
+          expiresAt,
+        })
+        .returning();
+      return { ...toApiToken(row!), token };
+    },
+    audit: {
+      action: "api_token.create",
+      entityType: "api_token",
+      entityId: (_i, o) => o.id,
+      after: ({ token: _secret, ...rest }) => rest,
+    },
+  }),
+
+  implement(listApiTokensRoute, {
+    tags: ["tokens"],
+    handler: async ({ db }) => ({ tokens: (await db.select().from(apiTokens).orderBy(desc(apiTokens.createdAt))).map(toApiToken) }),
+  }),
+
+  implement(revokeApiTokenRoute, {
+    tags: ["tokens"],
+    handler: async ({ db, input }) => {
+      const [existing] = await db.select().from(apiTokens).where(eq(apiTokens.id, input.id)).limit(1);
+      if (!existing) throw new ApiError(404, "not_found", "Token not found");
+      if (existing.revokedAt) return toApiToken(existing);
+      const [row] = await db.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.id, input.id)).returning();
+      return toApiToken(row!);
+    },
+    audit: {
+      action: "api_token.revoke",
+      entityType: "api_token",
+      entityId: (i) => i.id,
+      skip: (before) => Boolean((before as { revokedAt?: string | null } | null)?.revokedAt),
+      before: async ({ db, input }) => {
+        const [r] = await db.select().from(apiTokens).where(eq(apiTokens.id, input.id)).limit(1);
+        return r ? toApiToken(r) : null;
+      },
+    },
+  }),
+];

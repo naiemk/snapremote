@@ -1,27 +1,65 @@
 import swagger from "@fastify/swagger";
 import { sql } from "drizzle-orm";
-import { listCountriesRoute, healthRoute, problemSchema } from "@snapremote/schemas";
-import { countries, type Db } from "@snapremote/db";
-import Fastify, { type FastifyInstance } from "fastify";
+import { healthRoute, problemSchema } from "@snapremote/schemas";
+import type { Db } from "@snapremote/db";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import {
   jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
-import { z } from "zod";
+import { recordAudit } from "./audit.js";
+import { DEV_AUTH_SECRET } from "./config.js";
+import { createAuth } from "./auth/auth.js";
+import { DevEmailSender, DevMailbox, type EmailSender } from "./auth/email.js";
+import { resolvePrincipal } from "./auth/principal.js";
 import { ApiError, registerErrorHandlers } from "./errors.js";
+import { registerMcp } from "./mcp.js";
+import { registerRestRoutes } from "./registry.js";
+import { routeImpls } from "./routes/index.js";
 
 export interface AppDeps {
   db: Db;
   logLevel?: string;
+  /** Dev conveniences (dev secret/base URL, console email sender). Off by default. */
+  devMode?: boolean;
+  /** Mount GET /v1/dev/mailbox. Off by default; only for the dev box. */
+  devMailbox?: boolean;
+  /** Better Auth rate limiting. On by default; tests may turn it off. */
+  rateLimit?: boolean;
+  /** Fastify trustProxy: true, hop count, or CIDR list. Set to the gateway hop count so req.ip is the real client. */
+  trustProxy?: boolean | number | string;
+  /** Required unless devMode. */
+  authSecret?: string;
+  /** Public origin, e.g. https://api.example.com. Required unless devMode. */
+  baseUrl?: string;
+  trustedOrigins?: string[];
+  /** Required unless devMode (then defaults to a sender that logs the OTP and keeps it in the dev mailbox). */
+  emailSender?: EmailSender;
 }
 
-export async function buildApp({ db, logLevel = "info" }: AppDeps): Promise<FastifyInstance> {
-  const app = Fastify({ logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
+export async function buildApp({
+  db,
+  logLevel = "info",
+  devMode = false,
+  devMailbox = false,
+  rateLimit = true,
+  trustProxy = false,
+  authSecret = devMode ? DEV_AUTH_SECRET : undefined,
+  baseUrl = devMode ? "http://localhost:3000" : undefined,
+  trustedOrigins,
+  emailSender,
+}: AppDeps): Promise<FastifyInstance> {
+  if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
+  if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
+  const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandlers(app);
+  const mailbox = new DevMailbox();
+  emailSender ??= new DevEmailSender(mailbox, app.log);
+  const publicBase = baseUrl;
 
   await app.register(swagger, {
     openapi: {
@@ -47,21 +85,43 @@ export async function buildApp({ db, logLevel = "info" }: AppDeps): Promise<Fast
     },
   });
 
-  r.route({
-    method: listCountriesRoute.method,
-    url: listCountriesRoute.path,
-    schema: { response: { 200: listCountriesRoute.output }, tags: ["countries"] },
-    handler: async () => {
-      const rows = await db.select().from(countries).orderBy(countries.code);
-      return {
-        countries: rows.map((c) => ({
-          code: c.code,
-          enabled: c.enabled,
-          addressSchema: c.addressSchema as z.infer<typeof listCountriesRoute.output>["countries"][number]["addressSchema"],
-        })),
-      };
+  const auth = createAuth({ db, secret: authSecret, baseURL: baseUrl, email: emailSender, trustedOrigins, rateLimit, onAudit: (e) => recordAudit(db, e) });
+  app.decorateRequest("principal", null);
+  app.decorate("resolvePrincipal", (req: FastifyRequest) => resolvePrincipal(req, { db, auth }));
+
+  // Better Auth: buyers (email OTP) and staff (password + TOTP) under /v1/auth/*
+  app.route({
+    method: ["GET", "POST"],
+    url: "/v1/auth/*",
+    schema: { hide: true },
+    handler: async (req, reply) => {
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === "string" && k !== "content-length") headers.set(k, v);
+      }
+      headers.set("x-forwarded-for", req.ip);
+      const body = req.method === "GET" || req.body === undefined ? undefined : JSON.stringify(req.body);
+      const res = await auth.handler(new Request(new URL(req.url, publicBase), { method: req.method, headers, body }));
+      reply.status(res.status);
+      res.headers.forEach((v, k) => {
+        if (k !== "set-cookie" && k !== "content-length" && k !== "content-encoding") reply.header(k, v);
+      });
+      const cookies = res.headers.getSetCookie();
+      if (cookies.length) reply.header("set-cookie", cookies);
+      return reply.send(await res.text());
     },
   });
+
+  if (devMailbox) {
+    app.get("/v1/dev/mailbox", { schema: { hide: true } }, async (req) => {
+      const email = (req.query as { email?: string }).email;
+      if (email) return { entry: mailbox.get(email) ?? null };
+      return { entries: mailbox.all() };
+    });
+  }
+
+  registerRestRoutes(app, routeImpls, db);
+  registerMcp(app, routeImpls, db);
 
   app.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
 

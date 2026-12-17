@@ -26,7 +26,7 @@ describe.skipIf(!container)("api integration", () => {
     await runMigrations(url);
     await runMigrations(url); // idempotent
     const d = createDb(url);
-    app = await buildApp({ db: d.db, logLevel: "silent" });
+    app = await buildApp({ db: d.db, logLevel: "silent", devMode: true, rateLimit: false });
     close = d.close;
   }, 120_000);
 
@@ -67,7 +67,7 @@ describe.skipIf(!container)("api integration", () => {
 describe("config", () => {
   it("parses ROLE", async () => {
     const { loadConfig } = await import("../src/config.js");
-    expect(loadConfig({ DATABASE_URL: "x", ROLE: "api,worker" }).ROLE).toEqual(["api", "worker"]);
-    expect(() => loadConfig({ ROLE: "api" })).toThrow();
+    expect(loadConfig({ DATABASE_URL: "x", DEV_MODE: "1", ROLE: "api,worker" }).ROLE).toEqual(["api", "worker"]);
+    expect(() => loadConfig({ DEV_MODE: "1", ROLE: "api" })).toThrow();
   });
 });
