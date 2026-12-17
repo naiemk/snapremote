@@ -52,7 +52,6 @@ import { implement, type RouteImpl } from "../registry.js";
 type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
 type LocText = Partial<Record<Locale, string>>;
 const LOCALES: Locale[] = ["en", "sv", "fa", "tr"];
-const SIZES = ["320", "640", "1280"];
 
 // ---- helpers ----------------------------------------------------------------------------
 function pgCode(err: unknown): string | undefined {
@@ -730,7 +729,12 @@ export const catalogRouteImpls: RouteImpl[] = [
         const ids = new Set([root.id]);
         for (let grew = true; grew; ) {
           grew = false;
-          for (const c of cats) if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) (ids.add(c.id), (grew = true));
+          for (const c of cats) {
+            if (c.parentId && ids.has(c.parentId) && !ids.has(c.id)) {
+              ids.add(c.id)
+              grew = true
+            }
+          }
         }
         conds.push(inArray(products.categoryId, [...ids]));
       }
