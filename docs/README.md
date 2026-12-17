@@ -1,7 +1,8 @@
 # Snapremote — Product & Engineering Design Pack
 
 > Working name: **Snapremote**. The "Snap…" brand is kept on purpose, with its own trade dress (D-21).
-> Status: **Draft v0.2 (2026-12-16)**. No code yet. v0.2 folds in: build first, legal review as a pre-prod gate (D-18); Stripe-like card processor as the primary rail (D-19); manual drop-ship fulfillment with no warehouse or riders (D-20).
+> Status: **Draft v0.3 (2026-12-18)**. v0.3 adds the v1/beta scope in [09-v1-beta-scope.md](09-v1-beta-scope.md), which wins over older pages: six delivery countries, four languages, Iran kill switch, PayPal, mobile-first.
+> v0.2 (2026-12-16): No code yet. v0.2 folds in: build first, legal review as a pre-prod gate (D-18); Stripe-like card processor as the primary rail (D-19); manual drop-ship fulfillment with no warehouse or riders (D-20).
 
 ## One-line pitch
 

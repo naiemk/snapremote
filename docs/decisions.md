@@ -50,6 +50,17 @@
 | D-19 | **Card processor (Stripe or similar) as the primary rail**, via a `stripe` adapter: Checkout/PaymentIntents, Billing for subscriptions, Radar, disputes. Crypto rail as fallback. Daily payouts. The merchant application describes the business truthfully, including the Iran destination | Cards convert far better than crypto. Risk: processors prohibit sanctioned-country trade; the account can be closed and funds held. We never hide the destination; the rail-agnostic design lets us switch | accepted |
 | D-20 | **Drop-ship, manual fulfillment.** We do the sales. A *fulfillment order* per delivery is placed by an operator or partner fulfiller with a third-party vendor in Iran; they record the vendor, vendor ref, actual IRR cost, receipt and POD. No warehouse, inventory, picking or riders | No capital in stock; launch fast; automate vendor placement later (vendor APIs, MCP agents) | accepted |
 | D-21 | **Brand "Snap…" kept on purpose** with a distinct trade dress | Owner's decision. Risk: passing-off/trademark claims from Snapp; reviewed at the legal gate | accepted |
+| D-22 | **Positioning: "send to friends and family anywhere we deliver"**; we take care of the family's needs, not a supermarket middleman. Vendors are hidden from customers | Coworker feedback; trust and brand | accepted |
+| D-23 | **Languages: EN, SV, FA, TR.** Arabic not required. FA is RTL with Persian digits | Target buyers in SE, CA, US, AE, TR | accepted |
+| D-24 | **Delivery countries: US, CA, SE, AE, TR, IR**, each with its own address schema, phone rules and catalog; countries are data | Pilot outside Iran first; Iran addresses still supported | accepted |
+| D-25 | **Iran (and UAE) addresses use a map pin**; for IR the pin is mandatory. Recipients can confirm their own address by link | Free-form addresses; couriers need the location | accepted |
+| D-26 | **Per-country kill switch in admin**; Iran is on for the pilot and switched off before wider launch until payments and legal allow it | Turn Iran off in one click | accepted |
+| D-27 | **PayPal business account is the v1 checkout rail** (sandbox first), behind the rail interface; card processor kept as a backup. Supersedes D-19 for v1 | Account already open. Risk: Iran orders can get the account limited | accepted |
+| D-28 | **Honest checkout**: no fake security claims or sample card brands; written payment terms | Coworker feedback | accepted |
+| D-29 | **Free delivery above a per-country threshold** | Conversion | accepted |
+| D-30 | **Smart substitution** of out-of-stock items, essentials first, with buyer-chosen rule; never charge more without consent | Fewer failed orders | accepted |
+| D-31 | **Refund policy**: free cancel before vendor placement; perishables refunded only if wrong or damaged | Clarity; fewer PayPal disputes | accepted |
+| D-32 | **Mobile-first everywhere**, including back office and fulfiller app; 360 px acceptance check in all four languages | Most users are on phones | accepted |
 
 ## Log
 
@@ -57,3 +68,4 @@
 |---|---|
 | 2026-12-15 | v0.1 drafted |
 | 2026-12-16 | v0.2: legal review moved to a pre-prod gate (D-18); Stripe-like card rail primary (D-19); drop-ship manual fulfillment (D-20); "Snap…" brand kept (D-21). Q-01..Q-06 answered or deferred |
+| 2026-12-18 | v0.3: v1/beta scope ([09](09-v1-beta-scope.md)): positioning (D-22), four languages (D-23), six delivery countries with per-country addresses (D-24, D-25), per-country kill switch with Iran on for the pilot (D-26), PayPal rail (D-27), checkout and policy changes (D-28..D-31), mobile-first (D-32) |
