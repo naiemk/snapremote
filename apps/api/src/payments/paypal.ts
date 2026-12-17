@@ -8,6 +8,7 @@ import {
   type PaymentRail,
   type RefundInput,
   type RefundResult,
+  type RefundStatusResult,
   type WebhookEvent,
 } from "./rail.js";
 
@@ -175,6 +176,13 @@ export class PayPalRail implements PaymentRail {
     return { status: st === "COMPLETED" ? "completed" : "pending", providerRefundId: String(body.id), raw: body };
   }
 
+  async getRefund(providerRefundId: string): Promise<RefundStatusResult> {
+    const { status, body } = await this.raw(`/v2/payments/refunds/${encodeURIComponent(providerRefundId)}`, { method: "GET" });
+    if (status !== 200) this.fail(status, body, "get refund");
+    const st = String(body.status);
+    return { status: st === "COMPLETED" ? "completed" : st === "FAILED" || st === "CANCELLED" ? "failed" : "pending", providerRefundId: String(body.id ?? providerRefundId), raw: body };
+  }
+
   async parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>): Promise<WebhookEvent> {
     const h = (k: string) => {
       const v = headers[k];
@@ -214,7 +222,7 @@ export class PayPalRail implements PaymentRail {
     const type = String(ev.event_type);
     if (type === "PAYMENT.CAPTURE.COMPLETED") {
       const amount = mny(r.amount);
-      if (!amount) return { kind: "ignored", eventId, type };
+      if (!amount) return { kind: "unparsed", eventId, type, reason: "capture event without an amount", raw: ev };
       return {
         kind: "capture_completed",
         eventId,
@@ -227,7 +235,7 @@ export class PayPalRail implements PaymentRail {
     }
     if (type === "PAYMENT.CAPTURE.REFUNDED" || type === "PAYMENT.REFUND.COMPLETED" || type === "PAYMENT.REFUND.FAILED" || type === "PAYMENT.REFUND.DENIED") {
       const amount = mny(r.amount);
-      if (!amount) return { kind: "ignored", eventId, type };
+      if (!amount) return { kind: "unparsed", eventId, type, reason: "refund event without an amount", raw: ev };
       const up = ((r.links as Json[] | undefined) ?? []).find((l) => l.rel === "up")?.href as string | undefined;
       const captureId = up ? /\/captures\/([^/?]+)/.exec(up)?.[1] ?? null : null;
       return {

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
-import { deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, refunds, type Db } from "@snapremote/db";
+import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, refunds, type Db } from "@snapremote/db";
 import { money, type Money } from "@snapremote/money";
 import { recordAudit, type DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -273,10 +273,45 @@ export async function refundPayment(db: Db, rails: Rails, a: RefundArgs): Promis
   return { refund: await settleRefund(db, rails, refund), replayed: !created };
 }
 
-/** Steps 2 and 3 of refundPayment for a pending refund. Safe to repeat: the provider dedups on the request id. */
-export async function settleRefund(db: Db, rails: Rails, refund: RefundRow): Promise<RefundRow> {
+/** The provider honours a repeated request id only for a limited window (PayPal: about 24h), so we never POST past it. */
+export const REFUND_REPOST_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+async function settleWith(db: Db, refund: RefundRow, to: "succeeded" | "pending" | "failed", providerRefundId: string | null): Promise<RefundRow> {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: payments.id }).from(payments).where(eq(payments.id, refund.paymentId)).for("update");
+    const [cur] = await tx.select().from(refunds).where(eq(refunds.id, refund.id)).limit(1);
+    return finalizeRefund(tx, cur!, to, providerRefundId);
+  });
+}
+
+/**
+ * Steps 2 and 3 of refundPayment for a pending refund. Safe to repeat:
+ *  - provider id known: only read the refund's status (GET), never POST again.
+ *  - no provider id, younger than 24h: re-POST with the same request id (the provider dedups it).
+ *  - no provider id, older than 24h: the request id may have expired, so a POST could pay out twice. Flag for
+ *    manual review and leave it pending.
+ */
+export async function settleRefund(db: Db, rails: Rails, refund: RefundRow, log?: Logger): Promise<RefundRow> {
   const [payment] = await db.select().from(payments).where(eq(payments.id, refund.paymentId)).limit(1);
   if (!payment) throw new ApiError(404, "not_found", "Payment not found");
+  if (refund.providerRefundId) {
+    let st;
+    try {
+      st = await rails.get(payment.rail).getRefund(refund.providerRefundId);
+    } catch (e) {
+      throw new ApiError(502, "refund_pending", `Refund ${refund.id} is pending (could not read its provider status): ${(e as Error).message}`);
+    }
+    if (st.status === "pending") return refund;
+    return settleWith(db, refund, st.status === "completed" ? "succeeded" : "failed", refund.providerRefundId);
+  }
+  if (Date.now() - refund.createdAt.getTime() > REFUND_REPOST_WINDOW_MS) {
+    log?.warn({ refundId: refund.id, paymentId: refund.paymentId }, "payments: pending refund without a provider id is too old to re-send; needs manual review");
+    const [seen] = await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.action, "refund.needs_review"), eq(auditLog.entityId, refund.id))).limit(1);
+    if (!seen) {
+      await recordAudit(db, { actor: null, action: "refund.needs_review", entityType: "refund", entityId: refund.id, after: { reason: "pending over 24h with no provider refund id; not re-sent", paymentId: refund.paymentId } });
+    }
+    return refund;
+  }
   let res;
   try {
     res = await rails.get(payment.rail).refund({
@@ -298,11 +333,7 @@ export async function settleRefund(db: Db, rails: Rails, refund: RefundRow): Pro
     // Outcome unknown (timeout, 5xx, bad response): the provider may have paid. Keep the row pending.
     throw new ApiError(502, "refund_pending", `Refund ${refund.id} is pending (provider outcome unknown); retry with the same Idempotency-Key`);
   }
-  return db.transaction(async (tx) => {
-    await tx.select({ id: payments.id }).from(payments).where(eq(payments.id, refund.paymentId)).for("update");
-    const [cur] = await tx.select().from(refunds).where(eq(refunds.id, refund.id)).limit(1);
-    return finalizeRefund(tx, cur!, res.status === "completed" ? "succeeded" : "pending", res.providerRefundId);
-  });
+  return settleWith(db, refund, res.status === "completed" ? "succeeded" : "pending", res.providerRefundId);
 }
 
 /** Re-drives refunds left pending (provider timeout, crash between steps). Run from a scheduled job. */
@@ -321,7 +352,7 @@ export async function reconcilePendingRefunds(
   const out = { checked: stale.length, succeeded: 0, failed: 0, stillPending: 0 };
   for (const r of stale) {
     try {
-      const done = await settleRefund(db, rails, r);
+      const done = await settleRefund(db, rails, r, opts.log);
       if (done.state === "succeeded") out.succeeded++;
       else out.stillPending++;
     } catch (e) {
@@ -428,7 +459,20 @@ export async function postRevenueRecognition(tx: Tx, deliveryId: string): Promis
   if (discount > items) discount = items;
   if (discount < 0n) discount = 0n;
   if (items - discount + d.deliveryFeeMinor <= 0n) return { posted: false };
-  const r = await postJournal(tx, recognitionEntry({ deliveryId: d.id, product: money(items - discount, d.currency), delivery: money(d.deliveryFeeMinor, d.currency) }));
+  // Refunds that succeeded before recognition already released 2010 for this delivery: recognise only the rest.
+  const [rf] = await tx
+    .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+    .from(refunds)
+    .where(and(eq(refunds.deliveryId, d.id), eq(refunds.state, "succeeded")));
+  let left = BigInt(rf!.s);
+  let product = items - discount;
+  let delivery = d.deliveryFeeMinor;
+  const fromProduct = left < product ? left : product;
+  product -= fromProduct;
+  left -= fromProduct;
+  delivery -= left < delivery ? left : delivery;
+  if (product + delivery <= 0n) return { posted: false };
+  const r = await postJournal(tx, recognitionEntry({ deliveryId: d.id, product: money(product, d.currency), delivery: money(delivery, d.currency) }));
   return { posted: r.posted };
 }
 
@@ -446,6 +490,7 @@ async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: Web
 /** Applies a verified provider event. Idempotent: replays are acknowledged without effect; nothing is dropped silently. */
 export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger): Promise<WebhookResult> {
   if (ev.kind === "ignored") return "ignored";
+  if (ev.kind === "unparsed") return flag(db, log, rail, ev, ev.reason, { type: ev.type });
   if (ev.kind === "capture_reversed") {
     // payments rows are immutable and have no state column (no migration in this change): record it for finance.
     // TODO(STATUS.md): reverse the ledger and mark the payment once disputes/reversals get a state.
@@ -470,6 +515,7 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
   // refund events
   return db.transaction(async (tx): Promise<WebhookResult> => {
     let refund: RefundRow | undefined;
+    // Match by our id echoed back (custom_id), then by the provider's refund id.
     if (ev.reference) [refund] = await tx.select().from(refunds).where(eq(refunds.id, ev.reference)).limit(1);
     refund ??= (await tx.select().from(refunds).where(and(eq(refunds.rail, rail), eq(refunds.providerRefundId, ev.providerRefundId))).limit(1))[0];
     let payment: PaymentRow | undefined;
@@ -478,14 +524,20 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
     } else if (ev.providerPaymentId) {
       [payment] = await tx.select().from(payments).where(and(eq(payments.rail, rail), eq(payments.providerPaymentId, ev.providerPaymentId))).for("update");
       // A refund we issued whose provider id we have not stored yet (timeout) and that the provider did not echo back:
-      // match it by payment + amount instead of booking it twice as an external refund.
-      if (payment) {
-        [refund] = await tx
+      // match it by payment + amount, but only when exactly one pending refund fits, and never for failures
+      // (guessing wrong would fail a refund that is actually paid out).
+      if (payment && ev.kind === "refund_completed") {
+        const candidates = await tx
           .select()
           .from(refunds)
           .where(and(eq(refunds.paymentId, payment.id), eq(refunds.state, "pending"), isNull(refunds.providerRefundId), eq(refunds.amountMinor, ev.amount.amountMinor), sql`${refunds.idempotencyKey} not like 'webhook:%'`))
           .orderBy(refunds.createdAt)
-          .limit(1);
+          .limit(2);
+        if (candidates.length > 1) return flag(tx, log, rail, ev, "refund event matches several pending refunds", { providerRefundId: ev.providerRefundId, candidates: candidates.map((c) => c.id) });
+        refund = candidates[0];
+      } else if (payment && ev.kind === "refund_failed") {
+        const [maybe] = await tx.select({ id: refunds.id }).from(refunds).where(and(eq(refunds.paymentId, payment.id), eq(refunds.state, "pending"), isNull(refunds.providerRefundId), eq(refunds.amountMinor, ev.amount.amountMinor))).limit(1);
+        if (maybe) return flag(tx, log, rail, ev, "refund failure that cannot be matched to a pending refund", { providerRefundId: ev.providerRefundId, candidate: maybe.id });
       }
     }
     if (!payment) return flag(tx, log, rail, ev, "refund event for an unknown payment", { providerRefundId: ev.providerRefundId, providerPaymentId: ev.providerPaymentId });

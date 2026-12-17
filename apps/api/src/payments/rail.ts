@@ -63,6 +63,12 @@ export interface RefundResult {
   raw: unknown;
 }
 
+export interface RefundStatusResult {
+  status: "completed" | "pending" | "failed";
+  providerRefundId: string;
+  raw: unknown;
+}
+
 export type WebhookEvent =
   | {
       kind: "capture_completed";
@@ -92,6 +98,14 @@ export type WebhookEvent =
       providerPaymentId: string;
       raw: unknown;
     }
+  | {
+      /** A capture or refund event we could not read (e.g. no amount). Flagged for finance, never dropped silently. */
+      kind: "unparsed";
+      eventId: string;
+      type: string;
+      reason: string;
+      raw: unknown;
+    }
   | { kind: "ignored"; eventId: string; type: string };
 
 export interface PaymentRail {
@@ -101,6 +115,8 @@ export interface PaymentRail {
   createIntent(input: CreateIntentInput): Promise<CreateIntentResult>;
   capture(input: CaptureInput): Promise<CaptureResult>;
   refund(input: RefundInput): Promise<RefundResult>;
+  /** Reads a refund we already know the provider id of. Used instead of re-POSTing, which could pay out twice. */
+  getRefund(providerRefundId: string): Promise<RefundStatusResult>;
   /** Verifies the signature against the exact raw body and normalises the event. Throws RailError("bad_signature") when it does not verify. */
   parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>): Promise<WebhookEvent>;
 }

@@ -9,10 +9,11 @@ import {
   type PaymentRail,
   type RefundInput,
   type RefundResult,
+  type RefundStatusResult,
   type WebhookEvent,
 } from "./rail.js";
 
-export type FakeOp = "createIntent" | "capture" | "refund";
+export type FakeOp = "createIntent" | "capture" | "refund" | "getRefund";
 
 export interface FakeRailOptions {
   /** Processor fee as basis points of the amount plus a fixed minor amount. Default 2.9% + 30. */
@@ -34,6 +35,8 @@ export class FakeRail implements PaymentRail {
   readonly calls: { op: FakeOp; input: unknown }[] = [];
   /** Next refund returns "pending" instead of "completed". */
   nextRefundPending = false;
+  /** Status getRefund reports per provider refund id (default "completed"). */
+  readonly refundStatuses = new Map<string, RefundStatusResult["status"]>();
   /** Next capture returns "pending". */
   nextCapturePending = false;
   constructor(private opts: FakeRailOptions = {}) {}
@@ -89,6 +92,11 @@ export class FakeRail implements PaymentRail {
     const pending = this.nextRefundPending;
     this.nextRefundPending = false;
     return { status: pending ? "pending" : "completed", providerRefundId: `FAKEREF-${h(input.requestId)}`, raw: { fake: true } };
+  }
+
+  async getRefund(providerRefundId: string): Promise<RefundStatusResult> {
+    this.enter("getRefund", providerRefundId);
+    return { status: this.refundStatuses.get(providerRefundId) ?? "completed", providerRefundId, raw: { fake: true } };
   }
 
   /** Body: { id, type: "capture_completed" | "refund_completed" | "refund_failed" | other, ... } with header x-fake-signature = secret. */

@@ -201,14 +201,24 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     expect((await entriesFor(`refund:${early.refund.id}:`)).map((x) => x.code)).toEqual(["1005", "2010"]);
     expect((await db.transaction((tx) => postRevenueRecognition(tx, d.id))).posted).toBe(true);
     expect((await db.transaction((tx) => postRevenueRecognition(tx, d.id))).posted).toBe(false);
-    expect(await entriesFor(`delivery:${d.id}:recognize`)).toEqual([
-      { posting_key: `delivery:${d.id}:recognize`, code: "2010", d: "2000", c: "0" },
-      { posting_key: `delivery:${d.id}:recognize`, code: "4010", d: "0", c: "2000" },
-    ]);
     for (const [i, amt] of [500n, 700n].entries()) {
       const r = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: amt, reason: "after recognition", idempotencyKey: `key-late100${i}`, deliveryId: d.id });
       expect((await entriesFor(`refund:${r.refund.id}:`)).map((x) => x.code)).toEqual(["1005", "4200"]);
     }
+    // 2010 nets to zero (the early refund released 100, recognition took the other 1900) and revenue is not overstated.
+    const bal = async (code: string) =>
+      BigInt(
+        ((await db.execute(sql`
+          select coalesce(sum(l.credit_minor - l.debit_minor), 0)::text as b
+          from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.account_id
+          where a.code = ${code} and (e.posting_key = ${`payment:${payment.id}:capture`} or e.posting_key = ${`delivery:${d.id}:recognize`}
+            or e.posting_key in (select 'refund:' || id || ':payout' from refunds where payment_id = ${payment.id}))`)).rows[0] as { b: string }).b,
+      );
+    expect(await bal("2010")).toBe(0n);
+    expect(await entriesFor(`delivery:${d.id}:recognize`)).toEqual([
+      { posting_key: `delivery:${d.id}:recognize`, code: "2010", d: "1900", c: "0" },
+      { posting_key: `delivery:${d.id}:recognize`, code: "4010", d: "0", c: "1900" },
+    ]);
   });
 
   it("recognition splits product and delivery revenue", () => {
@@ -293,6 +303,73 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const rows = await db.select().from(refunds).where(eq(refunds.paymentId, p2.id));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ state: "succeeded", providerRefundId: "PP-REAL-1" });
+  });
+
+  it("with a provider refund id, retry and reconcile only read the refund status and never POST again", async () => {
+    const f = new FakeRail();
+    const r2 = new Rails([f], "fake");
+    const { payment } = await paid(4_000);
+    f.nextRefundPending = true;
+    const args = { paymentId: payment.id, amountMinor: 1_000n, reason: "pending", idempotencyKey: "key-getr0001" };
+    const first = await refundPayment(db, r2, args);
+    expect(first.refund.state).toBe("pending");
+    const id = first.refund.providerRefundId!;
+    f.refundStatuses.set(id, "pending");
+    expect((await refundPayment(db, r2, args)).refund.state).toBe("pending");
+    await reconcilePendingRefunds(db, r2, { olderThanMs: -1 });
+    f.refundStatuses.set(id, "completed");
+    const out = await reconcilePendingRefunds(db, r2, { olderThanMs: -1 });
+    expect(out.succeeded).toBeGreaterThanOrEqual(1);
+    expect((await db.select().from(refunds).where(eq(refunds.id, first.refund.id)))[0]!.state).toBe("succeeded");
+    expect(f.calls.filter((c) => c.op === "refund" && (c.input as { reference: string }).reference === first.refund.id)).toHaveLength(1);
+    expect(f.calls.filter((c) => c.op === "getRefund" && c.input === id).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("a pending refund older than 24h with no provider id is not re-POSTed and is flagged for review", async () => {
+    const flaky = new LostResponseRail();
+    const r2 = new Rails([flaky], "fake");
+    const { payment } = await paid(4_000);
+    flaky.lose = 1;
+    await expect(refundPayment(db, r2, { paymentId: payment.id, amountMinor: 700n, reason: "old", idempotencyKey: "key-old00001" })).rejects.toMatchObject({ code: "refund_pending" });
+    const [row] = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    await db.execute(sql`update refunds set created_at = now() - interval '25 hours' where id = ${row!.id}`);
+    const mine = () => flaky.calls.filter((c) => c.op === "refund" && (c.input as { reference: string }).reference === row!.id).length;
+    const before = mine();
+    const warns: unknown[] = [];
+    await reconcilePendingRefunds(db, r2, { olderThanMs: -1, log: { warn: ((o: unknown) => warns.push(o)) as never } });
+    await reconcilePendingRefunds(db, r2, { olderThanMs: -1 });
+    expect(mine()).toBe(before);
+    expect(warns.length).toBeGreaterThan(0);
+    expect((await db.select().from(refunds).where(eq(refunds.id, row!.id)))[0]!.state).toBe("pending");
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "refund.needs_review"), eq(auditLog.entityId, row!.id)))).toHaveLength(1);
+  });
+
+  it("an event with no custom_id that fits two pending refunds is flagged and changes neither", async () => {
+    const flaky = new LostResponseRail();
+    const r2 = new Rails([flaky], "fake");
+    const { payment } = await paid(4_000);
+    for (const k of ["key-amb00001", "key-amb00002"]) {
+      flaky.lose = 1;
+      await expect(refundPayment(db, r2, { paymentId: payment.id, amountMinor: 500n, reason: "amb", idempotencyKey: k })).rejects.toMatchObject({ code: "refund_pending" });
+    }
+    const ev = { id: "evt-amb-1", type: "refund_completed", providerRefundId: "PP-AMB-1", providerPaymentId: payment.providerPaymentId, amountMinor: "500", currency: "USD" };
+    expect((await webhook(ev)).json().result).toBe("flagged");
+    const failed = { ...ev, id: "evt-amb-2", type: "refund_failed" };
+    expect((await webhook(failed)).json().result).toBe("flagged");
+    const rows = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.state === "pending" && r.providerRefundId === null)).toBe(true);
+  });
+
+  it("two refunds racing with the same Idempotency-Key make one row and one rail call", async () => {
+    const f = new FakeRail();
+    const r2 = new Rails([f], "fake");
+    const { payment } = await paid(3_000);
+    const args = { paymentId: payment.id, amountMinor: 1_000n, reason: "same key", idempotencyKey: "key-same0001" };
+    const [a, b] = await Promise.all([refundPayment(db, r2, args), refundPayment(db, r2, args)]);
+    expect(a.refund.id).toBe(b.refund.id);
+    expect(await db.select().from(refunds).where(eq(refunds.paymentId, payment.id))).toHaveLength(1);
+    expect(f.calls.filter((c) => c.op === "refund")).toHaveLength(1);
   });
 
   it("two refunds racing for the same payment respect the cap", async () => {
