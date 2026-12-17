@@ -1,5 +1,26 @@
 import { sql } from "drizzle-orm";
-import { type AnyPgColumn, bigserial, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  type AnyPgColumn,
+  bigint,
+  bigserial,
+  boolean,
+  char,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  time,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -148,4 +169,698 @@ export const apiTokens = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("api_tokens_hash_uq").on(t.tokenHash)],
+);
+
+// ============================================================================
+// M1 commerce data model (migration 0004_m1_commerce)
+// Conventions: money = bigint minor units + char(3) currency; timestamptz; soft delete via archived_at
+// for catalog/customers; no delete for orders, payments, ledger, audit.
+// ============================================================================
+const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+const archivedAt = () => timestamp("archived_at", { withTimezone: true });
+const money = (name: string) => bigint(name, { mode: "bigint" }).notNull();
+const currency = (name = "currency") => char(name, { length: 3 }).notNull();
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+export const LOCALES = ["en", "sv", "fa", "tr"] as const;
+
+export const productStatus = pgEnum("product_status", ["draft", "published", "archived"]);
+export const priceListStatus = pgEnum("price_list_status", ["draft", "published", "archived"]);
+export const orderState = pgEnum("order_state", [
+  "draft",
+  "awaiting_payment",
+  "paid",
+  "in_progress",
+  "completed",
+  "partially_refunded",
+  "refunded",
+  "expired",
+  "cancelled",
+]);
+export const deliveryState = pgEnum("delivery_state", [
+  "scheduled",
+  "to_place",
+  "placed_with_vendor",
+  "reconciled",
+  "out_for_delivery",
+  "delivered",
+  "vendor_failed",
+  "failed_attempt",
+  "rescheduled",
+  "cancelled",
+]);
+export const paymentRail = pgEnum("payment_rail", ["fake", "paypal", "crypto", "wallet"]);
+export const paymentIntentState = pgEnum("payment_intent_state", [
+  "created",
+  "pending",
+  "confirmed",
+  "underpaid",
+  "overpaid",
+  "expired",
+  "failed",
+]);
+export const refundState = pgEnum("refund_state", ["pending", "succeeded", "failed"]);
+export const fulfillmentState = pgEnum("fulfillment_state", ["open", "claimed", "placed", "reconciled", "closed"]);
+export const substitutionRule = pgEnum("substitution_rule", ["best_match", "contact_me", "refund"]);
+export const substitutionState = pgEnum("substitution_state", ["proposed", "accepted", "rejected", "applied"]);
+export const ledgerAccountType = pgEnum("ledger_account_type", ["asset", "liability", "equity", "revenue", "expense", "other"]);
+export const outboxStatus = pgEnum("outbox_status", ["pending", "sent", "failed"]);
+
+// ---- catalog ----------------------------------------------------------------
+export const categories = pgTable(
+  "categories",
+  {
+    id: id(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => categories.id),
+    slug: text("slug").notNull(),
+    /** {en, sv, fa, tr} */
+    name: jsonb("name").notNull().default(sql`'{}'::jsonb`),
+    sort: integer("sort").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [uniqueIndex("categories_slug_uq").on(t.slug), index("categories_parent_idx").on(t.parentId)],
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: id(),
+    slug: text("slug").notNull(),
+    categoryId: uuid("category_id").references(() => categories.id),
+    status: productStatus("status").notNull().default("draft"),
+    /** kg, pcs, ... */
+    unit: text("unit").notNull().default("pcs"),
+    perishable: boolean("perishable").notNull().default(false),
+    /** Essentials get priority when picking substitutes. */
+    essential: boolean("essential").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [uniqueIndex("products_slug_uq").on(t.slug), index("products_category_idx").on(t.categoryId, t.status)],
+);
+
+export const productTranslations = pgTable(
+  "product_translations",
+  {
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    locale: text("locale").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    /** Machine drafts need a human approval before publishing. */
+    approved: boolean("approved").notNull().default(false),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.productId, t.locale] }),
+    check("product_translations_locale_chk", sql`${t.locale} in ('en','sv','fa','tr')`),
+  ],
+);
+
+export const productCountries = pgTable(
+  "product_countries",
+  {
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    available: boolean("available").notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.productId, t.countryCode] }), index("product_countries_country_idx").on(t.countryCode)],
+);
+
+export const productVariants = pgTable(
+  "product_variants",
+  {
+    id: id(),
+    productId: uuid("product_id").notNull().references(() => products.id),
+    sku: text("sku").notNull(),
+    name: jsonb("name").notNull().default(sql`'{}'::jsonb`),
+    attrs: jsonb("attrs").notNull().default(sql`'{}'::jsonb`),
+    weightG: integer("weight_g"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [uniqueIndex("product_variants_sku_uq").on(t.sku), index("product_variants_product_idx").on(t.productId)],
+);
+
+export const priceLists = pgTable(
+  "price_lists",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    currency: currency(),
+    /** null = all countries */
+    countryCode: text("country_code").references(() => countries.code),
+    version: integer("version").notNull().default(1),
+    status: priceListStatus("status").notNull().default("draft"),
+    publishedAt: ts("published_at"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("price_lists_status_idx").on(t.status, t.countryCode)],
+);
+
+export const prices = pgTable(
+  "prices",
+  {
+    id: id(),
+    priceListId: uuid("price_list_id").notNull().references(() => priceLists.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id").notNull().references(() => productVariants.id),
+    /** USD minor units (cents) at launch. */
+    amountMinor: money("amount_minor"),
+    currency: currency(),
+  },
+  (t) => [
+    uniqueIndex("prices_list_variant_uq").on(t.priceListId, t.variantId),
+    index("prices_variant_idx").on(t.variantId),
+    check("prices_amount_chk", sql`${t.amountMinor} >= 0`),
+  ],
+);
+
+export const media = pgTable(
+  "media",
+  {
+    id: id(),
+    path: text("path").notNull(),
+    mime: text("mime").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    /** Generated renditions: [{name, path, width, height, format}] */
+    variants: jsonb("variants").notNull().default(sql`'[]'::jsonb`),
+    /** {en, sv, fa, tr} */
+    alt: jsonb("alt").notNull().default(sql`'{}'::jsonb`),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    sort: integer("sort").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("media_path_uq").on(t.path), index("media_product_idx").on(t.productId, t.sort)],
+);
+
+// ---- vendors, areas, schedules (back office only; never shown to buyers) --------
+export const vendors = pgTable(
+  "vendors",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    /** store | app | bakery | butcher | other */
+    kind: text("kind").notNull().default("store"),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    notes: text("notes"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("vendors_country_idx").on(t.countryCode, t.active)],
+);
+
+export const serviceAreas = pgTable(
+  "service_areas",
+  {
+    id: id(),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    slug: text("slug").notNull(),
+    name: jsonb("name").notNull().default(sql`'{}'::jsonb`),
+    /** GeoJSON polygon, optional */
+    polygon: jsonb("polygon"),
+    timezone: text("timezone").notNull().default("UTC"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("service_areas_slug_uq").on(t.countryCode, t.slug)],
+);
+
+export const deliveryDays = pgTable(
+  "delivery_days",
+  {
+    id: id(),
+    serviceAreaId: uuid("service_area_id").notNull().references(() => serviceAreas.id, { onDelete: "cascade" }),
+    /** 0 = Sunday .. 6 = Saturday */
+    weekday: smallint("weekday").notNull(),
+    cutoffTime: time("cutoff_time").notNull().default("12:00"),
+    leadDays: integer("lead_days").notNull().default(1),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [
+    uniqueIndex("delivery_days_area_weekday_uq").on(t.serviceAreaId, t.weekday),
+    check("delivery_days_weekday_chk", sql`${t.weekday} between 0 and 6`),
+  ],
+);
+
+export const deliveryWindows = pgTable(
+  "delivery_windows",
+  {
+    id: id(),
+    serviceAreaId: uuid("service_area_id").notNull().references(() => serviceAreas.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    startsAt: time("starts_at").notNull(),
+    endsAt: time("ends_at").notNull(),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [index("delivery_windows_area_idx").on(t.serviceAreaId)],
+);
+
+// ---- recipients and addresses --------------------------------------------------
+export const recipients = pgTable(
+  "recipients",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    name: text("name").notNull(),
+    /** E.164 */
+    phone: text("phone"),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [index("recipients_user_idx").on(t.userId)],
+);
+
+export const addresses = pgTable(
+  "addresses",
+  {
+    id: id(),
+    recipientId: uuid("recipient_id").notNull().references(() => recipients.id),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    serviceAreaId: uuid("service_area_id").references(() => serviceAreas.id),
+    /** Validated against countries.address_schema in the application. */
+    fields: jsonb("fields").notNull(),
+    lat: numeric("lat", { precision: 9, scale: 6 }),
+    lng: numeric("lng", { precision: 9, scale: 6 }),
+    pinAccuracyM: integer("pin_accuracy_m"),
+    /** Copied from the country schema (IR: true). When true, lat/lng are required once confirmed. */
+    pinRequired: boolean("pin_required").notNull().default(false),
+    confirmedAt: ts("confirmed_at"),
+    /** "Confirm your address" link for the recipient (no account needed). */
+    confirmToken: text("confirm_token"),
+    confirmTokenExpiresAt: ts("confirm_token_expires_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [
+    index("addresses_recipient_idx").on(t.recipientId),
+    uniqueIndex("addresses_confirm_token_uq").on(t.confirmToken).where(sql`${t.confirmToken} is not null`),
+    check("addresses_lat_lng_chk", sql`(${t.lat} is null) = (${t.lng} is null)`),
+    check(
+      "addresses_pin_confirmed_chk",
+      sql`not (${t.pinRequired} and ${t.confirmedAt} is not null and ${t.lat} is null)`,
+    ),
+  ],
+);
+
+// ---- cart ---------------------------------------------------------------------
+export const carts = pgTable(
+  "carts",
+  {
+    id: id(),
+    userId: uuid("user_id").references(() => users.id),
+    /** Anonymous carts are identified by this token. */
+    anonToken: text("anon_token"),
+    currency: currency(),
+    /** open | converted | abandoned */
+    status: text("status").notNull().default("open"),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("carts_user_idx").on(t.userId, t.status),
+    uniqueIndex("carts_anon_token_uq").on(t.anonToken).where(sql`${t.anonToken} is not null`),
+  ],
+);
+
+export const cartDeliveries = pgTable(
+  "cart_deliveries",
+  {
+    id: id(),
+    cartId: uuid("cart_id").notNull().references(() => carts.id, { onDelete: "cascade" }),
+    recipientId: uuid("recipient_id").references(() => recipients.id),
+    addressId: uuid("address_id").references(() => addresses.id),
+    deliveryDate: date("delivery_date"),
+    windowId: uuid("window_id").references(() => deliveryWindows.id),
+    giftMessage: text("gift_message"),
+    substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("cart_deliveries_cart_idx").on(t.cartId)],
+);
+
+export const cartItems = pgTable(
+  "cart_items",
+  {
+    id: id(),
+    cartDeliveryId: uuid("cart_delivery_id").notNull().references(() => cartDeliveries.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id").notNull().references(() => productVariants.id),
+    qty: integer("qty").notNull(),
+    /** Per-item override of the delivery's rule. */
+    substitutionRule: substitutionRule("substitution_rule"),
+    note: text("note"),
+  },
+  (t) => [
+    uniqueIndex("cart_items_delivery_variant_uq").on(t.cartDeliveryId, t.variantId),
+    check("cart_items_qty_chk", sql`${t.qty} > 0`),
+  ],
+);
+
+// ---- orders ---------------------------------------------------------------------
+export const orders = pgTable(
+  "orders",
+  {
+    id: id(),
+    /** Human reference, e.g. SR-26-000123 */
+    ref: text("ref").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    cartId: uuid("cart_id").references(() => carts.id),
+    state: orderState("state").notNull().default("draft"),
+    currency: currency(),
+    subtotalMinor: money("subtotal_minor"),
+    deliveryFeeMinor: money("delivery_fee_minor").default(sql`0`),
+    discountMinor: money("discount_minor").default(sql`0`),
+    totalMinor: money("total_minor"),
+    version: integer("version").notNull().default(1),
+    placedAt: ts("placed_at"),
+    paidAt: ts("paid_at"),
+    expiresAt: ts("expires_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("orders_ref_uq").on(t.ref),
+    index("orders_user_idx").on(t.userId, t.createdAt),
+    index("orders_state_idx").on(t.state),
+    check("orders_amounts_chk", sql`${t.subtotalMinor} >= 0 and ${t.deliveryFeeMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.totalMinor} >= 0`),
+  ],
+);
+
+export const deliveries = pgTable(
+  "deliveries",
+  {
+    id: id(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    ref: text("ref").notNull(),
+    state: deliveryState("state").notNull().default("scheduled"),
+    recipientId: uuid("recipient_id").references(() => recipients.id),
+    /** Snapshot: later address edits never change history. */
+    addressSnapshot: jsonb("address_snapshot").notNull(),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    serviceAreaId: uuid("service_area_id").references(() => serviceAreas.id),
+    deliveryDate: date("delivery_date").notNull(),
+    windowId: uuid("window_id").references(() => deliveryWindows.id),
+    deliveryFeeMinor: money("delivery_fee_minor").default(sql`0`),
+    currency: currency(),
+    giftMessage: text("gift_message"),
+    substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
+    /** Public recipient tracking link token. */
+    trackingToken: text("tracking_token").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("deliveries_ref_uq").on(t.ref),
+    uniqueIndex("deliveries_tracking_token_uq").on(t.trackingToken),
+    index("deliveries_order_idx").on(t.orderId),
+    index("deliveries_state_date_idx").on(t.state, t.deliveryDate),
+    index("deliveries_country_date_idx").on(t.countryCode, t.deliveryDate),
+  ],
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: id(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id),
+    variantId: uuid("variant_id").notNull().references(() => productVariants.id),
+    /** Snapshots */
+    nameSnapshot: jsonb("name_snapshot").notNull(),
+    unit: text("unit").notNull(),
+    priceListId: uuid("price_list_id").references(() => priceLists.id),
+    qty: integer("qty").notNull(),
+    unitPriceMinor: money("unit_price_minor"),
+    lineTotalMinor: money("line_total_minor"),
+    currency: currency(),
+    substitutionRule: substitutionRule("substitution_rule"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("order_items_order_idx").on(t.orderId),
+    index("order_items_delivery_idx").on(t.deliveryId),
+    check("order_items_qty_chk", sql`${t.qty} > 0 and ${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),
+  ],
+);
+
+export const substitutions = pgTable(
+  "substitutions",
+  {
+    id: id(),
+    orderItemId: uuid("order_item_id").notNull().references(() => orderItems.id),
+    substituteVariantId: uuid("substitute_variant_id").notNull().references(() => productVariants.id),
+    state: substitutionState("state").notNull().default("proposed"),
+    rule: substitutionRule("rule").notNull(),
+    originalPriceMinor: money("original_price_minor"),
+    substitutePriceMinor: money("substitute_price_minor"),
+    /** substitute - original; negative = refund, positive = absorbed unless the buyer consented. */
+    diffMinor: money("diff_minor"),
+    currency: currency(),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: ts("decided_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("substitutions_item_idx").on(t.orderItemId)],
+);
+
+export const orderEvents = pgTable(
+  "order_events",
+  {
+    id: bigserial("id", { mode: "bigint" }).primaryKey(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    deliveryId: uuid("delivery_id").references(() => deliveries.id),
+    type: text("type").notNull(),
+    fromState: text("from_state"),
+    toState: text("to_state"),
+    actorId: uuid("actor_id"),
+    actorType: text("actor_type"),
+    data: jsonb("data").notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt), index("order_events_delivery_idx").on(t.deliveryId)],
+);
+
+// ---- payments ---------------------------------------------------------------------
+export const paymentIntents = pgTable(
+  "payment_intents",
+  {
+    id: id(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    rail: paymentRail("rail").notNull(),
+    state: paymentIntentState("state").notNull().default("created"),
+    amountMinor: money("amount_minor"),
+    currency: currency(),
+    providerId: text("provider_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    expiresAt: ts("expires_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("payment_intents_idem_uq").on(t.idempotencyKey),
+    uniqueIndex("payment_intents_provider_uq").on(t.rail, t.providerId).where(sql`${t.providerId} is not null`),
+    index("payment_intents_order_idx").on(t.orderId),
+    check("payment_intents_amount_chk", sql`${t.amountMinor} > 0`),
+  ],
+);
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: id(),
+    intentId: uuid("intent_id").notNull().references(() => paymentIntents.id),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    rail: paymentRail("rail").notNull(),
+    providerPaymentId: text("provider_payment_id").notNull(),
+    amountMinor: money("amount_minor"),
+    currency: currency(),
+    /** Raw provider payload, for disputes and reconciliation. */
+    raw: jsonb("raw").notNull().default(sql`'{}'::jsonb`),
+    capturedAt: ts("captured_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("payments_provider_uq").on(t.rail, t.providerPaymentId),
+    index("payments_order_idx").on(t.orderId),
+    index("payments_intent_idx").on(t.intentId),
+    check("payments_amount_chk", sql`${t.amountMinor} > 0`),
+  ],
+);
+
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: id(),
+    paymentId: uuid("payment_id").references(() => payments.id),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    deliveryId: uuid("delivery_id").references(() => deliveries.id),
+    rail: paymentRail("rail").notNull(),
+    state: refundState("state").notNull().default("pending"),
+    amountMinor: money("amount_minor"),
+    currency: currency(),
+    reason: text("reason").notNull(),
+    providerRefundId: text("provider_refund_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("refunds_idem_uq").on(t.idempotencyKey),
+    index("refunds_order_idx").on(t.orderId),
+    check("refunds_amount_chk", sql`${t.amountMinor} > 0`),
+  ],
+);
+
+// ---- ledger (double entry; append-only via triggers, balanced via deferred constraint trigger) ----
+export const ledgerAccounts = pgTable(
+  "ledger_accounts",
+  {
+    id: id(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    type: ledgerAccountType("type").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("ledger_accounts_code_uq").on(t.code)],
+);
+
+export const journalEntries = pgTable(
+  "journal_entries",
+  {
+    id: id(),
+    /** Idempotent posting: one entry per business event, e.g. "payment:<id>:cash_receipt". */
+    postingKey: text("posting_key").notNull(),
+    sourceType: text("source_type").notNull(),
+    sourceId: text("source_id").notNull(),
+    memo: text("memo"),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("journal_entries_posting_key_uq").on(t.postingKey), index("journal_entries_source_idx").on(t.sourceType, t.sourceId)],
+);
+
+export const journalLines = pgTable(
+  "journal_lines",
+  {
+    id: bigserial("id", { mode: "bigint" }).primaryKey(),
+    entryId: uuid("entry_id").notNull().references(() => journalEntries.id),
+    accountId: uuid("account_id").notNull().references(() => ledgerAccounts.id),
+    debitMinor: bigint("debit_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    creditMinor: bigint("credit_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    currency: currency(),
+  },
+  (t) => [
+    index("journal_lines_entry_idx").on(t.entryId),
+    index("journal_lines_account_idx").on(t.accountId),
+    check(
+      "journal_lines_one_side_chk",
+      sql`${t.debitMinor} >= 0 and ${t.creditMinor} >= 0 and (${t.debitMinor} > 0) <> (${t.creditMinor} > 0)`,
+    ),
+  ],
+);
+
+// ---- fulfillment -------------------------------------------------------------------
+export const fulfillmentTasks = pgTable(
+  "fulfillment_tasks",
+  {
+    id: id(),
+    deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id),
+    state: fulfillmentState("state").notNull().default("open"),
+    vendorId: uuid("vendor_id").references(() => vendors.id),
+    attempt: integer("attempt").notNull().default(1),
+    deadlineAt: ts("deadline_at"),
+    placedAt: ts("placed_at"),
+    actualCostMinor: bigint("actual_cost_minor", { mode: "bigint" }),
+    costCurrency: char("cost_currency", { length: 3 }),
+    receiptMediaId: uuid("receipt_media_id").references(() => media.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("fulfillment_tasks_delivery_attempt_uq").on(t.deliveryId, t.attempt),
+    index("fulfillment_tasks_queue_idx").on(t.state, t.deadlineAt),
+  ],
+);
+
+export const fulfillmentClaims = pgTable(
+  "fulfillment_claims",
+  {
+    id: id(),
+    taskId: uuid("task_id").notNull().references(() => fulfillmentTasks.id),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+    releasedAt: ts("released_at"),
+  },
+  (t) => [
+    // one active claim per task
+    uniqueIndex("fulfillment_claims_active_uq").on(t.taskId).where(sql`${t.releasedAt} is null`),
+    index("fulfillment_claims_user_idx").on(t.userId),
+  ],
+);
+
+export const proofsOfDelivery = pgTable(
+  "proofs_of_delivery",
+  {
+    id: id(),
+    deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id),
+    photoMediaId: uuid("photo_media_id").notNull().references(() => media.id),
+    recipientName: text("recipient_name"),
+    signedAt: timestamp("signed_at", { withTimezone: true }).notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("proofs_of_delivery_delivery_uq").on(t.deliveryId)],
+);
+
+// ---- notifications outbox and idempotency -----------------------------------------------
+export const notificationsOutbox = pgTable(
+  "notifications_outbox",
+  {
+    id: id(),
+    /** email | sms */
+    channel: text("channel").notNull(),
+    template: text("template").notNull(),
+    /** email address or E.164 phone */
+    toAddress: text("to_address").notNull(),
+    locale: text("locale").notNull().default("en"),
+    payload: jsonb("payload").notNull().default(sql`'{}'::jsonb`),
+    status: outboxStatus("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    runAfter: timestamp("run_after", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: ts("sent_at"),
+    dedupeKey: text("dedupe_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("notifications_outbox_due_idx").on(t.status, t.runAfter),
+    uniqueIndex("notifications_outbox_dedupe_uq").on(t.dedupeKey).where(sql`${t.dedupeKey} is not null`),
+  ],
+);
+
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: integer("status_code"),
+    response: jsonb("response"),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.scope, t.key] }), index("idempotency_keys_expires_idx").on(t.expiresAt)],
 );

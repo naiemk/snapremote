@@ -29,6 +29,13 @@
       "when": 1797545346149,
       "tag": "0003_token_parent",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797547278917,
+      "tag": "0004_m1_commerce",
+      "breakpoints": true
     }
   ]
 }
