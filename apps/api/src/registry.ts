@@ -102,10 +102,10 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
   try {
     output = await run(impl, env, input, prepared, afterCommit);
   } catch (err) {
-    if (impl.discard) await impl.discard(prepared).catch(() => undefined);
+    if (impl.discard) await impl.discard(prepared).catch((e: unknown) => console.error(`[registry] discard failed for ${impl.def.name}`, e));
     throw err;
   }
-  for (const fn of after) await fn().catch(() => undefined);
+  for (const fn of after) await fn().catch((e: unknown) => console.error(`[registry] afterCommit failed for ${impl.def.name}`, e));
   return output;
 }
 

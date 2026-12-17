@@ -232,7 +232,9 @@ async function pricingLists(db: DbExec, country: string) {
     .select()
     .from(priceLists)
     .where(and(eq(priceLists.status, "published"), or(eq(priceLists.countryCode, country), isNull(priceLists.countryCode))));
-  return ls.sort((a, b) => Number(b.countryCode === country) - Number(a.countryCode === country) || b.version - a.version);
+  return ls.sort((a, b) => Number(b.countryCode === country) - Number(a.countryCode === country) || b.version - a.version
+      || (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0)
+      || a.id.localeCompare(b.id));
 }
 
 function pickLocale(trs: Row<typeof productTranslations>[], locale: Locale): { t: Row<typeof productTranslations>; locale: Locale } | null {
@@ -666,6 +668,8 @@ export const catalogRouteImpls: RouteImpl[] = [
   }),
   implement(publishPriceListRoute, {
     tags: ["catalog"],
+    // docs/06: publishing prices is a signed-in human action, never an MCP tool in M1.
+    mcp: false,
     handler: async ({ db, input }) => {
       const [l] = await db
         .update(priceLists)

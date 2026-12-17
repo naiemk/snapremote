@@ -332,6 +332,16 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect(await seen()).toBeGreaterThan(0);
   });
 
+  it("publish_price_list is not an MCP tool, even for a token holding pricing:publish", async () => {
+    const rpc = async (method: string, params: object) =>
+      (await app.inject({ method: "POST", url: "/mcp", headers: { ...writer, "content-type": "application/json", accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params } })).json();
+    const tools = (await rpc("tools/list", {})).result.tools.map((t: { name: string }) => t.name);
+    expect(tools).toContain("create_price_list");
+    expect(tools).not.toContain("publish_price_list");
+    const r = await rpc("tools/call", { name: "publish_price_list", arguments: { id: priceListId } });
+    expect(r.error ?? r.result?.isError).toBeTruthy();
+  });
+
   it("media upload accepts fields after the file", async () => {
     const fd = new FormData();
     fd.append("file", new Blob([new Uint8Array(await png(20, 20))], { type: "image/png" }), "a.png");

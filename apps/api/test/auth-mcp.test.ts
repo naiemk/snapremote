@@ -203,6 +203,8 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     // human-only scope refused
     const bad = await post("/v1/admin/tokens", { name: "x", scopes: ["staff:manage"] }, bearer(admin.token));
     expect(bad.statusCode).toBe(400);
+    const badPublish = await post("/v1/admin/tokens", { name: "x", scopes: ["pricing:publish"] }, bearer(admin.token));
+    expect(badPublish.statusCode).toBe(400);
 
     expect((await app.inject({ url: "/v1/whoami", headers: bearer(body.token) })).json()).toMatchObject({ type: "token", scopes: ["catalog:read"] });
     const listed = await app.inject({ url: "/v1/admin/tokens", headers: bearer(admin.token) });
