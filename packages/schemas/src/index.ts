@@ -62,6 +62,8 @@ export const ALL_SCOPES = [
   "finance:read",
   "alerts:read",
   "alerts:write",
+  "notifications:read",
+  "notifications:write",
   "reports:read",
   "audit:read",
   "staff:manage",
@@ -78,10 +80,10 @@ export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
   admin: ALL_SCOPES,
   ops: [
     "countries:read", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
-    "vendors:write", "orders:read", "orders:write", "customers:read", "alerts:read", "alerts:write", "reports:read",
+    "vendors:write", "orders:read", "orders:write", "customers:read", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "reports:read",
   ],
   finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "orders:read", "reports:read", "audit:read"],
-  support: ["countries:read", "orders:read", "customers:read", "alerts:read", "fulfillment:read"],
+  support: ["countries:read", "orders:read", "customers:read", "alerts:read", "fulfillment:read", "notifications:read"],
 };
 
 export function scopesForRoles(roles: readonly string[]): Scope[] {
@@ -225,3 +227,4 @@ export const problemSchema = z.object({
 });
 export type Problem = z.infer<typeof problemSchema>;
 export * from "./commerce.js";
+export * from "./notifications.js";

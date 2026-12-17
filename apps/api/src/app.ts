@@ -37,6 +37,8 @@ export interface AppDeps {
   trustedOrigins?: string[];
   /** Required unless devMode (then defaults to a sender that logs the OTP and keeps it in the dev mailbox). */
   emailSender?: EmailSender;
+  /** Dev mailbox to share with a worker running in the same process. */
+  mailbox?: DevMailbox;
 }
 
 export async function buildApp({
@@ -50,6 +52,7 @@ export async function buildApp({
   baseUrl = devMode ? "http://localhost:3000" : undefined,
   trustedOrigins,
   emailSender,
+  mailbox = new DevMailbox(),
 }: AppDeps): Promise<FastifyInstance> {
   if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
   if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
@@ -57,7 +60,6 @@ export async function buildApp({
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandlers(app);
-  const mailbox = new DevMailbox();
   emailSender ??= new DevEmailSender(mailbox, app.log);
   const publicBase = baseUrl;
 
@@ -116,7 +118,7 @@ export async function buildApp({
     app.get("/v1/dev/mailbox", { schema: { hide: true } }, async (req) => {
       const email = (req.query as { email?: string }).email;
       if (email) return { entry: mailbox.get(email) ?? null };
-      return { entries: mailbox.all() };
+      return { entries: mailbox.all(), messages: mailbox.allMail() };
     });
   }
 
