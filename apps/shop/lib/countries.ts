@@ -5,8 +5,8 @@ export const COUNTRY_COOKIE = "sr-country"
 type ApiCountry = { code?: string; iso2?: string; enabled?: boolean }
 
 /**
- * Enabled countries from the API. Fails closed: when the API is unreachable or answers with
- * an error there are no countries, so nothing from a possibly disabled market is shown.
+ * Enabled countries from API_URL/v1/countries. Fails closed: when the API is not
+ * configured, unreachable or errors, no country is offered (a kill switch must never fail open).
  */
 export async function getEnabledCountries(): Promise<CountryCode[]> {
   const base = process.env.INTERNAL_API_URL ?? process.env.API_URL

@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { Button } from "@snapremote/ui"
 import { ProductCard } from "../components/product-card"
-import { getCountry, listCategories, listProducts } from "../lib/api"
+import { getCountry, listCategories, listProducts } from "../lib/catalog"
 import { getT } from "../lib/locale"
 
 export default async function Home() {

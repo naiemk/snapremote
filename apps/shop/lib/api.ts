@@ -1,72 +1,42 @@
-import { cookies } from "next/headers"
-import type { Locale } from "@snapremote/i18n"
-import { COUNTRY_COOKIE, getEnabledCountries, type CountryCode } from "./countries"
+import type { RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
-/** Shared catalog client for the shop. Server components only. */
-export type Money = { amountMinor: string | number; currency: string }
-export type CatalogImage = { id: string; alt: Record<string, string>; urls: Record<string, string> }
-export type CatalogVariant = { id: string; sku: string; name: string | null; weightG: number | null; price: Money }
-export type CatalogProduct = {
-  id: string
-  slug: string
-  name: string
-  description: string | null
-  unit: string
-  perishable: boolean
-  category: { id: string; slug: string; name: string } | null
-  images: CatalogImage[]
-  variants: CatalogVariant[]
-  priceFrom: Money
-}
-export type CatalogCategory = { id: string; parentId: string | null; slug: string; name: string; productCount: number }
-
-const apiBase = () => (process.env.INTERNAL_API_URL ?? process.env.API_URL ?? "http://localhost:3000").replace(/\/$/, "")
-/** Browser-reachable API origin for media URLs. */
-const publicBase = () => (process.env.PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? "").replace(/\/$/, "")
-
-async function get<T>(path: string, params: Record<string, string | number | undefined>): Promise<T | null> {
-  const qs = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v))
-  const res = await fetch(`${apiBase()}${path}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(5000) })
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`catalog request failed: ${res.status}`)
-  return (await res.json()) as T
+/** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
+export class ApiFail extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
+    super(message)
+  }
 }
 
-const DEFAULT_COUNTRY: Record<Locale, CountryCode> = { en: "US", sv: "SE", fa: "IR", tr: "TR" }
-
-/**
- * Country from the picker cookie, else the locale's home market. Both must be in the enabled list;
- * null when neither is (or the API is down), in which case the catalog is empty.
- */
-export async function getCountry(locale: Locale): Promise<CountryCode | null> {
-  const enabled: readonly string[] = await getEnabledCountries()
-  const v = (await cookies()).get(COUNTRY_COOKIE)?.value ?? ""
-  if (enabled.includes(v)) return v as CountryCode
-  const home = DEFAULT_COUNTRY[locale]
-  return enabled.includes(home) ? home : null
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "include",
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {}
+  if (!res.ok) {
+    const err = data as { code?: string; detail?: string; title?: string; issues?: unknown }
+    throw new ApiFail(res.status, err.code ?? "error", err.detail ?? err.title ?? res.statusText, err.issues)
+  }
+  return data as T
 }
 
-export async function listCategories(country: string | null, locale: Locale) {
-  if (!country) return []
-  return (await get<{ categories: CatalogCategory[] }>("/v1/catalog/categories", { country, locale }))?.categories ?? []
-}
-export async function listProducts(country: string | null, locale: Locale, opts: { category?: string; q?: string; limit?: number } = {}) {
-  if (!country) return { products: [] as CatalogProduct[], total: 0 }
-  return (await get<{ products: CatalogProduct[]; total: number }>("/v1/catalog/products", { country, locale, ...opts })) ?? { products: [], total: 0 }
-}
-export async function getProduct(country: string | null, locale: Locale, slug: string) {
-  if (!country) return null
-  return get<CatalogProduct>(`/v1/catalog/products/${encodeURIComponent(slug)}`, { country, locale })
-}
+export type PinInput = { lat?: number; lng?: number; pinAccuracyM?: number }
+export type AddressPayload = { countryCode: string; fields: Record<string, string> } & PinInput
 
-export function mediaSrc(image: CatalogImage | undefined, size: "320" | "640" | "1280"): string | null {
-  const u = image?.urls[size]
-  return u ? `${publicBase()}${u}` : null
-}
-
-export function formatMoney(m: Money, locale: Locale): string {
-  const major = Number(m.amountMinor) / 100
-  const tag = { en: "en-US", sv: "sv-SE", fa: "fa-IR", tr: "tr-TR" }[locale]
-  return new Intl.NumberFormat(tag, { style: "currency", currency: m.currency }).format(major)
+export const api = {
+  listRecipients: () => call<{ recipients: RecipientDto[]; unavailableCount: number }>("GET", "/v1/recipients"),
+  getRecipient: (id: string) => call<RecipientDto>("GET", `/v1/recipients/${id}`),
+  createRecipient: (b: { name: string; phone?: string | null; countryCode: string }) => call<RecipientDto>("POST", "/v1/recipients", b),
+  updateRecipient: (id: string, b: { name?: string; phone?: string | null }) => call<RecipientDto>("PATCH", `/v1/recipients/${id}`, b),
+  deleteRecipient: (id: string) => call<unknown>("DELETE", `/v1/recipients/${id}`),
+  createAddress: (rid: string, b: AddressPayload) => call<{ id: string }>("POST", `/v1/recipients/${rid}/addresses`, b),
+  updateAddress: (id: string, b: Partial<AddressPayload>) => call<{ id: string }>("PATCH", `/v1/addresses/${id}`, b),
+  deleteAddress: (id: string) => call<unknown>("DELETE", `/v1/addresses/${id}`),
+  serviceArea: (id: string) => call<ServiceCheck>("GET", `/v1/addresses/${id}/service-area`),
+  confirmLink: (id: string) => call<{ token: string; path: string; expiresAt: string }>("POST", `/v1/addresses/${id}/confirm-link`),
+  getConfirm: (token: string) => call<{ recipientName: string; countryCode: string; fields: Record<string, string>; lat: number | null; lng: number | null; mapPin: "none" | "recommended" | "required"; expiresAt: string }>("POST", "/v1/confirm/lookup", { token }),
+  submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", "/v1/confirm", { ...b, token }),
 }

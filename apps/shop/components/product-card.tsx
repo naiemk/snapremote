@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { Locale } from "@snapremote/i18n"
-import { formatMoney, mediaSrc, type CatalogProduct } from "../lib/api"
+import { formatMoney, mediaSrc, type CatalogProduct } from "../lib/catalog"
 
 export function ProductCard({ p, locale, noPhoto }: { p: CatalogProduct; locale: Locale; noPhoto: string }) {
   const src = mediaSrc(p.images[0], "320")

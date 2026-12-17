@@ -16,6 +16,8 @@ import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { notificationRoutes } from "./notifications.js";
 import { catalogRouteImpls } from "./catalog.js";
+import { areaRoutes } from "./areas.js";
+import { recipientRoutes } from "./recipients.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -125,4 +127,6 @@ export const routeImpls: RouteImpl[] = [
   }),
 
   ...notificationRoutes,
+  ...recipientRoutes,
+  ...areaRoutes,
 ];

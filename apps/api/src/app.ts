@@ -124,6 +124,27 @@ export async function buildApp({
   }
 
   await registerMediaHttp(app, db);
+  if (rateLimit) {
+    // Public confirm endpoints take a guessable-in-theory secret: cap attempts per client IP (token bucket, in memory).
+    const bucket = new Map<string, { tokens: number; at: number }>();
+    const CAP = 20;
+    const PER_MS = 60_000 / CAP; // one attempt every 3 s sustained, bursts of 20
+    app.addHook("onRequest", async (req, reply) => {
+      if (!req.url.startsWith("/v1/confirm")) return;
+      const now = Date.now();
+      const b = bucket.get(req.ip) ?? { tokens: CAP, at: now };
+      b.tokens = Math.min(CAP, b.tokens + (now - b.at) / PER_MS);
+      b.at = now;
+      if (bucket.size > 10_000) bucket.clear();
+      if (b.tokens < 1) {
+        bucket.set(req.ip, b);
+        return reply.code(429).header("retry-after", "3").send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
+      }
+      b.tokens -= 1;
+      bucket.set(req.ip, b);
+    });
+  }
+
   registerRestRoutes(app, routeImpls, db);
   registerMcp(app, routeImpls, db);
 

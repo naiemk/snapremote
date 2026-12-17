@@ -1,33 +1,7 @@
 import { z } from "zod";
+import { defineRoute } from "./route.js";
 
-// ---- route registry -------------------------------------------------------
-// One definition per endpoint; REST (Fastify) and MCP tools are both generated from it later.
-export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-
-export interface RouteDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.ZodType> {
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly input: I;
-  readonly output: O;
-  /** Token scope required, e.g. "countries:read". "public" for unauthenticated routes. */
-  readonly scope: string;
-  /** Stable tool/operation name (snake_case). Derived from method + path when omitted. */
-  readonly name?: string;
-}
-
-/** Derives a tool name: GET /v1/admin/tokens/:id -> get_admin_tokens_by_id. */
-export function routeName(def: Pick<RouteDef, "method" | "path" | "name">): string {
-  if (def.name) return def.name;
-  const parts = def.path
-    .split("/")
-    .filter((p) => p && !/^v\d+$/.test(p))
-    .map((p) => (p.startsWith(":") ? `by_${p.slice(1)}` : p.replace(/[^a-zA-Z0-9]+/g, "_")));
-  return [def.method.toLowerCase(), ...parts].join("_");
-}
-
-export function defineRoute<I extends z.ZodType, O extends z.ZodType>(def: RouteDef<I, O>): RouteDef<I, O> {
-  return def;
-}
+export * from "./route.js";
 
 // ---- models ---------------------------------------------------------------
 export const userSchema = z.object({
@@ -47,6 +21,9 @@ export type StaffRoleName = z.infer<typeof staffRoleNameSchema>;
 /** Every scope a staff role or an API token can hold. "public" and "self" are special (see hasScope). */
 export const ALL_SCOPES = [
   "countries:read",
+  "countries:write",
+  "areas:read",
+  "areas:write",
   "catalog:read",
   "catalog:write",
   "media:write",
@@ -73,13 +50,13 @@ export type Scope = (typeof ALL_SCOPES)[number];
 export const scopeSchema = z.enum(ALL_SCOPES);
 
 /** Scopes that API tokens can never hold: human-only administration. */
-export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "pricing:publish"];
+export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "pricing:publish"];
 
 /** Role -> permission map. Code, not data: change it in review. */
 export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
   admin: ALL_SCOPES,
   ops: [
-    "countries:read", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
+    "countries:read", "areas:read", "areas:write", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
     "vendors:write", "orders:read", "orders:write", "customers:read", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "reports:read",
   ],
   finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "orders:read", "reports:read", "audit:read"],
@@ -228,4 +205,7 @@ export const problemSchema = z.object({
 export type Problem = z.infer<typeof problemSchema>;
 export * from "./commerce.js";
 export * from "./notifications.js";
+export * from "./addresses.js";
+export * from "./recipients.js";
+export * from "./areas.js";
 export * from "./catalog.js";

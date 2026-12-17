@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ProductCard } from "../../../components/product-card"
-import { getCountry, listCategories, listProducts } from "../../../lib/api"
+import { getCountry, listCategories, listProducts } from "../../../lib/catalog"
 import { getT } from "../../../lib/locale"
 
 export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {

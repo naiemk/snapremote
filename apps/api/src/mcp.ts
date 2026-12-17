@@ -20,7 +20,13 @@ function jsonSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
 /** MCP tool definitions derived from the route registry (name, description, zod -> JSON Schema). */
 export function toolList(impls: RouteImpl[], principal: Principal | null) {
   return impls
-    .filter((i) => i.mcp && (i.def.scope === "public" || (principal && hasScope(principal.scopes, i.def.scope))))
+    .filter(
+      (i) =>
+        i.mcp &&
+        (i.def.scope === "public" ||
+          // "self" routes act on the signed-in buyer's own data: tokens and staff never see them.
+          (i.def.scope === "self" ? i.def.name === "whoami" ? !!principal : principal?.type === "user" : principal && hasScope(principal.scopes, i.def.scope))),
+    )
     .map((i) => ({
       name: i.name,
       description: `${i.def.method} ${i.def.path} (scope: ${i.def.scope})`,

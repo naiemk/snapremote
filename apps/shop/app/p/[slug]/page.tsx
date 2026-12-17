@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Card, CardContent } from "@snapremote/ui"
-import { formatMoney, getCountry, getProduct, mediaSrc } from "../../../lib/api"
+import { formatMoney, getCountry, getProduct, mediaSrc } from "../../../lib/catalog"
 import { getT } from "../../../lib/locale"
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
