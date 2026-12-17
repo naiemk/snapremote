@@ -360,7 +360,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       const listed = (await call("tools/call", { name: "list_recipients", arguments: {} })).json().result;
       expect(listed.structuredContent.recipients.map((r: { id: string }) => r.id)).toContain(created.structuredContent.id);
 
-      // A token holding every scope still gets no buyer tools, and calling one is denied.
+      // A token holding tokens:manage still gets no buyer tools, and calling one is denied.
       const all = await tokenWith(["tokens:manage"]);
       const tokenNames = ((await rpc(all.token, "tools/list")).json().result.tools as { name: string }[]).map((t) => t.name);
       expect(tokenNames).not.toContain("create_recipient");
@@ -385,6 +385,10 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       expect(created.isError).toBeUndefined();
       const [row] = await db.select().from(auditLog).where(eq(auditLog.entityId, created.structuredContent.id));
       expect(row).toMatchObject({ action: "api_token.create", actorType: "token", actorId: admin.id });
+
+      const human = (await rpc(admin.token, "tools/call", { name: "create_api_token", arguments: { name: "kill", scopes: ["countries:write"], expiresAt } })).json().result;
+      expect(human.isError).toBe(true);
+      expect(await db.select().from(apiTokens).where(eq(apiTokens.name, "kill"))).toHaveLength(0);
 
       const invalid = (await rpc(admin.token, "tools/call", { name: "create_api_token", arguments: { name: "" } })).json().result;
       expect(invalid.structuredContent.code).toBe("validation_error");
