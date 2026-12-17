@@ -15,6 +15,20 @@
       "when": 1797544003262,
       "tag": "0001_seed_countries_audit_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797545089778,
+      "tag": "0002_auth_tokens_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797545346149,
+      "tag": "0003_token_parent",
+      "breakpoints": true
     }
   ]
 }

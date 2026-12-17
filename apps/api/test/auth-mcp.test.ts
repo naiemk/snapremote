@@ -1,0 +1,404 @@
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { apiTokens, auditLog, createDb, runMigrations, users } from "@snapremote/db";
+import { createHmac } from "node:crypto";
+import { desc, eq } from "drizzle-orm";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { generateToken } from "../src/auth/tokens.js";
+import { seedBootstrapAdmin } from "../src/seed.js";
+
+let container: StartedPostgreSqlContainer | undefined;
+// TEST_DATABASE_URL: use an existing empty Postgres (handy when the host cannot reach container ports).
+const externalUrl = process.env.TEST_DATABASE_URL;
+try {
+  if (!externalUrl) container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const probe = new pg.Client({ connectionString: externalUrl ?? container!.getConnectionUri(), connectionTimeoutMillis: 5000 });
+  await probe.connect();
+  await probe.end();
+} catch (err) {
+  console.warn("Docker/Postgres unavailable, skipping integration tests:", (err as Error).message);
+  await container?.stop().catch(() => undefined);
+  container = undefined;
+  if (externalUrl) throw err;
+}
+
+const BASE = "http://localhost:3000";
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function totp(secretB32: string, offset = 0): string {
+  let bits = "";
+  for (const ch of secretB32.replace(/=+$/, "").toUpperCase()) bits += B32.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
+  const h = createHmac("sha1", key).update(counter).digest();
+  const o = h[h.length - 1]! & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+const available = Boolean(container ?? externalUrl);
+// Stop the shared container only after every describe block has run.
+afterAll(async () => {
+  await container?.stop();
+});
+describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let db: ReturnType<typeof createDb>["db"];
+  let close: () => Promise<void>;
+
+  beforeAll(async () => {
+    const url = externalUrl ?? container!.getConnectionUri();
+    await runMigrations(url);
+    const d = createDb(url);
+    db = d.db;
+    close = d.close;
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false });
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await close?.();
+  });
+
+  const post = (url: string, payload: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method: "POST", url, payload: payload as object, headers: { origin: BASE, ...headers } });
+  const cookiesOf = (res: { cookies: { name: string; value: string }[] }) => res.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+
+  const inAnHour = () => new Date(Date.now() + 3_600_000);
+  async function tokenWith(scopes: string[], extra: Partial<typeof apiTokens.$inferInsert> = {}) {
+    const t = generateToken();
+    const [row] = await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, ...extra }).returning();
+    return { token: t.token, id: row!.id };
+  }
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("buyer signs in with an email OTP and is a plain user", async () => {
+    const email = "buyer@example.com";
+    const send = await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+    expect(send.statusCode).toBe(200);
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    expect(entry.otp).toMatch(/^\d{6}$/);
+
+    const bad = await post("/v1/auth/sign-in/email-otp", { email, otp: "000000" });
+    expect(bad.statusCode).toBeGreaterThanOrEqual(400);
+
+    const ok = await post("/v1/auth/sign-in/email-otp", { email, otp: entry.otp });
+    expect(ok.statusCode).toBe(200);
+    const who = await app.inject({ url: "/v1/whoami", headers: { cookie: cookiesOf(ok) } });
+    expect(who.statusCode).toBe(200);
+    expect(who.json()).toMatchObject({ type: "user", email, scopes: [] });
+    // buyers hold no staff scopes
+    const denied = await app.inject({ url: "/v1/admin/tokens", headers: { cookie: cookiesOf(ok) } });
+    expect(denied.statusCode).toBe(403);
+  });
+
+  it("buyer can reset the password twice: both 200 and both audited", async () => {
+    const email = "resetter@example.com";
+    // the account must exist for a reset OTP to be sent: create it via a sign-in OTP first
+    await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+    const first = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json().entry.otp;
+    expect((await post("/v1/auth/sign-in/email-otp", { email, otp: first })).statusCode).toBe(200);
+    for (let i = 0; i < 2; i++) {
+      const send = await post("/v1/auth/email-otp/send-verification-otp", { email, type: "forget-password" });
+      expect(send.statusCode).toBe(200);
+      const otp = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json().entry.otp;
+      const res = await post("/v1/auth/email-otp/reset-password", { email, otp, password: `new-long-password-${i}` });
+      expect(res.statusCode).toBe(200);
+    }
+    const [u] = await db.select().from(users).where(eq(users.email, email));
+    const rows = await db.select().from(auditLog).where(eq(auditLog.entityId, u!.id));
+    expect(rows.filter((r) => r.action === "auth.password_reset")).toHaveLength(2);
+  });
+
+  it("staff need TOTP: password alone yields no usable session, OTP sign-in is refused", async () => {
+    expect(await seedBootstrapAdmin(db, "root@example.com", "correct-horse-battery")).toBe("created");
+    expect(await seedBootstrapAdmin(db, "other@example.com", "correct-horse-battery")).toBe("skipped");
+
+    // email OTP is not a way in for staff
+    const viaOtp = await post("/v1/auth/email-otp/send-verification-otp", { email: "root@example.com", type: "sign-in" });
+    expect(viaOtp.statusCode).toBe(403);
+
+    // password sign-in before enrolment: session exists but every scoped call is refused
+    const first = await post("/v1/auth/sign-in/email", { email: "root@example.com", password: "correct-horse-battery" });
+    expect(first.statusCode).toBe(200);
+    const cookie = cookiesOf(first);
+    const refused = await app.inject({ url: "/v1/admin/tokens", headers: { cookie } });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().code).toBe("two_factor_required");
+
+    // enrol TOTP
+    const enable = await post("/v1/auth/two-factor/enable", { password: "correct-horse-battery" }, { cookie });
+    expect(enable.statusCode).toBe(200);
+    const secret = new URL(enable.json().totpURI).searchParams.get("secret")!;
+    const verify = await post("/v1/auth/two-factor/verify-totp", { code: totp(secret) }, { cookie });
+    expect(verify.statusCode).toBe(200);
+
+    // sign in again: the password step returns a 2FA challenge and no session
+    const second = await post("/v1/auth/sign-in/email", { email: "root@example.com", password: "correct-horse-battery" });
+    expect(second.json().twoFactorRedirect).toBe(true);
+    expect(second.cookies.some((c) => c.name.includes("session_token") && c.value)).toBe(false);
+    const noSession = await app.inject({ url: "/v1/whoami", headers: { cookie: cookiesOf(second) } });
+    expect(noSession.statusCode).toBe(401);
+
+    // second factor completes it
+    const done = await post("/v1/auth/two-factor/verify-totp", { code: totp(secret) }, { cookie: cookiesOf(second) });
+    expect(done.statusCode).toBe(200);
+    const who = await app.inject({ url: "/v1/whoami", headers: { cookie: cookiesOf(done) } });
+    expect(who.json()).toMatchObject({ type: "staff", email: "root@example.com", roles: ["admin"] });
+    expect(who.json().scopes).toContain("tokens:manage");
+
+    // admin session can use the admin routes (cookie auth)
+    const list = await app.inject({ url: "/v1/admin/tokens", headers: { cookie: cookiesOf(done) } });
+    expect(list.statusCode).toBe(200);
+
+    // password change, sign-out (on a second session) and 2FA disable (which ends the staff sessions)
+    const signedCookie = cookiesOf(done);
+    expect((await post("/v1/auth/change-password", { currentPassword: "correct-horse-battery", newPassword: "even-better-horse-staple" }, { cookie: signedCookie })).statusCode).toBe(200);
+    const again = await post("/v1/auth/sign-in/email", { email: "root@example.com", password: "even-better-horse-staple" });
+    const second2 = await post("/v1/auth/two-factor/verify-totp", { code: totp(secret) }, { cookie: cookiesOf(again) });
+    expect(second2.statusCode).toBe(200);
+    expect((await post("/v1/auth/sign-out", {}, { cookie: cookiesOf(second2) })).statusCode).toBe(200);
+    expect((await post("/v1/auth/two-factor/disable", { password: "even-better-horse-staple" }, { cookie: signedCookie })).statusCode).toBe(200);
+
+    const [rootUser] = await db.select().from(users).where(eq(users.email, "root@example.com"));
+    const events = await db.select().from(auditLog).where(eq(auditLog.entityId, rootUser!.id));
+    const actions = events.map((e) => e.action);
+    for (const a of ["auth.sign_in", "auth.two_factor_enable", "auth.two_factor_disable", "auth.password_change", "auth.sign_out"]) {
+      expect(actions, a).toContain(a);
+    }
+    expect(events.every((e) => e.actorType === "staff")).toBe(true);
+    // password-only steps of a 2FA challenge are not sign-ins: three completed sign-ins in this test
+    expect(actions.filter((a) => a === "auth.sign_in")).toHaveLength(3);
+  });
+
+  it("scope denial is 403 problem+json; missing credentials are 401", async () => {
+    const { token } = await tokenWith(["catalog:read"]);
+    const res = await post("/v1/admin/tokens", { name: "x", scopes: ["catalog:read"] }, bearer(token));
+    expect(res.statusCode).toBe(403);
+    expect(res.headers["content-type"]).toContain("application/problem+json");
+    expect(res.json()).toMatchObject({ status: 403, code: "forbidden" });
+
+    const anon = await app.inject({ url: "/v1/admin/tokens" });
+    expect(anon.statusCode).toBe(401);
+    expect(anon.json().code).toBe("unauthorized");
+    const junk = await app.inject({ url: "/v1/whoami", headers: bearer("sr_nope") });
+    expect(junk.statusCode).toBe(401);
+  });
+
+  it("create, use, list and revoke a token; mutations are audited", async () => {
+    const admin = await tokenWith(["tokens:manage", "catalog:read"], { expiresAt: inAnHour() });
+    const expiresAt = new Date(Date.now() + 1_800_000).toISOString();
+    const created = await post("/v1/admin/tokens", { name: "agent", scopes: ["catalog:read"], expiresAt }, bearer(admin.token));
+    expect(created.statusCode).toBe(200);
+    const body = created.json();
+    expect(body.token).toMatch(/^sr_/);
+    expect(body.prefix).toBe(body.token.slice(0, 11));
+
+    // stored hashed, never in clear
+    const [stored] = await db.select().from(apiTokens).where(eq(apiTokens.id, body.id));
+    expect(stored!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(stored)).not.toContain(body.token);
+
+    // human-only scope refused
+    const bad = await post("/v1/admin/tokens", { name: "x", scopes: ["staff:manage"] }, bearer(admin.token));
+    expect(bad.statusCode).toBe(400);
+
+    expect((await app.inject({ url: "/v1/whoami", headers: bearer(body.token) })).json()).toMatchObject({ type: "token", scopes: ["catalog:read"] });
+    const listed = await app.inject({ url: "/v1/admin/tokens", headers: bearer(admin.token) });
+    expect(listed.json().tokens.some((t: { id: string }) => t.id === body.id)).toBe(true);
+
+    const revoked = await app.inject({ method: "DELETE", url: `/v1/admin/tokens/${body.id}`, headers: bearer(admin.token) });
+    expect(revoked.statusCode).toBe(200);
+    expect(revoked.json().revokedAt).not.toBeNull();
+    expect((await app.inject({ url: "/v1/whoami", headers: bearer(body.token) })).statusCode).toBe(401);
+
+    const rows = await db.select().from(auditLog).where(eq(auditLog.entityId, body.id)).orderBy(desc(auditLog.id));
+    expect(rows.map((r) => r.action)).toEqual(["api_token.revoke", "api_token.create"]);
+    const [rev, cre] = rows;
+    expect(cre).toMatchObject({ actorType: "token", actorId: admin.id, entityType: "api_token" });
+    expect(JSON.stringify(cre!.after)).not.toContain(body.token);
+    expect((rev!.before as { revokedAt: unknown }).revokedAt).toBeNull();
+    expect((rev!.after as { revokedAt: unknown }).revokedAt).not.toBeNull();
+    // failed calls leave no audit row
+    const count = (await db.select().from(auditLog)).length;
+    await post("/v1/admin/tokens", { name: "x", scopes: ["catalog:read"] }, bearer((await tokenWith(["catalog:read"])).token));
+    expect((await db.select().from(auditLog)).length).toBe(count);
+  });
+
+  it("token minting cannot escalate scopes or lifetime, and revoking a parent revokes its children", async () => {
+    const hour = inAnHour();
+    const parent = await tokenWith(["tokens:manage", "catalog:read"], { expiresAt: hour });
+    const mint = (body: object, token = parent.token) => post("/v1/admin/tokens", { name: "c", ...body }, bearer(token));
+    const soon = new Date(Date.now() + 600_000).toISOString();
+
+    const esc = await mint({ scopes: ["reports:read"], expiresAt: soon });
+    expect(esc.statusCode).toBe(403);
+    expect(esc.json().code).toBe("scope_escalation");
+    expect((await mint({ scopes: ["catalog:read"] })).statusCode).toBe(400); // token-minted tokens need an expiry
+    expect((await mint({ scopes: ["catalog:read"], expiresAt: new Date(Date.now() + 7_200_000).toISOString() })).statusCode).toBe(400); // beyond parent's
+    expect((await mint({ scopes: ["catalog:read"], expiresAt: new Date(Date.now() - 1000).toISOString() })).statusCode).toBe(400); // past
+
+    // a parent with no expiry still requires an explicit child expiry
+    const open = await tokenWith(["tokens:manage", "catalog:read"]);
+    expect((await mint({ scopes: ["catalog:read"] }, open.token)).statusCode).toBe(400);
+
+    const ok = await mint({ scopes: ["catalog:read"], expiresAt: soon });
+    expect(ok.statusCode).toBe(200);
+    const [child] = await db.select().from(apiTokens).where(eq(apiTokens.id, ok.json().id));
+    expect(child!.parentTokenId).toBe(parent.id);
+    const grandchild = await mint({ scopes: ["catalog:read"], expiresAt: soon }, ok.json().token); // child lacks tokens:manage
+    expect(grandchild.statusCode).toBe(403);
+
+    // a child of a child (manage scope kept) is revoked when the root is
+    const mid = await mint({ scopes: ["tokens:manage", "catalog:read"], expiresAt: soon });
+    const leaf = await mint({ scopes: ["catalog:read"], expiresAt: soon }, mid.json().token);
+    expect(leaf.statusCode).toBe(200);
+    expect((await app.inject({ url: "/v1/whoami", headers: bearer(leaf.json().token) })).statusCode).toBe(200);
+    await app.inject({ method: "DELETE", url: `/v1/admin/tokens/${parent.id}`, headers: bearer((await tokenWith(["tokens:manage"])).token) });
+    for (const t of [ok.json().token, mid.json().token, leaf.json().token]) {
+      expect((await app.inject({ url: "/v1/whoami", headers: bearer(t) })).statusCode).toBe(401);
+    }
+  });
+
+  it("staff cannot use any email-OTP or password-reset path", async () => {
+    const email = "root@example.com";
+    const paths: [string, object][] = [
+      ["/v1/auth/email-otp/send-verification-otp", { email, type: "forget-password" }],
+      ["/v1/auth/forget-password/email-otp", { email }],
+      ["/v1/auth/email-otp/reset-password", { email, otp: "123456", password: "another-long-password" }],
+      ["/v1/auth/email-otp/check-verification-otp", { email, type: "sign-in", otp: "123456" }],
+      ["/v1/auth/sign-in/email-otp", { email, otp: "123456" }],
+      ["/v1/auth/request-password-reset", { email }],
+    ];
+    for (const [url, body] of paths) expect((await post(url, body)).statusCode, url).toBe(403);
+  });
+
+  it("archived users cannot sign in and lose their session", async () => {
+    const email = "archived@example.com";
+    await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+    const otp = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json().entry.otp;
+    const signedIn = await post("/v1/auth/sign-in/email-otp", { email, otp });
+    expect(signedIn.statusCode).toBe(200);
+    const cookie = cookiesOf(signedIn);
+    expect((await app.inject({ url: "/v1/whoami", headers: { cookie } })).statusCode).toBe(200);
+    await db.update(users).set({ archivedAt: new Date() }).where(eq(users.email, email));
+    expect((await app.inject({ url: "/v1/whoami", headers: { cookie } })).statusCode).toBe(401);
+    expect((await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" })).statusCode).toBe(403);
+    expect((await post("/v1/auth/sign-in/email-otp", { email, otp })).statusCode).toBe(403);
+  });
+
+  it("lastUsedAt is throttled and revoking twice audits once", async () => {
+    const admin = await tokenWith(["tokens:manage"]);
+    const target = await tokenWith(["catalog:read"]);
+    await app.inject({ url: "/v1/whoami", headers: bearer(target.token) });
+    const [first] = await db.select().from(apiTokens).where(eq(apiTokens.id, target.id));
+    expect(first!.lastUsedAt).not.toBeNull();
+    await app.inject({ url: "/v1/whoami", headers: bearer(target.token) });
+    const [second] = await db.select().from(apiTokens).where(eq(apiTokens.id, target.id));
+    expect(second!.lastUsedAt!.getTime()).toBe(first!.lastUsedAt!.getTime());
+
+    for (let i = 0; i < 2; i++) {
+      expect((await app.inject({ method: "DELETE", url: `/v1/admin/tokens/${target.id}`, headers: bearer(admin.token) })).statusCode).toBe(200);
+    }
+    const rows = await db.select().from(auditLog).where(eq(auditLog.entityId, target.id));
+    expect(rows.filter((r) => r.action === "api_token.revoke")).toHaveLength(1);
+  });
+
+  describe("MCP", () => {
+    const rpc = async (token: string | undefined, method: string, params?: unknown) => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/mcp",
+        headers: { accept: "application/json, text/event-stream", "content-type": "application/json", ...(token ? bearer(token) : {}) },
+        payload: { jsonrpc: "2.0", id: 1, method, params },
+      });
+      return res;
+    };
+
+    it("requires a bearer token", async () => {
+      expect((await rpc(undefined, "tools/list")).statusCode).toBe(401);
+    });
+
+    it("tools/list is generated from the registry and filtered by scope", async () => {
+      const plain = await tokenWith(["catalog:read"]);
+      const names = ((await rpc(plain.token, "tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
+      expect(names).toEqual(["list_countries", "whoami"]);
+
+      const admin = await tokenWith(["tokens:manage"]);
+      const tools = (await rpc(admin.token, "tools/list")).json().result.tools as { name: string; inputSchema: { type: string; properties: object } }[];
+      expect(tools.map((t) => t.name).sort()).toEqual(["create_api_token", "list_api_tokens", "list_countries", "revoke_api_token", "whoami"]);
+      expect(tools.find((t) => t.name === "create_api_token")!.inputSchema.properties).toHaveProperty("scopes");
+    });
+
+    it("tools/call honours scopes and runs the same handlers", async () => {
+      const plain = await tokenWith(["catalog:read"]);
+      const denied = (await rpc(plain.token, "tools/call", { name: "list_api_tokens", arguments: {} })).json().result;
+      expect(denied.isError).toBe(true);
+      expect(denied.structuredContent).toMatchObject({ status: 403, code: "forbidden" });
+
+      const who = (await rpc(plain.token, "tools/call", { name: "whoami", arguments: {} })).json().result;
+      expect(who.structuredContent).toMatchObject({ type: "token", scopes: ["catalog:read"] });
+      const countries = (await rpc(plain.token, "tools/call", { name: "list_countries", arguments: {} })).json().result;
+      expect(countries.structuredContent.countries.map((c: { code: string }) => c.code)).toContain("IR");
+
+      const admin = await tokenWith(["tokens:manage", "reports:read"]);
+      const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+      const created = (await rpc(admin.token, "tools/call", { name: "create_api_token", arguments: { name: "via-mcp", scopes: ["reports:read"], expiresAt } })).json().result;
+      expect(created.isError).toBeUndefined();
+      const [row] = await db.select().from(auditLog).where(eq(auditLog.entityId, created.structuredContent.id));
+      expect(row).toMatchObject({ action: "api_token.create", actorType: "token", actorId: admin.id });
+
+      const invalid = (await rpc(admin.token, "tools/call", { name: "create_api_token", arguments: { name: "" } })).json().result;
+      expect(invalid.structuredContent.code).toBe("validation_error");
+    });
+  });
+});
+
+describe("startup safety", () => {
+  const dummy = () => createDb("postgres://u:p@127.0.0.1:1/none");
+
+  it("does not mount the dev mailbox unless DEV_MAILBOX=1", async () => {
+    const { db } = dummy();
+    const app = await buildApp({ db, logLevel: "silent", devMode: true });
+    expect((await app.inject({ url: "/v1/dev/mailbox" })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("refuses to build without secrets or a real sender outside dev mode", async () => {
+    const { db } = dummy();
+    await expect(buildApp({ db, logLevel: "silent" })).rejects.toThrow(/devMode/);
+    const sender = { sendOtp: async () => undefined };
+    await expect(buildApp({ db, logLevel: "silent", authSecret: "x".repeat(32), baseUrl: "https://a.example", emailSender: sender })).resolves.toBeDefined();
+    await expect(buildApp({ db, logLevel: "silent", authSecret: "x".repeat(32), baseUrl: "https://a.example" })).rejects.toThrow(/emailSender/);
+  });
+
+  it("loadConfig requires secret, base URL and SMTP unless DEV_MODE=1", () => {
+    const base = { DATABASE_URL: "postgres://x" };
+    expect(() => loadConfig(base)).toThrow(/BETTER_AUTH_SECRET, PUBLIC_BASE_URL, SMTP_URL/);
+    expect(() => loadConfig({ ...base, NODE_ENV: "", BETTER_AUTH_SECRET: "s".repeat(32), PUBLIC_BASE_URL: "https://a.example" })).toThrow(/SMTP_URL/);
+    expect(loadConfig({ ...base, DEV_MODE: "1" }).DEV_MODE).toBe(true);
+    expect(loadConfig({ ...base, BETTER_AUTH_SECRET: "s".repeat(32), PUBLIC_BASE_URL: "https://a.example", SMTP_URL: "smtp://localhost" }).DEV_MAILBOX).toBe(false);
+  });
+});
+
+describe.skipIf(!available)("bootstrap admin seed", () => {
+  it("does not crash when the email already belongs to a buyer", async () => {
+    const admin = new pg.Client({ connectionString: externalUrl ?? container!.getConnectionUri() });
+    await admin.connect();
+    await admin.query("DROP DATABASE IF EXISTS seedtest");
+    await admin.query("CREATE DATABASE seedtest");
+    await admin.end();
+    const u = new URL(externalUrl ?? container!.getConnectionUri());
+    u.pathname = "/seedtest";
+    await runMigrations(u.toString());
+    const d = createDb(u.toString());
+    await d.db.insert(users).values({ email: "Taken@Example.com", kind: "buyer" });
+    const warnings: string[] = [];
+    const log = { warn: (_o: object, m: string) => void warnings.push(m) };
+    expect(await seedBootstrapAdmin(d.db, "taken@example.com", "correct-horse-battery", log)).toBe("email_taken");
+    expect(warnings).toHaveLength(1);
+    expect(await d.db.select().from(users)).toHaveLength(1);
+    await d.close();
+  });
+});

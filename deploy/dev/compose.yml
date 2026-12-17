@@ -25,10 +25,18 @@ services:
     depends_on:
       sr-postgres:
         condition: service_healthy
+    # Secrets (BETTER_AUTH_SECRET, PUBLIC_BASE_URL, optional SMTP_URL, bootstrap admin) come from deploy/dev/.env
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgres://snapremote:snapremote@sr-postgres:5432/snapremote
       PORT: "3000"
       ROLE: api,worker
+      # Dev box only: dev fallbacks, console email sender, GET /v1/dev/mailbox. Never in production.
+      DEV_MODE: "1"
+      DEV_MAILBOX: "1"
+      # One gateway hop in front of the API: trust its X-Forwarded-For so rate limits are per client.
+      TRUST_PROXY: "1"
     command: ["sh", "-c", "node dist/migrate.js && node dist/main.js"]
     ports:
       - "127.0.0.1:3000:3000"

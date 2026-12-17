@@ -1,0 +1,148 @@
+import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { emailOTP, twoFactor } from "better-auth/plugins";
+import { accounts, sessions, twoFactors, users, verifications, type Db } from "@snapremote/db";
+import { eq, sql } from "drizzle-orm";
+import type { AuditEntry } from "../audit.js";
+import type { EmailSender } from "./email.js";
+
+const AUDITED_PATHS: Record<string, string> = {
+  "/sign-in/email": "auth.sign_in",
+  "/sign-in/email-otp": "auth.sign_in",
+  "/two-factor/verify-totp": "auth.sign_in",
+  "/two-factor/verify-backup-code": "auth.sign_in",
+  "/two-factor/enable": "auth.two_factor_enable",
+  "/two-factor/disable": "auth.two_factor_disable",
+  "/sign-out": "auth.sign_out",
+};
+
+export interface AuthOptions {
+  db: Db;
+  secret: string;
+  baseURL: string;
+  email: EmailSender;
+  /** Extra origins allowed for cookie-authenticated requests (back office, shop). */
+  trustedOrigins?: string[];
+  /** Better Auth rate limiting (on in production; tests may disable). */
+  rateLimit: boolean;
+  /** Receives auth events (sign-in, 2FA changes, password changes, sign-out). */
+  onAudit: (entry: AuditEntry) => Promise<void>;
+}
+
+/**
+ * One Better Auth instance, two sign-in paths:
+ * - buyers: email OTP (auto sign-up)
+ * - staff: email + password, TOTP second factor; email OTP is refused for staff accounts.
+ */
+export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit }: AuthOptions) {
+  const signingOut = new WeakMap<Request, { id: string; kind?: string }>();
+  const resetting = new WeakMap<Request, { id: string; kind?: string }>();
+  const audit = async (user: { id: string; kind?: string }, action: string, entityId: string) => {
+    try {
+      const type = user.kind === "staff" ? "staff" : "user";
+      await onAudit({ actor: { type, id: user.id, email: null, roles: [], scopes: [] }, action, entityType: "user", entityId });
+    } catch (err) {
+      console.error("auth audit failed", action, err);
+    }
+  };
+  return betterAuth({
+    appName: "SnapRemote",
+    secret,
+    baseURL,
+    basePath: "/v1/auth",
+    trustedOrigins,
+    database: drizzleAdapter(db, {
+      provider: "pg",
+      schema: { user: users, session: sessions, account: accounts, verification: verifications, twoFactor: twoFactors },
+    }),
+    advanced: { database: { generateId: "uuid" } },
+    user: {
+      additionalFields: {
+        kind: { type: "string", input: false, defaultValue: "buyer" },
+      },
+    },
+    emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
+    plugins: [
+      emailOTP({
+        otpLength: 6,
+        expiresIn: 300,
+        allowedAttempts: 3,
+        sendVerificationOTP: async ({ email: to, otp, type }) => {
+          await email.sendOtp(to, otp, type);
+        },
+      }),
+      twoFactor({ issuer: "SnapRemote" }),
+    ],
+    rateLimit: { enabled: rateLimit },
+    databaseHooks: {
+      account: {
+        update: {
+          // Covers change-password and both reset-password flows.
+          after: async (acct) => {
+            // bulk updates (later password resets) hand the hook a row count, not a row
+            if (!acct || typeof acct !== "object" || !("password" in acct) || !acct.password) return;
+            const userId = String(acct.userId);
+            const [u] = await db.select({ kind: users.kind }).from(users).where(eq(users.id, userId)).limit(1);
+            await audit({ id: userId, kind: u?.kind }, "auth.password_change", userId);
+          },
+        },
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const body = ctx.body as { email?: unknown; token?: unknown } | undefined;
+        if (ctx.path === "/sign-out" && ctx.request) {
+          // the session row is gone by the time the after hook runs; remember who is signing out
+          const s = await getSessionFromCtx(ctx).catch(() => null);
+          if (s) signingOut.set(ctx.request, s.user as { id: string; kind?: string });
+        }
+        const isEmailOtp = ctx.path.startsWith("/email-otp/") || ctx.path.startsWith("/sign-in/email-otp");
+        const isReset = ctx.path.startsWith("/forget-password") || ctx.path.startsWith("/reset-password") || ctx.path.startsWith("/request-password-reset");
+        const isSignIn = ctx.path === "/sign-in/email";
+        if (!isEmailOtp && !isReset && !isSignIn) return;
+
+        let u: { id: string; kind: string; archivedAt: Date | null } | undefined;
+        if (typeof body?.email === "string") {
+          [u] = await db
+            .select({ id: users.id, kind: users.kind, archivedAt: users.archivedAt })
+            .from(users)
+            .where(eq(sql`lower(${users.email})`, body.email.toLowerCase()))
+            .limit(1);
+        } else if (isReset && typeof body?.token === "string") {
+          const [v] = await db.select({ value: verifications.value }).from(verifications).where(eq(verifications.identifier, `reset-password:${body.token}`)).limit(1);
+          if (v) [u] = await db.select({ id: users.id, kind: users.kind, archivedAt: users.archivedAt }).from(users).where(eq(users.id, v.value)).limit(1);
+        }
+        if (u && (isReset || ctx.path === "/email-otp/reset-password")) resetting.set(ctx.request ?? (ctx as never), { id: u.id, kind: u.kind });
+        if (u?.archivedAt) throw new APIError("FORBIDDEN", { message: "Account is disabled" });
+        if (u?.kind === "staff" && (isEmailOtp || isReset)) {
+          throw new APIError("FORBIDDEN", { message: "Staff sign in with password and two-factor code" });
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.context.returned instanceof Error) return;
+        if (ctx.path === "/email-otp/reset-password" || ctx.path === "/reset-password") {
+          const who = resetting.get(ctx.request ?? (ctx as never));
+          if (who) await audit(who, "auth.password_reset", who.id);
+          return;
+        }
+        const action = AUDITED_PATHS[ctx.path];
+        if (!action) return;
+        const user = (ctx.context.newSession?.user ?? (ctx.request ? signingOut.get(ctx.request) : undefined) ?? ctx.context.session?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user) as
+          | { id: string; kind?: string }
+          | undefined;
+        if (!user) return;
+        if (action === "auth.sign_in") {
+          if (!ctx.context.newSession) return;
+          // password step of a 2FA challenge: the session is dropped, the verify step is the sign-in
+          if (ctx.path.startsWith("/sign-in/") && (ctx.context.newSession.user as { twoFactorEnabled?: boolean }).twoFactorEnabled) return;
+          // enrolment confirmation by an already signed-in user is not a sign-in
+          if (ctx.path.startsWith("/two-factor/") && (await getSessionFromCtx(ctx).catch(() => null))) return;
+        }
+        await audit(user, action, user.id);
+      }),
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
