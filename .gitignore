@@ -8,3 +8,5 @@ dist/
 .next/
 .turbo/
 *.tsbuildinfo
+test-results/
+playwright-report/
