@@ -2,14 +2,24 @@
 
 | Milestone | Scope | State |
 |---|---|---|
-| M0 | Foundations: monorepo, money, db, schemas, api skeleton, CI, images | In progress |
-| M1 | Catalog, ordering, payments, fulfillment (first sellable slice) | Not started |
-| M2 | Subscriptions, MCP, notifications, reporting | Not started |
-| Hardening | Security review, load, backups, runbooks | Not started |
+| M0 | Foundations: monorepo, money, db, schemas, api skeleton, CI, images, auth/RBAC/MCP | Done |
+| M1 | Catalog, ordering, payments, fulfillment (first sellable slice) | In progress |
+| docs/09 | v1 beta scope: 6 countries, 4 languages, IR pin + kill switch | Partly (recipients/areas/switch done) |
+| M1.5 | Occasions, recurring, support inbox, CFO daily, alerts | Not started |
+| M2 | Subscriptions, wallet, crypto rail, CFO close, referrals | Not started |
+| Hardening | Security review, load, backups, runbooks, Lighthouse/axe | Not started |
 
-## PR stack
+## Merged
+#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse.
 
-1. `m0/scaffold` - workspace, money, db, schemas, api, Docker, CI (this PR)
+## Dev box
+Deployed 2026-12-18 at 296e4d7, migrations 0000-0005 applied, e2e smoke 18/18. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
+
+## Next
+1. `m1/orders`: cart, checkout quote, orders, state machine (revenue recognition on delivered), fulfilment API, POD, tracking, reconcile cron. (in progress)
+2. Shop cart/checkout UI + ops board UI.
+3. Staff sign-in, then restore back-office mutations.
+4. E2E money path on dev.
 
 ## Follow-ups
 
