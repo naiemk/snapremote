@@ -49,6 +49,8 @@ export interface AuditSpec<I, O> {
   entityId: (input: I, output: O) => string | null;
   /** State before the change (read inside the same transaction). */
   before?: (ctx: RouteCtx<I>) => Promise<unknown>;
+  /** The handler gets the pool (not a transaction) and writes the audit row itself. */
+  manual?: boolean;
   /** Return true to write no audit row (e.g. an idempotent no-op). */
   skip?: (before: unknown, output: O) => boolean;
   after?: (output: O, input: I, ctx: RouteCtx<I>) => unknown | Promise<unknown>;
@@ -118,7 +120,8 @@ async function run(
   prepared: unknown,
   afterCommit: RouteCtx<unknown>["afterCommit"],
 ): Promise<unknown> {
-  if (!impl.audit) return impl.handler({ input, principal: env.principal, db: env.db, prepared, afterCommit });
+  // manual: the handler commits its own audit row inside its own transactions (money routes that call a provider).
+  if (!impl.audit || impl.audit.manual) return impl.handler({ input, principal: env.principal, db: env.db, prepared, afterCommit });
   const audit = impl.audit;
   return env.db.transaction(async (tx) => {
     const ctx = { input, principal: env.principal, db: tx, prepared, afterCommit };
@@ -149,7 +152,14 @@ export function registerRestRoutes(app: FastifyInstance, impls: RouteImpl[], db:
       preHandler: requireScope(def.scope),
       ...(impl.bodyLimit ? { bodyLimit: impl.bodyLimit } : {}),
       handler: async (req) => {
-        const raw = { ...(req.query as object), ...(def.method === "GET" || def.method === "DELETE" ? {} : ((req.body as object) ?? {})), ...(req.params as object) };
+        const mutating = def.method !== "GET" && def.method !== "DELETE";
+        const idem = mutating ? req.headers["idempotency-key"] : undefined;
+        const raw = {
+          ...(req.query as object),
+          ...(mutating ? ((req.body as object) ?? {}) : {}),
+          ...(typeof idem === "string" ? { idempotencyKey: idem } : {}),
+          ...(req.params as object),
+        };
         return (await invoke(impl, { db, principal: req.principal ?? null }, raw)) as never;
       },
     });

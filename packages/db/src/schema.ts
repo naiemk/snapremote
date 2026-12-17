@@ -745,6 +745,8 @@ export const refunds = pgTable(
     reason: text("reason").notNull(),
     providerRefundId: text("provider_refund_id"),
     idempotencyKey: text("idempotency_key").notNull(),
+    /** Lease: set while a request is calling the provider for this refund, so a concurrent retry does not POST again. */
+    attemptAt: timestamp("attempt_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

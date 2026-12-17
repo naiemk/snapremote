@@ -3,6 +3,7 @@ import { buildApp } from "./app.js";
 import { DEV_AUTH_SECRET, loadConfig } from "./config.js";
 import { DevEmailSender, DevMailbox, SmtpEmailSender, type EmailSender, type MailSender } from "./auth/email.js";
 import { seedBootstrapAdmin } from "./seed.js";
+import { railsFromEnv } from "./payments/rails.js";
 import { startWorker } from "./worker.js";
 
 const config = loadConfig();
@@ -20,6 +21,7 @@ const app = await buildApp({
   mailbox,
   trustedOrigins: config.TRUSTED_ORIGINS,
   trustProxy: config.TRUST_PROXY,
+  rails: railsFromEnv({ ...process.env, PAYPAL_ENV: config.PAYPAL_ENV }, { allowFake: config.DEV_MODE }),
 });
 if (config.BOOTSTRAP_ADMIN_EMAIL && config.BOOTSTRAP_ADMIN_PASSWORD) {
   const r = await seedBootstrapAdmin(db, config.BOOTSTRAP_ADMIN_EMAIL, config.BOOTSTRAP_ADMIN_PASSWORD, app.log);

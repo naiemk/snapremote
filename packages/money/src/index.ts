@@ -102,3 +102,16 @@ export function format(m: Money, locale: string): string {
   // Intl.NumberFormat accepts decimal strings and formats them exactly.
   return nf.format(toDecimalString(m) as unknown as number);
 }
+
+/** Parses an exact decimal string ("12.05", "-3", "7.1") into minor units. Rejects more fractional digits than the currency allows. */
+export function fromDecimalString(s: string, currency: Currency): Money {
+  const m = /^(-)?(\d+)(?:\.(\d+))?$/.exec(s.trim());
+  if (!m) throw new RangeError(`Invalid decimal amount: ${s}`);
+  const e = exponent(currency);
+  const frac = m[3] ?? "";
+  if (frac.length > e) {
+    if (/[1-9]/.test(frac.slice(e))) throw new RangeError(`Too many decimals for ${currency}: ${s}`);
+  }
+  const minor = BigInt(m[2] + frac.slice(0, e).padEnd(e, "0"));
+  return { amountMinor: m[1] ? -minor : minor, currency };
+}

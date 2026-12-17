@@ -15,6 +15,8 @@ import { generateToken } from "../auth/tokens.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { notificationRoutes } from "./notifications.js";
+import { ledgerRouteImpls } from "./ledger.js";
+import { paymentRouteImpls } from "./payments.js";
 import { catalogRouteImpls } from "./catalog.js";
 import { areaRoutes } from "./areas.js";
 import { recipientRoutes } from "./recipients.js";
@@ -127,6 +129,8 @@ export const routeImpls: RouteImpl[] = [
   }),
 
   ...notificationRoutes,
+  ...paymentRouteImpls,
+  ...ledgerRouteImpls,
   ...recipientRoutes,
   ...areaRoutes,
 ];

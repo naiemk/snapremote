@@ -65,3 +65,19 @@ describe("money", () => {
     );
   });
 });
+
+import { fromDecimalString as fds } from "./index.js";
+describe("fromDecimalString", () => {
+  it("parses exactly", () => {
+    expect(fds("12.05", "USD").amountMinor).toBe(1205n);
+    expect(fds("7.1", "USD").amountMinor).toBe(710n);
+    expect(fds("-3", "USD").amountMinor).toBe(-300n);
+    expect(fds("1000", "IRR").amountMinor).toBe(1000n);
+    expect(fds("1.500", "USD").amountMinor).toBe(150n);
+  });
+  it("rejects garbage and excess precision", () => {
+    expect(() => fds("1.005", "USD")).toThrow();
+    expect(() => fds("abc", "USD")).toThrow();
+    expect(() => fds("1e3", "USD")).toThrow();
+  });
+});

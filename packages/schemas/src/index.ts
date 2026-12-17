@@ -37,6 +37,9 @@ export const ALL_SCOPES = [
   "orders:write",
   "customers:read",
   "finance:read",
+  "payments:read",
+  "payments:refund",
+  "ledger:read",
   "alerts:read",
   "alerts:write",
   "notifications:read",
@@ -57,10 +60,10 @@ export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
   admin: ALL_SCOPES,
   ops: [
     "countries:read", "areas:read", "areas:write", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
-    "vendors:write", "orders:read", "orders:write", "customers:read", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "reports:read",
+    "vendors:write", "orders:read", "orders:write", "customers:read", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "reports:read", "payments:read",
   ],
-  finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "orders:read", "reports:read", "audit:read"],
-  support: ["countries:read", "orders:read", "customers:read", "alerts:read", "fulfillment:read", "notifications:read"],
+  finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "ledger:read", "orders:read", "reports:read", "audit:read"],
+  support: ["countries:read", "orders:read", "customers:read", "alerts:read", "fulfillment:read", "notifications:read", "payments:read"],
 };
 
 export function scopesForRoles(roles: readonly string[]): Scope[] {
@@ -205,6 +208,7 @@ export const problemSchema = z.object({
 export type Problem = z.infer<typeof problemSchema>;
 export * from "./commerce.js";
 export * from "./notifications.js";
+export * from "./payments.js";
 export * from "./addresses.js";
 export * from "./recipients.js";
 export * from "./areas.js";

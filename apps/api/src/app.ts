@@ -19,6 +19,8 @@ import { registerMcp } from "./mcp.js";
 import { registerMediaHttp } from "./media-http.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
+import { configureRails, getRails, railsFromEnv, type Rails } from "./payments/rails.js";
+import { registerPaymentWebhooks } from "./payments/webhook.js";
 
 export interface AppDeps {
   db: Db;
@@ -40,6 +42,8 @@ export interface AppDeps {
   emailSender?: EmailSender;
   /** Dev mailbox to share with a worker running in the same process. */
   mailbox?: DevMailbox;
+  /** Payment rails. Default: PayPal when PAYPAL_CLIENT_ID is set, else the fake rail. */
+  rails?: Rails;
 }
 
 export async function buildApp({
@@ -54,9 +58,14 @@ export async function buildApp({
   trustedOrigins,
   emailSender,
   mailbox = new DevMailbox(),
+  rails,
 }: AppDeps): Promise<FastifyInstance> {
   if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
   if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
+  // The fake rail accepts a public webhook secret: it may only exist in devMode/tests.
+  rails ??= railsFromEnv(process.env, { allowFake: devMode });
+  if (!devMode && (rails.has("fake") || rails.defaultRail === "fake")) throw new Error("the fake payment rail is only allowed in devMode");
+  configureRails(rails);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -123,6 +132,7 @@ export async function buildApp({
     });
   }
 
+  await registerPaymentWebhooks(app, db, getRails, { devMode });
   await registerMediaHttp(app, db);
   if (rateLimit) {
     // Public confirm endpoints take a guessable-in-theory secret: cap attempts per client IP (token bucket, in memory).

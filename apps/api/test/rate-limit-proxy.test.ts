@@ -7,8 +7,12 @@ vi.hoisted(() => {
   process.env.NODE_ENV = "production";
 });
 const { buildApp } = await import("../src/app.js");
+const { PayPalRail } = await import("../src/payments/paypal.js");
+const { Rails } = await import("../src/payments/rails.js");
+
 
 const BASE = "http://localhost:3000";
+const rails = new Rails([new PayPalRail({ clientId: "i", clientSecret: "s", webhookId: "w", env: "sandbox", fetch: (async () => new Response("{}")) as unknown as typeof fetch })], "paypal");
 const dummy = createDb("postgres://u:p@127.0.0.1:1/none");
 afterAll(() => dummy.close().catch(() => undefined));
 
@@ -29,6 +33,7 @@ describe("rate limit per client behind a proxy", () => {
       baseUrl: BASE,
       authSecret: "x".repeat(40),
       emailSender: { sendOtp: async () => undefined },
+      rails,
       rateLimit: true,
       trustProxy: 1,
     });
@@ -46,6 +51,7 @@ describe("rate limit per client behind a proxy", () => {
       baseUrl: BASE,
       authSecret: "x".repeat(40),
       emailSender: { sendOtp: async () => undefined },
+      rails,
       rateLimit: true,
     });
     for (let i = 0; i < 5; i++) await hit(app, "198.51.100.1");
