@@ -1,0 +1,80 @@
+# SnapRemote dev box. Images built by GitHub Actions (main). Secrets in .env (server only).
+name: snapremote
+services:
+  sr-postgres:
+    image: postgres:17-alpine
+    container_name: sr-postgres
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: snapremote
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: snapremote
+    command: ["postgres", "-c", "shared_buffers=48MB", "-c", "max_connections=40"]
+    volumes:
+      - sr-pgdata:/var/lib/postgresql/data
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U snapremote"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+
+  sr-api:
+    image: ghcr.io/naiemk/snapremote-api:${SR_TAG:-main}
+    container_name: sr-api
+    restart: unless-stopped
+    mem_limit: 320m
+    depends_on:
+      sr-postgres:
+        condition: service_healthy
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://snapremote:${POSTGRES_PASSWORD}@sr-postgres:5432/snapremote
+      PORT: "3000"
+      ROLE: api,worker
+      DEV_MODE: "1"
+      DEV_MAILBOX: "1"
+      TRUST_PROXY: "1"
+      NODE_OPTIONS: --max-old-space-size=200
+    command: ["sh", "-c", "node dist/migrate.js && node dist/main.js"]
+    volumes:
+      - ./uploads:/data/uploads
+    networks: [internal, vps-edge]
+
+  sr-shop:
+    image: ghcr.io/naiemk/snapremote-shop:${SR_TAG:-main}
+    container_name: sr-shop
+    restart: unless-stopped
+    mem_limit: 200m
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      API_URL: http://sr-api:3000
+      PUBLIC_API_URL: https://api.snapremote.57-131-150-182.sslip.io
+      NODE_OPTIONS: --max-old-space-size=128
+    depends_on: [sr-api]
+    networks: [internal, vps-edge]
+
+  sr-backoffice:
+    image: ghcr.io/naiemk/snapremote-backoffice:${SR_TAG:-main}
+    container_name: sr-backoffice
+    restart: unless-stopped
+    mem_limit: 200m
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      API_URL: https://api.snapremote.57-131-150-182.sslip.io
+      INTERNAL_API_URL: http://sr-api:3000
+      NODE_OPTIONS: --max-old-space-size=128
+    depends_on: [sr-api]
+    networks: [internal, vps-edge]
+
+volumes:
+  sr-pgdata:
+
+networks:
+  internal: {}
+  vps-edge:
+    external: true

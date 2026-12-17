@@ -7,7 +7,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: { viewport: { width: 360, height: 740 } },
-  webServer: [
+  // Against a deployed box (E2E_DOMAIN set) nothing is started locally.
+  webServer: process.env.E2E_DOMAIN ? undefined : [
     { command: "pnpm --dir ../shop start", url: "http://localhost:3100/healthz", reuseExistingServer: !process.env.CI, timeout: 60_000 },
     { command: "pnpm --dir ../backoffice start", url: "http://localhost:3101/healthz", reuseExistingServer: !process.env.CI, timeout: 60_000 },
   ],
