@@ -34,3 +34,14 @@ describe("rbac", () => {
     expect(routeName({ method: "GET", path: "/x", name: "n" })).toBe("n");
   });
 });
+
+describe("commerce schemas", () => {
+  it("rejects unbalanced journal entries and floats", async () => {
+    const { journalEntryInputSchema, moneySchema } = await import("./commerce.js");
+    const line = (d: number, c: number) => ({ accountCode: "1000", debitMinor: d, creditMinor: c, currency: "USD" });
+    const base = { postingKey: "k", sourceType: "payment", sourceId: "1" };
+    expect(journalEntryInputSchema.safeParse({ ...base, lines: [line(100, 0), line(0, 100)] }).success).toBe(true);
+    expect(journalEntryInputSchema.safeParse({ ...base, lines: [line(100, 0), line(0, 99)] }).success).toBe(false);
+    expect(moneySchema.safeParse({ amountMinor: 1.5, currency: "USD" }).success).toBe(false);
+  });
+});
