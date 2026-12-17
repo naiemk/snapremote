@@ -1,0 +1,42 @@
+import type { RecipientDto, ServiceCheck } from "@snapremote/schemas"
+
+/** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
+export class ApiFail extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
+    super(message)
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "include",
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {}
+  if (!res.ok) {
+    const err = data as { code?: string; detail?: string; title?: string; issues?: unknown }
+    throw new ApiFail(res.status, err.code ?? "error", err.detail ?? err.title ?? res.statusText, err.issues)
+  }
+  return data as T
+}
+
+export type PinInput = { lat?: number; lng?: number; pinAccuracyM?: number }
+export type AddressPayload = { countryCode: string; fields: Record<string, string> } & PinInput
+
+export const api = {
+  listRecipients: () => call<{ recipients: RecipientDto[]; unavailableCount: number }>("GET", "/v1/recipients"),
+  getRecipient: (id: string) => call<RecipientDto>("GET", `/v1/recipients/${id}`),
+  createRecipient: (b: { name: string; phone?: string | null; countryCode: string }) => call<RecipientDto>("POST", "/v1/recipients", b),
+  updateRecipient: (id: string, b: { name?: string; phone?: string | null }) => call<RecipientDto>("PATCH", `/v1/recipients/${id}`, b),
+  deleteRecipient: (id: string) => call<unknown>("DELETE", `/v1/recipients/${id}`),
+  createAddress: (rid: string, b: AddressPayload) => call<{ id: string }>("POST", `/v1/recipients/${rid}/addresses`, b),
+  updateAddress: (id: string, b: Partial<AddressPayload>) => call<{ id: string }>("PATCH", `/v1/addresses/${id}`, b),
+  deleteAddress: (id: string) => call<unknown>("DELETE", `/v1/addresses/${id}`),
+  serviceArea: (id: string) => call<ServiceCheck>("GET", `/v1/addresses/${id}/service-area`),
+  confirmLink: (id: string) => call<{ token: string; path: string; expiresAt: string }>("POST", `/v1/addresses/${id}/confirm-link`),
+  getConfirm: (token: string) => call<{ recipientName: string; countryCode: string; fields: Record<string, string>; lat: number | null; lng: number | null; mapPin: "none" | "recommended" | "required"; expiresAt: string }>("POST", "/v1/confirm/lookup", { token }),
+  submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", "/v1/confirm", { ...b, token }),
+}
