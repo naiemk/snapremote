@@ -45,7 +45,7 @@ export function LangCurrencySwitcher() {
 export default function ShopLayout() {
   const { cartCount, t } = useApp()
   const { pathname } = useLocation()
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   const nav = [
     { to: "/shop", icon: Home, label: t("Home", "خانه"), end: true },
     { to: "/shop/search", icon: LayoutGrid, label: t("Shop", "فروشگاه") },

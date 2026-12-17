@@ -59,7 +59,7 @@ export default function AdminLayout() {
   const nav = useNavigate()
   const [open, setOpen] = useState(false)
   const { lang } = useApp()
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key === "k" && (e.metaKey || e.ctrlKey)) {

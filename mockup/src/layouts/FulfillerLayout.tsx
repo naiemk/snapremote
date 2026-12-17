@@ -9,7 +9,7 @@ import { MockBanner } from "./MockBanner"
 export default function FulfillerLayout() {
   const { pathname } = useLocation()
   const [offline, setOffline] = useState(false)
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   return (
     <div className="min-h-svh bg-ink-900/5">
       <MockBanner />

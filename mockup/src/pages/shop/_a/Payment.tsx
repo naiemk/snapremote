@@ -16,7 +16,7 @@ const ADDR = "0x7a3F9c21B4e8D05a6C1f2E9b84A0d3c5E7f19B26"
 
 export function CardPanel({ onValid }: { onValid?: (v: boolean) => void }) {
   const [saved, setSaved] = useState("4242")
-  useEffect(() => onValid?.(true), [onValid])
+  useEffect(() => { onValid?.(true) }, [onValid])
   return (
     <div className="space-y-3 rounded-xl border border-line-200 bg-white p-4">
       <RadioGroup value={saved} onValueChange={setSaved} className="gap-2">
