@@ -18,11 +18,13 @@ describe("schemas", () => {
 import { ALL_SCOPES, HUMAN_ONLY_SCOPES, ROLE_PERMISSIONS, STAFF_ROLES, hasScope, routeName, scopesForRoles } from "./index.js";
 
 describe("rbac", () => {
-  it("admin holds every scope; others never hold human-only scopes", () => {
+  it("admin holds every scope; only admin manages staff; human-only scopes are real scopes", () => {
     expect(scopesForRoles(["admin"]).sort()).toEqual([...ALL_SCOPES].sort());
-    for (const r of STAFF_ROLES.filter((x) => x !== "admin")) {
-      for (const s of HUMAN_ONLY_SCOPES) expect(ROLE_PERMISSIONS[r]).not.toContain(s);
-    }
+    for (const r of STAFF_ROLES.filter((x) => x !== "admin")) expect(ROLE_PERMISSIONS[r]).not.toContain("staff:manage");
+    // Human-only means "never mintable into a token" (checked in auth-mcp tests), not "admin-only":
+    // finance publishes prices as a signed-in human.
+    expect(ROLE_PERMISSIONS.finance).toContain("pricing:publish");
+    for (const s of HUMAN_ONLY_SCOPES) expect(ALL_SCOPES).toContain(s);
   });
   it("hasScope", () => {
     expect(hasScope([], "public")).toBe(true);
