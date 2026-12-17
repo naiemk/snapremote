@@ -1,7 +1,13 @@
+import Link from "next/link"
 import { PlaceholderPage } from "../../components/page"
 import { getT } from "../../lib/locale"
 
 export default async function Page() {
   const { t } = await getT()
-  return <PlaceholderPage title={t("shop.account.title")} body={t("shop.account.body")} />
+  return (
+    <div className="space-y-4">
+      <PlaceholderPage title={t("shop.account.title")} body={t("shop.account.body")} />
+      <Link href="/recipients" className="inline-block text-sm font-medium text-brand-700 underline">{t("rcp.title")}</Link>
+    </div>
+  )
 }
