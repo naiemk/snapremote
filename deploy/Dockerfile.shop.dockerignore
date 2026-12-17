@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+.git
+mockup
+docs
+work-items
+.env*

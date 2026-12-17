@@ -33,5 +33,31 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
 
+  sr-shop:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.shop
+    mem_limit: 200m
+    environment:
+      PORT: "3000"
+      API_URL: http://sr-api:3000
+    depends_on:
+      - sr-api
+    ports:
+      - "127.0.0.1:3100:3000"
+
+  sr-backoffice:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.backoffice
+    mem_limit: 200m
+    environment:
+      PORT: "3000"
+      API_URL: http://localhost:3000
+    depends_on:
+      - sr-api
+    ports:
+      - "127.0.0.1:3101:3000"
+
 volumes:
   sr-pgdata:

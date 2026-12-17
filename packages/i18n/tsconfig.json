@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "module": "ESNext", "moduleResolution": "Bundler", "resolveJsonModule": true, "declaration": false, "sourceMap": false },
+  "include": ["src"]
+}
