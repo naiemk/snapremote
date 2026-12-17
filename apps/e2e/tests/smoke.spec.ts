@@ -2,11 +2,17 @@ import { expect, test } from "@playwright/test"
 
 const LANGS = ["en", "sv", "fa", "tr"] as const
 // *.localhost resolves to loopback in Chromium, so Host-based routing is exercised for real.
+// E2E_DOMAIN=snapremote.57-131-150-182.sslip.io runs against a deployed box (https://{shop,admin,ops}.<domain>).
+const D = process.env.E2E_DOMAIN
+const SHOP = D ? `https://shop.${D}` : "http://localhost:3100"
+const ADMIN = D ? `https://admin.${D}` : "http://admin.localhost:3101"
+const OPS = D ? `https://ops.${D}` : "http://ops.localhost:3101"
+const BO = D ? ADMIN : "http://localhost:3101"
 const TARGETS = [
-  { name: "shop", urls: ["http://localhost:3100/", "http://localhost:3100/cart", "http://localhost:3100/onboarding", "http://localhost:3100/policies/refunds"] },
-  { name: "admin", urls: ["http://admin.localhost:3101/", "http://admin.localhost:3101/admin/countries"] },
-  { name: "ops", urls: ["http://ops.localhost:3101/", "http://ops.localhost:3101/ops/support"] },
-  { name: "sign-in", urls: ["http://localhost:3101/sign-in"] },
+  { name: "shop", urls: [`${SHOP}/`, `${SHOP}/cart`, `${SHOP}/onboarding`, `${SHOP}/policies/refunds`] },
+  { name: "admin", urls: [`${ADMIN}/`, `${ADMIN}/admin/countries`] },
+  { name: "ops", urls: [`${OPS}/`, `${OPS}/ops/support`] },
+  { name: "sign-in", urls: [`${BO}/sign-in`] },
 ]
 
 for (const target of TARGETS) {
@@ -30,13 +36,13 @@ for (const target of TARGETS) {
 }
 
 test("healthz", async ({ request }) => {
-  for (const u of ["http://localhost:3100/healthz", "http://localhost:3101/healthz"]) {
+  for (const u of [`${SHOP}/healthz`, `${BO}/healthz`]) {
     expect((await request.get(u)).ok()).toBe(true)
   }
 })
 
 test("admin host rewrites to /admin and ops host to /ops", async ({ page }) => {
-  await page.goto("http://admin.localhost:3101/")
-  await page.goto("http://ops.localhost:3101/?lang=en")
+  await page.goto(`${ADMIN}/`)
+  await page.goto(`${OPS}/?lang=en`)
   await expect(page.locator("h1")).toHaveText("Orders board")
 })
