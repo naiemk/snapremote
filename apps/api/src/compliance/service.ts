@@ -10,7 +10,7 @@ import { bestMatch, nameTokens, normalizeName, skeleton, type ListEntry } from "
 export const COMPLIANCE_KEY = "compliance.limits";
 export const LIVE_MODE_KEY = "payments.live_mode";
 
-export const DEFAULT_COMPLIANCE: ComplianceSettings = { requireAttestation: false, perOrderMinor: {}, periodDays: 30, perBuyerPeriodMinor: {}, perRecipientPeriodMinor: {} };
+export const DEFAULT_COMPLIANCE: ComplianceSettings = { requireAttestation: false, requiredPolicyKinds: ["terms", "privacy", "refunds", "attestation"], perOrderMinor: {}, periodDays: 30, perBuyerPeriodMinor: {}, perRecipientPeriodMinor: {} };
 
 export async function loadComplianceSettings(db: Pick<DbExec, "select">): Promise<ComplianceSettings> {
   const [row] = await db.select().from(settings).where(eq(settings.key, COMPLIANCE_KEY)).limit(1);
@@ -55,12 +55,18 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
     if (blocked.length) throw new ApiError(422, "restricted_item", `This item cannot be ordered through the shop: ${[...new Set(blocked.map((b) => b.slug))].join(", ")}`);
   }
   const s = await loadComplianceSettings(db);
-  if (s.requireAttestation) {
-    const [att] = (await currentPolicies(db)).filter((p) => p.kind === "attestation");
-    // Fail closed: required but nothing published to accept means nobody can check out.
-    if (!att) throw new ApiError(422, "attestation_required", "The order declaration is required but not available yet; checkout is paused");
-    const [ok] = await db.select({ id: policyAcceptances.id }).from(policyAcceptances).where(and(eq(policyAcceptances.userId, uid), eq(policyAcceptances.kind, "attestation"), eq(policyAcceptances.version, att.version))).limit(1);
-    if (!ok) throw new ApiError(422, "attestation_required", "Please confirm the order declaration before checking out");
+  const current = await currentPolicies(db);
+  const required = new Set<string>(s.requiredPolicyKinds);
+  if (s.requireAttestation) required.add("attestation");
+  // Fail closed for the attestation when required but nothing is published to accept; other kinds are skipped until published.
+  if (s.requireAttestation && !current.some((p) => p.kind === "attestation")) throw new ApiError(422, "attestation_required", "The order declaration is required but not available yet; checkout is paused");
+  const targets = current.filter((p) => required.has(p.kind));
+  if (targets.length) {
+    const accepted = await db.select({ kind: policyAcceptances.kind, version: policyAcceptances.version }).from(policyAcceptances).where(and(eq(policyAcceptances.userId, uid), inArray(policyAcceptances.kind, targets.map((p) => p.kind))));
+    const have = new Set(accepted.map((a) => `${a.kind}:${a.version}`));
+    const missing = targets.filter((p) => !have.has(`${p.kind}:${p.version}`)).map((p) => p.kind);
+    if (missing.length === 1 && missing[0] === "attestation") throw new ApiError(422, "attestation_required", "Please confirm the order declaration before checking out");
+    if (missing.length) throw new ApiError(422, "policies_required", `Please accept the current ${missing.join(", ")} before checking out`);
   }
   const cur = body.currency;
   const perOrder = s.perOrderMinor[cur];

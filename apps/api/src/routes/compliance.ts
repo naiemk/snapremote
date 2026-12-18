@@ -4,6 +4,7 @@ import {
   getLiveModeRoute,
   GATE_CHECKLIST,
   importSanctionsListRoute,
+  listHeldOrdersRoute,
   listMyPolicyAcceptancesRoute,
   listPoliciesRoute,
   listSanctionsListsRoute,
@@ -17,7 +18,7 @@ import {
   type PolicyKind,
   type ScreeningHitDto,
 } from "@snapremote/schemas";
-import { orders, policyAcceptances, policyVersions, products, sanctionsEntries, screeningChecks, settings } from "@snapremote/db";
+import { orders, users, policyAcceptances, policyVersions, products, sanctionsEntries, screeningChecks, settings } from "@snapremote/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -50,6 +51,22 @@ function userId(p: Principal | null): string {
 }
 
 export const complianceRouteImpls: RouteImpl[] = [
+  implement(listHeldOrdersRoute, {
+    tags: ["compliance"],
+    handler: async ({ db, input }) => {
+      const open = sql<number>`(select count(*) from ${screeningChecks} sc where sc.order_id = ${orders.id} and sc.status = 'open')::int`;
+      const rows = await db
+        .select({ id: orders.id, ref: orders.ref, userId: orders.userId, email: users.email, total: orders.totalMinor, currency: orders.currency, createdAt: orders.createdAt, open })
+        .from(orders)
+        .innerJoin(users, eq(users.id, orders.userId))
+        .where(eq(orders.complianceHold, true))
+        .orderBy(desc(orders.createdAt))
+        .limit(input.limit)
+        .offset(input.offset);
+      return { orders: rows.map((r) => ({ orderId: r.id, orderRef: r.ref, buyerId: r.userId, buyerEmail: r.email, totalMinor: r.total === null ? null : Number(r.total), currency: r.currency, createdAt: r.createdAt.toISOString(), openHitCount: r.open })) };
+    },
+  }),
+
   // ---- screening ----
   implement(listScreeningHitsRoute, {
     tags: ["compliance"],
@@ -141,8 +158,8 @@ export const complianceRouteImpls: RouteImpl[] = [
   implement(updateComplianceSettingsRoute, {
     tags: ["compliance"],
     handler: async ({ db, input }) => {
-      const { requireAttestation, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor } = input;
-      const next = { requireAttestation, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor };
+      const { requireAttestation, requiredPolicyKinds, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor } = input;
+      const next = { requireAttestation, requiredPolicyKinds, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor };
       await db.insert(settings).values({ key: COMPLIANCE_KEY, value: next }).onConflictDoNothing();
       await db.select().from(settings).where(eq(settings.key, COMPLIANCE_KEY)).for("update");
       await saveComplianceSettings(db, next);

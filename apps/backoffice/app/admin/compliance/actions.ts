@@ -46,6 +46,7 @@ export async function saveLimits(_: ActionResult, fd: FormData) {
     const cur = await apiJson<ComplianceSettings>("GET", "/v1/admin/compliance/settings")
     await apiJson("PUT", "/v1/admin/compliance/settings", {
       requireAttestation: fd.get("requireAttestation") === "on",
+      requiredPolicyKinds: cur.requiredPolicyKinds,
       perOrderMinor: usd(fd, "perOrder", cur.perOrderMinor),
       perBuyerPeriodMinor: usd(fd, "perBuyer", cur.perBuyerPeriodMinor),
       perRecipientPeriodMinor: usd(fd, "perRecipient", cur.perRecipientPeriodMinor),

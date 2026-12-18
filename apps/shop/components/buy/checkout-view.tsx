@@ -103,7 +103,7 @@ function Checkout({ locale }: { locale: Locale }) {
       await finish(r.order.id)
     } catch (e) {
       if (e instanceof ApiFail && e.status < 500) key.current = null
-      if (e instanceof ApiFail && e.code === "attestation_required") void loadPolicies()
+      if (e instanceof ApiFail && (e.code === "attestation_required" || e.code === "policies_required")) void loadPolicies()
       setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.payError"))
     } finally { setBusy(false) }
   }
