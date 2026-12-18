@@ -109,3 +109,22 @@ test("operator refunds part of a paid order and finance sees a balanced ledger",
   }
   await ctx.close()
 })
+
+// CFO daily view: reachable from /admin/finance, renders for a date range, and an empty far-past range shows the empty state.
+test("finance opens the CFO daily view and changes the date range", async ({ page }) => {
+  test.setTimeout(120_000)
+  skipOrFail(!email || !password || !secret, "E2E_STAFF_* not set")
+  await signIn(page, admin)
+  await page.goto(`${admin}/admin/finance`)
+  skipOrFail(/forbidden/.test(page.url()), "staff account lacks ledger:read")
+  if (/forbidden/.test(page.url())) return
+  await page.getByTestId("cfo-daily-link").click()
+  await expect(page).toHaveURL(/\/admin\/finance\/daily/)
+  await expect(page.getByTestId("cfo-range")).toBeVisible()
+  await expect(page.getByTestId("cfo-pending")).toBeVisible()
+  await page.locator('input[name="from"]').fill("2000-01-01")
+  await page.locator('input[name="to"]').fill("2000-01-31")
+  await page.getByTestId("cfo-range").locator('button[type="submit"]').click()
+  await expect(page).toHaveURL(/from=2000-01-01&to=2000-01-31/)
+  await expect(page.getByTestId("cfo-empty")).toBeVisible()
+})
