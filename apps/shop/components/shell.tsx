@@ -36,6 +36,7 @@ export async function Shell({ children }: { children: ReactNode }) {
       <main className="mx-auto max-w-6xl px-4 pt-4 pb-28 md:pb-12">
         {children}
         <footer className="mt-10 flex flex-wrap gap-x-4 gap-y-1 border-t border-line-200 pt-4 text-xs text-ink-600">
+          <Link href="/search">{t("nav.search")}</Link>
           <Link href="/onboarding">{t("nav.howItWorks")}</Link>
           <Link href="/policies/refunds">{t("nav.refunds")}</Link>
         </footer>

@@ -144,7 +144,9 @@ export async function buildApp({
     const CAP = 20;
     const PER_MS = 60_000 / CAP; // one attempt every 3 s sustained, bursts of 20
     app.addHook("onRequest", async (req, reply) => {
-      if (!req.url.startsWith("/v1/confirm")) return;
+      // Also anonymous "request a product" posts, so the staff queue cannot be flooded.
+      const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests"));
+      if (!limited) return;
       const now = Date.now();
       const b = bucket.get(req.ip) ?? { tokens: CAP, at: now };
       b.tokens = Math.min(CAP, b.tokens + (now - b.at) / PER_MS);

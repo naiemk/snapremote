@@ -1588,3 +1588,63 @@ export const referrals = pgTable(
     check("referrals_reward_chk", sql`(${t.state} <> 'rewarded' or (${t.rewardMinor} is not null and ${t.rewardOrderId} is not null and ${t.rewardWalletTxId} is not null)) and (${t.rewardMinor} is null or ${t.rewardMinor} > 0)`),
   ],
 );
+
+/** Normalised searchable text per product (all approved names + slug), rebuilt lazily when a product or translation changes. */
+export const productSearchIndex = pgTable("product_search_index", {
+  productId: uuid("product_id").primaryKey().references(() => products.id, { onDelete: "cascade" }),
+  doc: text("doc").notNull(),
+  indexedAt: timestamp("indexed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Staff-managed synonyms and transliterations (e.g. "apple" = "سیب" = "sib"). Both sides are stored normalised. */
+export const searchSynonyms = pgTable(
+  "search_synonyms",
+  {
+    id: id(),
+    term: text("term").notNull(),
+    alias: text("alias").notNull(),
+    kind: text("kind").notNull().default("synonym"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("search_synonyms_pair_uq").on(t.term, t.alias),
+    index("search_synonyms_alias_idx").on(t.alias),
+    check("search_synonyms_kind_chk", sql`${t.kind} in ('synonym','transliteration')`),
+    check("search_synonyms_distinct_chk", sql`${t.term} <> ${t.alias}`),
+  ],
+);
+
+/** Queries that returned results, counted per country: feeds "popular searches". */
+export const searchQueries = pgTable(
+  "search_queries",
+  {
+    countryCode: char("country_code", { length: 2 }).notNull(),
+    query: text("query").notNull(),
+    hits: integer("hits").notNull().default(1),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.countryCode, t.query] }), index("search_queries_popular_idx").on(t.countryCode, t.hits)],
+);
+
+/** "Request a product": what buyers could not find. Staff triage them. */
+export const productRequests = pgTable(
+  "product_requests",
+  {
+    id: id(),
+    countryCode: char("country_code", { length: 2 }).notNull(),
+    locale: text("locale").notNull().default("en"),
+    text: text("text").notNull(),
+    details: text("details"),
+    contact: text("contact"),
+    userId: uuid("user_id").references(() => users.id),
+    status: text("status").notNull().default("open"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    resolvedAt: ts("resolved_at"),
+  },
+  (t) => [
+    uniqueIndex("product_requests_idem_uq").on(t.idempotencyKey),
+    index("product_requests_status_idx").on(t.status, t.createdAt),
+    check("product_requests_status_chk", sql`${t.status} in ('open','done','declined')`),
+  ],
+);
