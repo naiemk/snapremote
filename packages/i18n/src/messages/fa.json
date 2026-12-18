@@ -1176,5 +1176,15 @@
   "bo.compliance.fulfiller": "شرایط تأمین‌کننده امضا شد",
   "bo.compliance.openGate": "باز کردن دروازه",
   "bo.compliance.closeGate": "بستن دروازه",
-  "bo.compliance.gateNoAccess": "فقط مدیر پرداخت می‌تواند دروازه را تغییر دهد."
+  "bo.compliance.gateNoAccess": "فقط مدیر پرداخت می‌تواند دروازه را تغییر دهد.",
+  "compliance.checkout.title": "پیش از پرداخت",
+  "compliance.checkout.intro": "برای ثبت سفارش، لطفاً موارد زیر را مرور و تأیید کنید.",
+  "compliance.accept.refunds": "سیاست بازپرداخت را خوانده‌ام",
+  "compliance.accept.error": "تأیید شما ذخیره نشد. لطفاً دوباره تلاش کنید.",
+  "compliance.accept.needed": "برای ادامه، کادرهای بالا را علامت بزنید.",
+  "compliance.hold.title": "یک بررسی روتین و کوتاه",
+  "compliance.hold.body": "در حال انجام یک بررسی روتین روی این سفارش هستیم. پس از پایان، پیوند پرداخت را برایتان ایمیل می‌کنیم؛ نیازی به اقدام شما نیست.",
+  "compliance.hold.badge": "در حال بررسی روتین",
+  "compliance.hold.short": "بررسی روتین در جریان است. پیوند پرداخت را ایمیل می‌کنیم.",
+  "compliance.hold.payBlocked": "این سفارش در حال بررسی روتین است. پیوند پرداخت را ایمیل می‌کنیم؛ نیازی به اقدام نیست."
 }

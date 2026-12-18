@@ -1,4 +1,4 @@
-import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck, PolicyKind, PolicyVersionDto } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -59,6 +59,10 @@ export const api = {
   addCartPackage: (deliveryId: string, packagePlanId: string) => call<CartDto>("PUT", `/v1/cart/deliveries/${deliveryId}/package`, { packagePlanId }),
   removeCartPackage: (deliveryId: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${deliveryId}/package`),
   removeItem: (id: string) => call<CartDto>("DELETE", `/v1/cart/items/${id}`),
+  listPolicies: () => call<{ policies: PolicyVersionDto[] }>("GET", "/v1/policies"),
+  myPolicies: () => call<{ accepted: { kind: PolicyKind; version: string; acceptedAt: string }[]; outstanding: PolicyKind[] }>("GET", "/v1/policies/mine"),
+  /** Acceptance is naturally idempotent (one row per user, kind and version), so no key is needed. */
+  acceptPolicies: (b: { kinds: PolicyKind[]; versions?: Partial<Record<PolicyKind, string>> }) => call<{ accepted: unknown[] }>("POST", "/v1/policies/accept", b),
   quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
   createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" | "crypto" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),

@@ -1176,5 +1176,15 @@
   "bo.compliance.fulfiller": "Leverantörsvillkor signerade",
   "bo.compliance.openGate": "Öppna grinden",
   "bo.compliance.closeGate": "Stäng grinden",
-  "bo.compliance.gateNoAccess": "Endast en betalningsadmin kan ändra grinden."
+  "bo.compliance.gateNoAccess": "Endast en betalningsadmin kan ändra grinden.",
+  "compliance.checkout.title": "Innan du betalar",
+  "compliance.checkout.intro": "Granska och godkänn följande för att lägga din beställning.",
+  "compliance.accept.refunds": "Jag har läst återbetalningspolicyn",
+  "compliance.accept.error": "Vi kunde inte spara ditt godkännande. Försök igen.",
+  "compliance.accept.needed": "Kryssa i rutorna ovan för att fortsätta.",
+  "compliance.hold.title": "En snabb rutinkontroll",
+  "compliance.hold.body": "Vi gör en rutinkontroll av den här beställningen. Vi mejlar betalningslänken när den är klar; du behöver inte göra något.",
+  "compliance.hold.badge": "Rutinkontroll pågår",
+  "compliance.hold.short": "Rutinkontroll pågår. Vi mejlar betalningslänken.",
+  "compliance.hold.payBlocked": "Beställningen genomgår en rutinkontroll. Vi mejlar betalningslänken; du behöver inte göra något."
 }
