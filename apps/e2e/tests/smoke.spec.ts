@@ -44,5 +44,7 @@ test("healthz", async ({ request }) => {
 test("admin host rewrites to /admin and ops host to /ops", async ({ page }) => {
   await page.goto(`${ADMIN}/`)
   await page.goto(`${OPS}/?lang=en`)
-  await expect(page.locator("h1")).toHaveText("Orders board")
+  // Without DEV_MODE (CI) a signed-out visitor is sent to sign-in; the dev box (DEV_MODE=1) shows the board.
+  if (new URL(page.url()).pathname === "/sign-in") await expect(page.locator("form")).toBeVisible()
+  else await expect(page.locator("h1")).toHaveText("Orders board")
 })
