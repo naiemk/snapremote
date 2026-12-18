@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# On main, a newer push cancels the older run so an older build never overwrites the :main images.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
