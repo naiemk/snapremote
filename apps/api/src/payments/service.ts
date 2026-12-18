@@ -700,25 +700,29 @@ export async function postRevenueRecognition(tx: Tx, deliveryId: string): Promis
     .groupBy(orderItems.deliveryId);
   const items = BigInt(sums.find((x) => x.deliveryId === d.id)?.s ?? "0");
   const orderItemsTotal = sums.reduce((a, x) => a + BigInt(x.s), 0n);
-  const others = await tx.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.orderId, d.orderId), ne(deliveries.id, d.id)));
+  const others = await tx.select({ id: deliveries.id, discountMinor: deliveries.discountMinor }).from(deliveries).where(and(eq(deliveries.orderId, d.orderId), ne(deliveries.id, d.id)));
   const done = others.length
     ? await tx.select({ k: journalEntries.postingKey }).from(journalEntries).where(inArray(journalEntries.postingKey, others.map((o) => `delivery:${o.id}:recognize`)))
     : [];
   const last = done.length === others.length;
+  // A package discount belongs to its own delivery; only the rest of the order discount is split pro-rata by line value.
+  const ownTotal = others.reduce((a, o) => a + o.discountMinor, d.discountMinor);
+  let rest = order!.discountMinor - ownTotal;
+  if (rest < 0n) rest = 0n;
+  const shareOf = (own: bigint, oi: bigint) => {
+    let dd = own + (orderItemsTotal > 0n ? (rest * oi) / orderItemsTotal : 0n);
+    if (dd > oi) dd = oi;
+    return dd;
+  };
   let discount: bigint;
   if (last) {
-    // Remainder: total discount minus what earlier deliveries took. Recomputed from item totals and the pro-rata
-    // rule (what each earlier delivery used), not from their 4000 credits, which are net of pre-recognition refunds.
+    // Remainder: total discount minus what earlier deliveries took. Recomputed from item totals and the rule above
+    // (what each earlier delivery used), not from their 4000 credits, which are net of pre-recognition refunds.
     let taken = 0n;
-    for (const o of others) {
-      const oi = BigInt(sums.find((x) => x.deliveryId === o.id)?.s ?? "0");
-      let dd = orderItemsTotal > 0n ? (order!.discountMinor * oi) / orderItemsTotal : 0n;
-      if (dd > oi) dd = oi;
-      taken += dd;
-    }
+    for (const o of others) taken += shareOf(o.discountMinor, BigInt(sums.find((x) => x.deliveryId === o.id)?.s ?? "0"));
     discount = order!.discountMinor - taken;
   } else {
-    discount = orderItemsTotal > 0n ? (order!.discountMinor * items) / orderItemsTotal : 0n;
+    discount = shareOf(d.discountMinor, items);
   }
   if (discount > items) discount = items;
   if (discount < 0n) discount = 0n;

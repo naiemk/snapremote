@@ -52,6 +52,11 @@ export const cartDeliveryDtoSchema = z.object({
   giftMessage: z.string().nullable(),
   substitutionRule: substitutionRuleSchema,
   items: z.array(cartLineDtoSchema),
+  /** The package on this delivery (its weekly version resolves from the delivery date at checkout). */
+  package: z
+    .object({ planId: uuid, slug: z.string(), name: z.record(z.string(), z.string()), priceMinor: minor.nullable(), retailMinor: minor.nullable(), items: z.array(z.object({ variantId: uuid, qty: z.number().int().positive(), kind: z.enum(["core", "flexible"]) })) })
+    .nullable(),
+  /** Net of the package discount. */
   subtotalMinor: minor,
 });
 export const cartDtoSchema = z.object({
@@ -117,6 +122,8 @@ export const quoteLineSchema = z.object({
   lineTotalMinor: minor,
   priceListId: uuid,
   priceListVersion: z.number().int(),
+  /** Set when the line is part of the delivery's package. */
+  packageVersionId: uuid.nullable().optional(),
 });
 export const quoteDeliverySchema = z.object({
   cartDeliveryId: uuid,
@@ -125,6 +132,11 @@ export const quoteDeliverySchema = z.object({
   deliveryDate: date,
   windowId: uuid.nullable(),
   lines: z.array(quoteLineSchema),
+  /** Package on this delivery: its price is the lines' retail total minus packageDiscountMinor. */
+  packagePlanId: uuid.nullable().optional(),
+  packageVersionId: uuid.nullable().optional(),
+  packageDiscountMinor: minor.optional(),
+  /** Retail total of all lines, before the package discount. */
   subtotalMinor: minor,
   deliveryFeeMinor: minor,
   freeDelivery: z.boolean(),

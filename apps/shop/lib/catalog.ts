@@ -78,3 +78,13 @@ export function formatMoney(m: Money, locale: Locale): string {
   const tag = { en: "en-US", sv: "sv-SE", fa: "fa-IR", tr: "tr-TR" }[locale]
   return new Intl.NumberFormat(tag, { style: "currency", currency: m.currency }).format(major)
 }
+
+export type CatalogPackage = import("@snapremote/schemas").PublicPackage
+export async function listPackages(country: string | null, locale: Locale) {
+  if (!country) return []
+  return (await get<{ packages: CatalogPackage[] }>("/v1/packages", { country, locale }))?.packages ?? []
+}
+export async function getPackage(country: string | null, locale: Locale, slug: string) {
+  if (!country) return null
+  return get<CatalogPackage>(`/v1/packages/${encodeURIComponent(slug)}`, { country, locale })
+}

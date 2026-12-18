@@ -498,6 +498,91 @@ export const addresses = pgTable(
   ],
 );
 
+// ---- packages (migration 0019_packages) ----------------------------------------
+/** A sellable plan (size x tier x cadence). Price is per country, in that country's currency. */
+export const packagePlans = pgTable(
+  "package_plans",
+  {
+    id: id(),
+    slug: text("slug").notNull(),
+    name: jsonb("name").notNull().default(sql`'{}'::jsonb`),
+    description: jsonb("description").notNull().default(sql`'{}'::jsonb`),
+    /** single | couple | family | large */
+    size: text("size").notNull(),
+    /** basic | standard | premium */
+    tier: text("tier").notNull(),
+    /** weekly | monthly */
+    cadence: text("cadence").notNull(),
+    status: productStatus("status").notNull().default("draft"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [
+    uniqueIndex("package_plans_slug_uq").on(t.slug),
+    check("package_plans_size_chk", sql`${t.size} in ('single','couple','family','large')`),
+    check("package_plans_tier_chk", sql`${t.tier} in ('basic','standard','premium')`),
+    check("package_plans_cadence_chk", sql`${t.cadence} in ('weekly','monthly')`),
+  ],
+);
+
+export const packagePlanPrices = pgTable(
+  "package_plan_prices",
+  {
+    planId: uuid("plan_id").notNull().references(() => packagePlans.id, { onDelete: "cascade" }),
+    countryCode: text("country_code").notNull().references(() => countries.code),
+    currency: currency(),
+    priceMinor: money("price_minor"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.planId, t.countryCode] }),
+    currencyChk("package_plan_prices", t.currency),
+    check("package_plan_prices_price_chk", sql`${t.priceMinor} > 0`),
+  ],
+);
+
+/** One week's contents of a plan. A delivery date picks the published version whose week covers it. */
+export const packageVersions = pgTable(
+  "package_versions",
+  {
+    id: id(),
+    planId: uuid("plan_id").notNull().references(() => packagePlans.id),
+    /** First day (inclusive) of the 7-day window this version is delivered in. */
+    weekStart: date("week_start").notNull(),
+    status: productStatus("status").notNull().default("draft"),
+    /** "What changes this week", per locale. */
+    notes: jsonb("notes").notNull().default(sql`'{}'::jsonb`),
+    /** [{ categoryId, pct }]: share of the price flexible items may use per category. */
+    categoryBudgets: jsonb("category_budgets").notNull().default(sql`'[]'::jsonb`),
+    publishedAt: ts("published_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("package_versions_plan_week_uq").on(t.planId, t.weekStart), index("package_versions_status_idx").on(t.status, t.weekStart)],
+);
+
+export const packageItems = pgTable(
+  "package_items",
+  {
+    id: id(),
+    versionId: uuid("version_id").notNull().references(() => packageVersions.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id").notNull().references(() => productVariants.id),
+    qty: integer("qty").notNull(),
+    /** core | flexible */
+    kind: text("kind").notNull().default("core"),
+    categoryId: uuid("category_id").references(() => categories.id),
+    /** Planner input: estimated vendor cost of one unit in IRR (rials). */
+    unitCostIrr: bigint("unit_cost_irr", { mode: "bigint" }),
+  },
+  (t) => [
+    uniqueIndex("package_items_version_variant_uq").on(t.versionId, t.variantId),
+    check("package_items_qty_chk", sql`${t.qty} > 0`),
+    check("package_items_kind_chk", sql`${t.kind} in ('core','flexible')`),
+    check("package_items_cost_chk", sql`${t.unitCostIrr} is null or ${t.unitCostIrr} >= 0`),
+  ],
+);
+
 // ---- cart ---------------------------------------------------------------------
 export const carts = pgTable(
   "carts",
@@ -531,6 +616,8 @@ export const cartDeliveries = pgTable(
     windowId: uuid("window_id").references(() => deliveryWindows.id),
     giftMessage: text("gift_message"),
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
+    /** At most one package per delivery; its weekly version is resolved from the delivery date at quote time. */
+    packagePlanId: uuid("package_plan_id").references(() => packagePlans.id),
     createdAt: createdAt(),
   },
   (t) => [index("cart_deliveries_cart_idx").on(t.cartId)],
@@ -623,6 +710,8 @@ export const deliveries = pgTable(
     deliveryDate: date("delivery_date").notNull(),
     windowId: uuid("window_id").references(() => deliveryWindows.id),
     deliveryFeeMinor: money("delivery_fee_minor").default(sql`0`),
+    /** Package discount of this delivery (retail of its package lines minus the package price). */
+    discountMinor: money("discount_minor").default(sql`0`),
     currency: currency(),
     giftMessage: text("gift_message"),
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
@@ -664,6 +753,8 @@ export const orderItems = pgTable(
     lineTotalMinor: money("line_total_minor"),
     currency: currency(),
     substitutionRule: substitutionRule("substitution_rule"),
+    /** Set when the line came from a package; the order's discount carries the package price. */
+    packageVersionId: uuid("package_version_id").references(() => packageVersions.id),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1187,6 +1278,8 @@ export const subscriptions = pgTable(
     nextDate: date("next_date").notNull(),
     giftMessage: text("gift_message"),
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
+    /** Reserved: a subscription on a package plan (wired in a later story). */
+    packagePlanId: uuid("package_plan_id").references(() => packagePlans.id),
     idempotencyKey: text("idempotency_key"),
     pausedAt: ts("paused_at"),
     /** buyer | ops | system; a buyer can only resume their own pause. */
