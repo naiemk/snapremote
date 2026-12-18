@@ -780,6 +780,7 @@ export const refunds = pgTable(
     index("refunds_order_idx").on(t.orderId),
     index("refunds_payment_idx").on(t.paymentId),
     index("refunds_care_issue_idx").on(t.careIssueId),
+    index("refunds_unsettled_idx").on(t.state).where(sql`${t.state} <> 'succeeded'`),
     uniqueIndex("refunds_provider_uq").on(t.rail, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
     currencyChk("refunds", t.currency),
     foreignKey({ name: "refunds_payment_currency_fk", columns: [t.paymentId, t.currency], foreignColumns: [payments.id, payments.currency] }),
@@ -1040,5 +1041,48 @@ export const careMessages = pgTable(
     index("care_messages_issue_idx").on(t.issueId, t.createdAt),
     uniqueIndex("care_messages_idem_uq").on(t.issueId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     check("care_messages_author_chk", sql`${t.authorKind} in ('buyer','staff')`),
+  ],
+);
+
+// ---- alerts engine (migration 0009_alerts) ---------------------------------------------------------------
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: id(),
+    /** order_stuck | refund_stuck | care_refund_failed | payment_orphan | trial_balance | care_open_too_long */
+    rule: text("rule").notNull(),
+    /** info | warn | critical */
+    severity: text("severity").notNull(),
+    /** One open alert per key: the evaluation job updates it instead of creating another. */
+    dedupKey: text("dedup_key").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    title: text("title").notNull(),
+    detail: jsonb("detail").notNull().default(sql`'{}'::jsonb`),
+    /** open | acknowledged | snoozed | resolved */
+    status: text("status").notNull().default("open"),
+    snoozedUntil: ts("snoozed_until"),
+    ackedBy: uuid("acked_by").references(() => users.id),
+    ackedAt: ts("acked_at"),
+    /** manual (staff fixed it) | wont_fix (dismissed until the entity changes) | auto (the condition cleared) */
+    resolution: text("resolution"),
+    /** Version of the entity at the last evaluation (state, updated_at, ...); a wont_fix dismissal holds until it differs. */
+    fingerprint: text("fingerprint").notNull().default(""),
+    resolutionNote: text("resolution_note"),
+    resolvedBy: uuid("resolved_by").references(() => users.id),
+    resolvedAt: ts("resolved_at"),
+    occurrences: integer("occurrences").notNull().default(1),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("alerts_open_dedup_uq").on(t.dedupKey).where(sql`${t.status} <> 'resolved'`),
+    index("alerts_status_idx").on(t.status, t.severity, t.lastSeenAt),
+    index("alerts_rule_idx").on(t.rule, t.status),
+    check("alerts_status_chk", sql`${t.status} in ('open','acknowledged','snoozed','resolved')`),
+    check("alerts_severity_chk", sql`${t.severity} in ('info','warn','critical')`),
+    check("alerts_resolution_chk", sql`${t.resolution} is null or ${t.resolution} in ('manual','auto','wont_fix')`),
   ],
 );
