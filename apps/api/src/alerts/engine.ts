@@ -287,10 +287,15 @@ export async function evaluateAlerts(db: Db, opts: { now?: Date; force?: boolean
 
     // wont_fix dismissals: the latest resolution of a key suppresses it while the entity fingerprint is unchanged.
     const keys = JSON.stringify(run.findings.map((f) => f.dedupKey));
-    const dismissed = (await tx.execute(sql`select distinct on (dedup_key) dedup_key, resolution, fingerprint from alerts
-      where status = 'resolved' and dedup_key in (select jsonb_array_elements_text(${keys}::jsonb)) order by dedup_key, resolved_at desc nulls last`)).rows as { dedup_key: string; resolution: string; fingerprint: string }[];
-    const suppressed = new Map(dismissed.filter((d) => d.resolution === "wont_fix").map((d) => [d.dedup_key, d.fingerprint]));
-    const findings = run.findings.filter((f) => suppressed.get(f.dedupKey) !== f.fingerprint);
+    const dismissed = (await tx.execute(sql`select distinct on (dedup_key) dedup_key, resolution, fingerprint, severity from alerts
+      where status = 'resolved' and dedup_key in (select jsonb_array_elements_text(${keys}::jsonb)) order by dedup_key, resolved_at desc nulls last`)).rows as { dedup_key: string; resolution: string; fingerprint: string; severity: string }[];
+    const sevRank = (v: string) => (v === "critical" ? 2 : v === "warn" ? 1 : 0);
+    const suppressed = new Map(dismissed.filter((d) => d.resolution === "wont_fix").map((d) => [d.dedup_key, d]));
+    // A dismissal holds only while the entity is unchanged AND the severity has not risen past what was dismissed.
+    const findings = run.findings.filter((f) => {
+      const d = suppressed.get(f.dedupKey);
+      return !d || d.fingerprint !== f.fingerprint || sevRank(f.severity) > sevRank(d.severity);
+    });
     const liveKeys = JSON.stringify(findings.map((f) => f.dedupKey));
 
     let created = 0;

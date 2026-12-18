@@ -463,6 +463,28 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     expect(ok.json().status).toBe("snoozed");
   });
 
+  it("a token cannot wont_fix a critical alert, and a dismissal does not survive a severity rise", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const failed = await addRefund(p.order.id, "failed", { amount: 150 });
+    const pending = await addRefund(p.order.id, "pending", { ageMs: 45 * 60_000, amount: 111 });
+    await evaluate();
+    const all = await list(adminH);
+    const crit = mine(all, `refund_stuck:${failed}`)!;
+    expect(crit.severity).toBe("critical");
+    const denied = await call("POST", `/v1/ops/alerts/${crit.id}/resolve`, adminH, { idempotencyKey: idem(), resolution: "wont_fix" });
+    expect(denied.statusCode).toBe(403);
+    expect((await call("POST", `/v1/ops/alerts/${crit.id}/resolve`, adminH, { idempotencyKey: idem(), resolution: "fixed" })).statusCode).toBe(200);
+    const warn = mine(all, `refund_stuck:${pending}`)!;
+    expect(warn.severity).toBe("warn");
+    expect((await call("POST", `/v1/ops/alerts/${warn.id}/resolve`, adminH, { idempotencyKey: idem(), resolution: "wont_fix" })).statusCode).toBe(200);
+    await evaluate();
+    expect(mine(await list(adminH), warn.dedupKey)).toBeUndefined();
+    await evaluate(new Date(Date.now() + 2 * HOUR));
+    const b = mine(await list(adminH), warn.dedupKey)!;
+    expect(b.severity).toBe("critical");
+    expect(b.status).toBe("open");
+  });
+
   it("a rising severity reopens an acknowledged alert", async () => {
     const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
     const pending = await addRefund(p.order.id, "pending", { ageMs: 45 * 60_000, amount: 111 });

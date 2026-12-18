@@ -124,6 +124,7 @@ export const alertRoutes: RouteImpl[] = [
     handler: async ({ db, input, principal }) => {
       const r = await load(db, input.id);
       if (r.status === "resolved") return toAlertDto(r);
+      if (input.resolution === "wont_fix" && r.severity === "critical" && (!principal || principal.type === "token")) throw new ApiError(403, "human_required", "Dismissing a critical alert requires a signed-in staff member");
       const now = new Date();
       const resolution = input.resolution === "wont_fix" ? "wont_fix" : "manual";
       const [u] = await c(db)
