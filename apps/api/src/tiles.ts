@@ -16,6 +16,10 @@ export interface TileOptions {
   fetchImpl?: typeof fetch;
   /** Codes of enabled delivery countries. Default: every country we know a bbox for. */
   enabledCountries?: () => Promise<ReadonlySet<string>>;
+  /** How long the enabled-country set is cached (default 60 s). */
+  enabledTtlMs?: number;
+  /** Max tracked client IPs before the oldest are evicted (default 10 000). */
+  maxBuckets?: number;
   /** Total cached bytes (default 32 MB). */
   cacheBytes?: number;
   /** Tiles per minute per IP (default 120). */
@@ -53,7 +57,32 @@ export async function registerTiles(app: FastifyInstance, opts: TileOptions = {}
   const perMinute = opts.perMinute ?? 120;
   const maxUpstream = opts.maxUpstream ?? 4;
   const queueTimeoutMs = opts.queueTimeoutMs ?? 3000;
-  const enabledFn = opts.enabledCountries ?? (async () => new Set(Object.keys(COUNTRY_BBOX)));
+  const enabledLoader = opts.enabledCountries ?? (async () => new Set(Object.keys(COUNTRY_BBOX)));
+  const enabledTtlMs = opts.enabledTtlMs ?? 60_000;
+  const maxBuckets = opts.maxBuckets ?? 10_000;
+
+  // Enabled-country set: cached with a TTL, shared by concurrent callers; on a DB error serve the last known set, else 503.
+  let enabledSet: ReadonlySet<string> | null = null;
+  let enabledAt = 0;
+  let enabledLoad: Promise<ReadonlySet<string>> | null = null;
+  const enabledFn = async (): Promise<ReadonlySet<string>> => {
+    if (enabledSet && Date.now() - enabledAt < enabledTtlMs) return enabledSet;
+    enabledLoad ??= enabledLoader()
+      .then((set) => {
+        enabledSet = set;
+        enabledAt = Date.now();
+        return set;
+      })
+      .finally(() => {
+        enabledLoad = null;
+      });
+    try {
+      return await enabledLoad;
+    } catch {
+      if (enabledSet) return enabledSet;
+      throw new ApiError(503, "tile_unavailable", "Map tiles are temporarily unavailable");
+    }
+  };
 
   const cache = new Map<string, Buffer>(); // insertion order = recency (re-inserted on hit)
   let cacheTotal = 0;
@@ -78,10 +107,11 @@ export async function registerTiles(app: FastifyInstance, opts: TileOptions = {}
     const b = buckets.get(ip) ?? { tokens: perMinute, at: now };
     b.tokens = Math.min(perMinute, b.tokens + ((now - b.at) * perMinute) / 60_000);
     b.at = now;
-    if (buckets.size > 10_000) buckets.clear();
     const ok = b.tokens >= 1;
     if (ok) b.tokens -= 1;
+    buckets.delete(ip); // re-insert as most recent
     buckets.set(ip, b);
+    while (buckets.size > maxBuckets) buckets.delete(buckets.keys().next().value as string); // evict the oldest only
     return ok;
   };
 

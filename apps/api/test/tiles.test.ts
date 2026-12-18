@@ -135,4 +135,45 @@ describe("tile proxy", () => {
     expect((await get(app, "/v1/tiles/2/0/0.png")).statusCode).toBe(200); // low zoom is unrestricted
     await app.close();
   });
+
+  it("loads the enabled countries once per TTL across many high-zoom requests", async () => {
+    const f = vi.fn(async () => png());
+    const loader = vi.fn(async () => new Set(["SE"]) as ReadonlySet<string>);
+    const app = await build(f, { enabledCountries: loader, perMinute: 1000 });
+    for (let i = 0; i < 10; i++) await get(app, `/v1/tiles/10/${550 + i}/${300 + i}.png`);
+    expect(loader).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it("on a loader failure serves the last known set, or 503 when there is none", async () => {
+    const f = vi.fn(async () => png());
+    const fresh = await build(f, { enabledCountries: async () => { throw new Error("db down"); } });
+    expect((await get(fresh, "/v1/tiles/10/550/300.png")).statusCode).toBe(503);
+    await fresh.close();
+
+    let fail = false;
+    const app = await build(f, {
+      enabledTtlMs: 0,
+      enabledCountries: async () => {
+        if (fail) throw new Error("db down");
+        return new Set(["SE"]);
+      },
+    });
+    expect((await get(app, "/v1/tiles/10/655/400.png")).statusCode).toBe(404); // Tehran, IR not enabled
+    fail = true;
+    expect((await get(app, "/v1/tiles/10/655/400.png")).statusCode).toBe(404); // still gated from the stale set, not 500/503
+    await app.close();
+  });
+
+  it("evicts the oldest rate-limit buckets and keeps recent IPs limited", async () => {
+    const f = vi.fn(async () => png());
+    const app = await build(f, { perMinute: 1, maxBuckets: 3 });
+    expect((await get(app, "/v1/tiles/3/4/5.png", "10.0.0.1")).statusCode).toBe(200);
+    expect((await get(app, "/v1/tiles/3/4/5.png", "10.0.0.1")).statusCode).toBe(429);
+    for (const ip of ["10.0.0.2", "10.0.0.3", "10.0.0.4"]) await get(app, "/v1/tiles/3/4/5.png", ip);
+    // 10.0.0.1 was oldest and got evicted (fresh bucket); the most recent IP is still limited
+    expect((await get(app, "/v1/tiles/3/4/5.png", "10.0.0.4")).statusCode).toBe(429);
+    expect((await get(app, "/v1/tiles/3/4/5.png", "10.0.0.1")).statusCode).toBe(200);
+    await app.close();
+  });
 });
