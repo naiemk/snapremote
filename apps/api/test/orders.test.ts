@@ -276,6 +276,26 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     expect(r.json().code).toBe("cart_changed");
   });
 
+  it("gift message: control characters stripped, 300 max, card and hide-prices carried cart to order", async () => {
+    const b = await buyerWithCart([]);
+    const bad = await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { giftMessage: "x".repeat(301) });
+    expect(bad.statusCode).toBe(400);
+    const badCard = await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { giftCard: "gold" });
+    expect(badCard.statusCode).toBe(400);
+    const ok = await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { giftMessage: "  Hi\u0000 <b>Maryam</b>\u202E\r\nLove\u0007  ", giftCard: "floral", hidePrices: true });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().deliveries[0]).toMatchObject({ giftMessage: "Hi <b>Maryam</b>\nLove", giftCard: "floral", hidePrices: true });
+    const blank = await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { giftMessage: " \u0001 " });
+    expect(blank.json().deliveries[0].giftMessage).toBeNull();
+    await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { giftMessage: "Eid mubarak" });
+    await fill(b.h, b.cartDeliveryId, [{ variantId: cheap, qty: 1 }]);
+    const q = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+    const o = await call("POST", "/v1/orders", b.h, { quoteId: q.quoteId, idempotencyKey: `gift-key-${++seq}-xx` });
+    expect(o.statusCode).toBe(200);
+    const order = (await call("GET", `/v1/orders/${o.json().order.id}`, b.h)).json() as Json;
+    expect(order.deliveries[0]).toMatchObject({ giftMessage: "Eid mubarak", giftCard: "floral", hidePrices: true });
+  });
+
   it("free-delivery threshold: below, exactly at, above; per-country override", async () => {
     const quoteFor = async (lines: { variantId: string; qty: number }[]) => {
       const b = await buyerWithCart(lines);

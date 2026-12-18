@@ -90,7 +90,9 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
                 </li>
               ))}
             </ul>
-            {d.giftMessage && <p className="text-xs text-ink-600" dir="auto">{t("buy.orders.gift", { text: d.giftMessage })}</p>}
+            {d.giftMessage && <p className="whitespace-pre-wrap text-xs text-ink-600" dir="auto">{t("buy.orders.gift", { text: d.giftMessage })}</p>}
+            {d.giftCard && <p className="text-xs text-ink-600">{t("buy.orders.card", { card: t(`buy.cart.card.${d.giftCard}` as MessageKey) })}</p>}
+            {d.hidePrices && <p className="text-xs text-ink-600">{t("buy.orders.hidePrices")}</p>}
             {o.state !== "awaiting_payment" && (
               <a href={`/orders/${o.id}/report?delivery=${d.id}`} className="flex h-11 w-full items-center justify-center rounded-md border border-line-200 text-sm" data-testid="report-problem">{t("buy.care.report")}</a>
             )}

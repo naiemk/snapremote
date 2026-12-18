@@ -82,7 +82,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                 {claim?.claimedBy && <span className="text-xs font-normal text-ink-600">{mine ? t("bo.ops.claimedByMe") : t("bo.ops.claimed")}</span>}
               </CardTitle>
               <p className="text-xs text-ink-600">{d.countryCode} · {t("bo.ops.deliveryDate")} {d.deliveryDate}{d.recipientName ? ` · ${d.recipientName}` : ""}</p>
-              {d.giftMessage && <p className="text-sm italic">“{d.giftMessage}”</p>}
+              {d.giftMessage && <p className="whitespace-pre-wrap text-sm italic" dir="auto" data-testid="gift-message">“{d.giftMessage}”</p>}
+              {d.giftCard && <p className="text-xs" data-testid="gift-card">{t("bo.ops.giftCard", { card: d.giftCard })}</p>}
+              {d.hidePrices && <p className="text-xs font-medium" data-testid="gift-hide-prices">{t("bo.ops.hidePrices")}</p>}
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-1 text-sm">

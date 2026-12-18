@@ -57,7 +57,7 @@ export const cartRoutes: RouteImpl[] = [
       const target = { recipientId: input.recipientId, addressId: input.addressId, deliveryDate: input.deliveryDate, windowId: input.windowId ?? null };
       await validateDeliveryTarget(db, uid, target);
       const cart = (await openCart(db, uid, true))!;
-      await db.insert(cartDeliveries).values({ cartId: cart.id, ...target, giftMessage: input.giftMessage ?? null, ...(input.substitutionRule ? { substitutionRule: input.substitutionRule } : {}) });
+      await db.insert(cartDeliveries).values({ cartId: cart.id, ...target, giftMessage: input.giftMessage ?? null, giftCard: input.giftCard ?? null, hidePrices: input.hidePrices ?? false, ...(input.substitutionRule ? { substitutionRule: input.substitutionRule } : {}) });
       await bumpCart(db, cart.id);
       return cartDto(db, uid);
     },
@@ -79,7 +79,7 @@ export const cartRoutes: RouteImpl[] = [
       await validateDeliveryTarget(db, uid, next);
       await db
         .update(cartDeliveries)
-        .set({ ...next, giftMessage: input.giftMessage === undefined ? d.giftMessage : input.giftMessage, substitutionRule: input.substitutionRule ?? d.substitutionRule })
+        .set({ ...next, giftMessage: input.giftMessage === undefined ? d.giftMessage : input.giftMessage, giftCard: input.giftCard === undefined ? d.giftCard : input.giftCard, hidePrices: input.hidePrices ?? d.hidePrices, substitutionRule: input.substitutionRule ?? d.substitutionRule })
         .where(eq(cartDeliveries.id, d.id));
       await bumpCart(db, cart.id);
       return cartDto(db, uid);

@@ -29,7 +29,7 @@ export type AddressPayload = { countryCode: string; fields: Record<string, strin
 export type SubRule = "best_match" | "contact_me" | "refund"
 export type OrderSummary = Omit<OrderDto, "deliveries" | "events">
 export type Tracking = { recipientFirstName: string; status: "preparing" | "on_the_way" | "delivered" | "delayed" | "cancelled"; deliveryDate: string; deliveredAt: string | null }
-export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }
+export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; giftCard?: "classic" | "floral" | "minimal" | "festive" | null; hidePrices?: boolean; substitutionRule?: SubRule }
 
 export type SearchResult = { products: import("./catalog").CatalogProduct[]; total: number; suggestions: string[] }
 

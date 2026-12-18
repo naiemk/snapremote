@@ -121,7 +121,7 @@ function Cart({ locale }: { locale: Locale }) {
                 <span className="mt-1 block text-xs text-ink-600" data-testid="window-note">{t("buy.cart.windowNote")}</span>
                 </label>
               )}
-              <GiftField key={d.giftMessage ?? ""} label={t("buy.cart.gift")} initial={d.giftMessage ?? ""} onSave={(v) => edit({ giftMessage: v || null })} />
+              <GiftBox key={`${d.giftMessage ?? ""}|${d.giftCard ?? ""}|${d.hidePrices}`} delivery={d} t={t} onSave={edit} />
               {d.package && (
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-brand-50 p-3 text-sm" data-testid="cart-package">
                   <div className="min-w-0">
@@ -167,13 +167,37 @@ function Cart({ locale }: { locale: Locale }) {
   )
 }
 
-function GiftField({ label, initial, onSave }: { label: string; initial: string; onSave: (v: string) => void }) {
-  const [v, setV] = useState(initial)
+const GIFT_MAX = 300
+const CARDS = ["classic", "floral", "minimal", "festive"] as const
+
+/** Gift message (max 300), card design with a live preview (dir=auto, so FA renders RTL), and the hide-prices switch. */
+function GiftBox({ delivery: d, t, onSave }: { delivery: CartDto["deliveries"][number]; t: ReturnType<typeof createT>; onSave: (b: DeliveryEdit) => void }) {
+  const [v, setV] = useState(d.giftMessage ?? "")
+  const card = d.giftCard ?? ""
   return (
-    <label className="block text-sm">
-      {label}
-      <textarea className={`${field} h-20 py-2`} maxLength={500} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== initial && onSave(v.trim())} />
-    </label>
+    <div className="space-y-2 text-sm" data-testid="gift-box">
+      <label className="block">
+        {t("buy.cart.gift")}
+        <textarea className={`${field} h-20 py-2`} maxLength={GIFT_MAX} value={v} data-testid="gift-message" onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() !== (d.giftMessage ?? "") && onSave({ giftMessage: v.trim() || null })} />
+        <span className="block text-xs text-ink-600">{v.length}/{GIFT_MAX}</span>
+      </label>
+      <label className="block">
+        {t("buy.cart.giftCard")}
+        <select className={field} value={card} data-testid="gift-card" onChange={(e) => onSave({ giftCard: (e.target.value || null) as DeliveryEdit["giftCard"] })}>
+          <option value="">{t("buy.cart.card.none")}</option>
+          {CARDS.map((c) => <option key={c} value={c}>{t(`buy.cart.card.${c}` as MessageKey)}</option>)}
+        </select>
+      </label>
+      {card && v.trim() && (
+        <div className="rounded-xl border border-line-200 bg-brand-50 p-3" data-testid="gift-preview" aria-label={t("buy.cart.giftPreview")}>
+          <p className="whitespace-pre-wrap break-words" dir="auto">{v.trim()}</p>
+        </div>
+      )}
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={d.hidePrices} data-testid="gift-hide-prices" onChange={(e) => onSave({ hidePrices: e.target.checked })} />
+        {t("buy.cart.hidePrices")}
+      </label>
+    </div>
   )
 }
 

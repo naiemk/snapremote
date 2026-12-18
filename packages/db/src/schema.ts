@@ -617,6 +617,10 @@ export const cartDeliveries = pgTable(
     deliveryDate: date("delivery_date"),
     windowId: uuid("window_id").references(() => deliveryWindows.id),
     giftMessage: text("gift_message"),
+    /** Card design key (see GIFT_CARDS in schemas); free, no price. */
+    giftCard: text("gift_card"),
+    /** Omit prices on the packing slip. */
+    hidePrices: boolean("hide_prices").notNull().default(false),
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
     /** At most one package per delivery; its weekly version is resolved from the delivery date at quote time. */
     packagePlanId: uuid("package_plan_id").references(() => packagePlans.id),
@@ -718,6 +722,10 @@ export const deliveries = pgTable(
     discountMinor: money("discount_minor").default(sql`0`),
     currency: currency(),
     giftMessage: text("gift_message"),
+    /** Card design key (see GIFT_CARDS in schemas); free, no price. */
+    giftCard: text("gift_card"),
+    /** Omit prices on the packing slip. */
+    hidePrices: boolean("hide_prices").notNull().default(false),
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
     /** sha256 hex of the public recipient tracking link token. */
     trackingTokenHash: text("tracking_token_hash").notNull(),
