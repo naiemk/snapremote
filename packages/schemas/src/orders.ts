@@ -235,6 +235,15 @@ export const captureOrderPaymentRoute = defineRoute({
   output: z.object({ order: orderDtoSchema, pending: z.boolean() }),
   scope: "self",
 });
+/** Starts (or reuses) the payment for the buyer's own unpaid order and returns where to approve it. */
+export const payOrderRoute = defineRoute({
+  name: "pay_order",
+  method: "POST",
+  path: "/v1/orders/:id/pay",
+  input: z.object({ id: uuid, idempotencyKey: z.string().min(8).max(100).optional() }),
+  output: z.object({ order: orderDtoSchema, payment: paymentStartSchema }),
+  scope: "self",
+});
 export const listOrdersRoute = defineRoute({
   name: "list_orders",
   method: "GET",

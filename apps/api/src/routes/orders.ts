@@ -10,6 +10,7 @@ import {
   listOpsOrdersRoute,
   listOrdersRoute,
   opsCancelOrderRoute,
+  payOrderRoute,
   quoteCheckoutRoute,
   setDeliveryPricingRoute,
   type TRACKING_STATUSES,
@@ -21,7 +22,7 @@ import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { DEFAULT_DELIVERY_PRICING, DELIVERY_PRICING_KEY, loadPricingMap, pricingFor, type DeliveryPricing } from "../orders/pricing.js";
-import { cancelOrder, createOrder, createQuote, hashTrackingToken, latestIntent, newTrackingToken, orderDto, orderSummary, ownOrder, refundedTotal } from "../orders/service.js";
+import { cancelOrder, createOrder, createQuote, hashTrackingToken, latestIntent, newTrackingToken, orderDto, orderSummary, ownOrder, payOrder, refundedTotal } from "../orders/service.js";
 import { capturePayment } from "../payments/service.js";
 import { getRails } from "../payments/rails.js";
 import type { RailName } from "../payments/rail.js";
@@ -87,6 +88,19 @@ export const orderRoutes: RouteImpl[] = [
       return { order: await orderDto(db, o.id), pending: out.pending };
     },
     audit: { manual: true, action: "order.capture", entityType: "order", entityId: (i) => i.id },
+  }),
+
+  implement(payOrderRoute, {
+    tags: ["orders"],
+    handler: async ({ db, principal, input }) => {
+      const uid = userId(principal);
+      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id);
+      // The fake rail has no provider page: its "approval" is the shop's own return flow, which captures.
+      if (payment.rail === "fake") payment.approvalUrl = `${(process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "")}/checkout/return?order=${input.id}`;
+      await recordAudit(db, { actor: principal, action: "order.pay_start", entityType: "order", entityId: input.id, after: { intentId: payment.intentId, rail: payment.rail } });
+      return { order: await orderDto(db, input.id), payment };
+    },
+    audit: { manual: true, action: "order.pay_start", entityType: "order", entityId: (i) => i.id },
   }),
 
   implement(listOrdersRoute, {

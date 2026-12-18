@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useCallback, useEffect, useState } from "react"
-import type { CartDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { nextDateFor, type CartDto, type RecipientDto, type ServiceCheck } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type DeliveryEdit, type SubRule } from "../../lib/api"
@@ -144,6 +144,7 @@ function Cart({ locale }: { locale: Locale }) {
                   {SUB_RULES.map((r) => <option key={r} value={r}>{t(`buy.sub.${r}` as MessageKey)}</option>)}
                 </select>
               </label>
+              <SubscribeBox delivery={d} locale={locale} />
               <p className="text-end text-sm font-medium">{t("buy.cart.subtotal")}: {formatMinor(d.subtotalMinor, cart.currency, locale)}</p>
             </CardContent>
           </Card>
@@ -164,5 +165,45 @@ function GiftField({ label, initial, onSave }: { label: string; initial: string;
       {label}
       <textarea className={`${field} h-20 py-2`} maxLength={500} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== initial && onSave(v.trim())} />
     </label>
+  )
+}
+
+type Cadence = "weekly" | "biweekly" | "monthly"
+const CADENCES: Cadence[] = ["weekly", "biweekly", "monthly"]
+
+/** Turns one cart delivery into a recurring order; the basket stays in the cart for a one-off purchase. */
+function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"][number]; locale: Locale }) {
+  const t = createT(locale)
+  const [cadence, setCadence] = useState<Cadence>("weekly")
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle")
+  // One key per subscribe intent: a retry after a network error replays instead of creating a second subscription.
+  const key = useRef<string | null>(null)
+  // A different cadence or date is a different subscription: it must not replay the earlier key.
+  useEffect(() => { key.current = null }, [cadence, d.deliveryDate])
+  const ready = !!(d.recipientId && d.addressId && d.deliveryDate && d.items.length > 0)
+  if (!ready) return null
+  async function go() {
+    setState("busy")
+    try {
+      await api.createSubscription({
+        recipientId: d.recipientId!, addressId: d.addressId!, windowId: d.windowId ?? undefined, cadence, firstDeliveryDate: nextDateFor(cadence, d.deliveryDate!),
+        items: d.items.map((l) => ({ variantId: l.variantId, qty: l.qty })), giftMessage: d.giftMessage ?? undefined, substitutionRule: d.substitutionRule,
+      }, (key.current ??= crypto.randomUUID()))
+      key.current = null
+      setState("done")
+    } catch { setState("error") }
+  }
+  return (
+    <div className="space-y-2 rounded-lg bg-surface-100 p-3 text-sm" data-testid="subscribe-box">
+      <p className="font-medium">{t("buy.subs.repeat")}</p>
+      <div className="flex items-center gap-2">
+        <select className={field} value={cadence} onChange={(e) => setCadence(e.target.value as Cadence)} aria-label={t("buy.subs.cadence")} data-testid="subscribe-cadence">
+          {CADENCES.map((c) => <option key={c} value={c}>{t(`buy.subs.cadence.${c}` as MessageKey)}</option>)}
+        </select>
+        <Button variant="outline" className="h-11 shrink-0" disabled={state === "busy" || state === "done"} onClick={() => void go()} data-testid="subscribe-btn">{t("buy.subs.subscribe")}</Button>
+      </div>
+      {state === "done" && <p className="text-brand-700" data-testid="subscribe-done">{t("buy.subs.done")} <Link className="underline" href="/account/subscriptions">{t("buy.subs.manage")}</Link></p>}
+      {state === "error" && <p className="text-red-700" role="alert">{t("buy.subs.error")}</p>}
+    </div>
   )
 }

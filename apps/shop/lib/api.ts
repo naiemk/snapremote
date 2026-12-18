@@ -1,4 +1,4 @@
-import type { BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -47,9 +47,18 @@ export const api = {
   quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
   createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
+  payOrder: (id: string) => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}` }),
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
   createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
+  createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }, idempotencyKey: string) =>
+    call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey }),
+  listSubscriptions: () => call<{ subscriptions: SubscriptionDto[] }>("GET", "/v1/subscriptions"),
+  skipSubscription: (id: string, idempotencyKey: string) => call<{ subscription: SubscriptionDto }>("POST", `/v1/subscriptions/${id}/skip`, { idempotencyKey }),
+  pauseSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/pause`, {}),
+  resumeSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/resume`, {}),
+  cancelSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/cancel`, {}),
+  updateSubscriptionItems: (id: string, items: { variantId: string; qty: number }[]) => call<SubscriptionDto>("PATCH", `/v1/subscriptions/${id}`, { items }),
   listIssues: () => call<{ issues: CareIssue[] }>("GET", "/v1/care/issues"),
   getIssue: (id: string) => call<BuyerCareIssue>("GET", `/v1/care/issues/${id}`),
   replyIssue: (id: string, message: string) => call<BuyerCareIssue>("POST", `/v1/care/issues/${id}/messages`, { message, idempotencyKey: crypto.randomUUID() }),

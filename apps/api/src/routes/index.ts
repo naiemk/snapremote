@@ -28,6 +28,7 @@ import { staffRoutes } from "./staff.js";
 import { careRoutes } from "./care.js";
 import { alertRoutes } from "./alerts.js";
 import { contentRoutes } from "./content.js";
+import { subscriptionRoutes } from "./subscriptions.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -144,6 +145,7 @@ export const routeImpls: RouteImpl[] = [
   ...areaRoutes,
   ...staffRoutes,
   ...careRoutes,
+  ...subscriptionRoutes,
   ...alertRoutes,
   ...contentRoutes,
 ];

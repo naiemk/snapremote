@@ -7,10 +7,12 @@ import { getRails } from "./payments/rails.js";
 import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
 import { evaluateAlerts } from "./alerts/engine.js";
 import { reconcileCancelRefunds } from "./orders/service.js";
+import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
 export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
 export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
+export const SUBSCRIPTIONS_CYCLE_QUEUE = "subscriptions-cycle";
 export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
 
 export interface WorkerDeps {
@@ -49,6 +51,13 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (review > 0) log.warn({ needsReview: review, pendingRefunds: r.needsReview, cancelRefunds: c.needsReview, orphanCaptures: o.needsReview }, "refund reconcile: rows need manual review");
   });
   await boss.schedule(REFUND_RECONCILE_QUEUE, "*/5 * * * *");
+  // Recurring orders: each cycle's order is created through checkout 3 days before delivery. Idempotent per (subscription, date).
+  await boss.createQueue(SUBSCRIPTIONS_CYCLE_QUEUE);
+  await boss.work(SUBSCRIPTIONS_CYCLE_QUEUE, async () => {
+    const r = await runDueCycles(db, getRails(), { log });
+    if (r.ordered || r.blocked || r.failed || r.retry) log.info(r, "subscription cycles processed");
+  });
+  await boss.schedule(SUBSCRIPTIONS_CYCLE_QUEUE, "*/15 * * * *");
   // Alert rules: every 5 minutes. Dedup keys make the run idempotent; an advisory lock serialises overlapping runs.
   await boss.createQueue(ALERTS_EVALUATE_QUEUE);
   await boss.work(ALERTS_EVALUATE_QUEUE, async () => {
