@@ -10,7 +10,7 @@
 | Hardening | Security review, load, backups, runbooks, Lighthouse/axe | Not started |
 
 ## Merged
-#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse, #11-#12 orders, #13 shop checkout, #15 staff sign-in + ops/admin screens, #16 delivery-window ids, #17 staff post-2FA redirect, #18 uploads perms (compose `user:`) + staff e2e.
+#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse, #11 status, #12 orders API, #13 shop checkout, #14 demo service areas, #15 staff sign-in + ops/admin screens, #16 delivery-window ids, #17 staff post-2FA redirect, #18 uploads perms (compose `user:`) + staff e2e.
 
 ## Dev box
 Deployed 2026-12-18 after #17; e2e 20/20 incl. buyer checkout and ops claim -> placed -> out for delivery -> POD -> delivered. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
