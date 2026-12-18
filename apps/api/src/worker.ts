@@ -101,7 +101,7 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
   // Unpaid orders past the TTL (setting orders.expiry) are expired; row locks with skip-locked make overlapping runs and payments safe.
   await boss.createQueue(ORDER_EXPIRY_QUEUE);
   await boss.work(ORDER_EXPIRY_QUEUE, async () => {
-    const r = await sweepExpiredOrders(db);
+    const r = await sweepExpiredOrders(db, { log });
     if (r.expired) log.info(r, "unpaid orders expired");
   });
   await boss.schedule(ORDER_EXPIRY_QUEUE, "*/10 * * * *");

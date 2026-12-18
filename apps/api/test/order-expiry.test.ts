@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, createDb, orderEvents, orders, paymentIntents, payments, refunds, runMigrations, users } from "@snapremote/db";
+import { addresses, apiTokens, auditLog, countries, createDb, cryptoInvoices, recipients, subscriptionCycles, subscriptions, orderEvents, orders, paymentIntents, payments, refunds, runMigrations, users } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,9 +7,10 @@ import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
-import { capturePayment, createPaymentIntent, netPaidMinor, recordCapture, refundOrphanCapture } from "../src/payments/service.js";
+import { handleWebhookEvent, capturePayment, createPaymentIntent, netPaidMinor, recordCapture, refundOrphanCapture } from "../src/payments/service.js";
 import { loadOrderExpirySettings, sweepExpiredOrders } from "../src/orders/expiry.js";
 import { assertCheckoutCompliance, saveComplianceSettings, DEFAULT_COMPLIANCE } from "../src/compliance/service.js";
+import { issueWalletCredit, payOrderFromWallet } from "../src/wallet/service.js";
 import { money } from "@snapremote/money";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -57,11 +58,13 @@ describe.skipIf(!available)("unpaid order expiry sweeper", () => {
     await close?.();
   });
 
-  async function mk(opts: { total?: number; ageHours?: number; state?: "draft" | "awaiting_payment"; hold?: boolean; withIntent?: boolean; currency?: string } = {}) {
+  async function mk(opts: { total?: number; ageHours?: number; state?: "draft" | "awaiting_payment"; hold?: boolean; withIntent?: boolean; liveIntent?: boolean; currency?: string } = {}) {
     const total = opts.total ?? 2_000;
     const [o] = await db.insert(orders).values({ ref: `SR-EX-${RUN}-${++seq}`, userId, currency: opts.currency ?? "USD", subtotalMinor: BigInt(total), totalMinor: BigInt(total), complianceHold: opts.hold ?? false }).returning();
     let intentId: string | null = null;
     if (opts.withIntent || opts.state === "awaiting_payment") intentId = (await createPaymentIntent(db, rails, { orderId: o!.id })).intent.id;
+    // An intent is "live" until its expires_at passes; stale test orders carry an already-lapsed one unless liveIntent is set.
+    if (intentId) await db.update(paymentIntents).set({ expiresAt: new Date(Date.now() + (opts.liveIntent ? 3_600_000 : -3_600_000)) }).where(eq(paymentIntents.id, intentId));
     await db.update(orders).set({ createdAt: new Date(Date.now() - (opts.ageHours ?? 72) * 3_600_000) }).where(eq(orders.id, o!.id));
     return { id: o!.id, intentId };
   }
@@ -72,15 +75,14 @@ describe.skipIf(!available)("unpaid order expiry sweeper", () => {
     return t.token;
   }
 
-  it("expires stale draft and awaiting_payment orders, clears the hold, closes intents and audits as system", async () => {
-    const draft = await mk({ hold: true });
+  it("expires stale draft and awaiting_payment orders, closes intents and audits as system", async () => {
+    const draft = await mk({});
     const awaiting = await mk({ state: "awaiting_payment" });
     const r = await sweepExpiredOrders(db);
     expect(r.expired).toBeGreaterThanOrEqual(2);
     for (const o of [draft, awaiting]) {
       const row = await stateOf(o.id);
       expect(row.state).toBe("expired");
-      expect(row.complianceHold).toBe(false);
       const [ev] = await db.select().from(orderEvents).where(and(eq(orderEvents.orderId, o.id), eq(orderEvents.toState, "expired")));
       expect(ev!.actorType).toBe("system");
       const [a] = await db.select().from(auditLog).where(and(eq(auditLog.action, "order.expire"), eq(auditLog.entityId, o.id)));
@@ -104,7 +106,9 @@ describe.skipIf(!available)("unpaid order expiry sweeper", () => {
 
   it("honours the configured TTL (default 48h) and the admin routes read, set and run it", async () => {
     expect((await loadOrderExpirySettings(db)).unpaidOrderTtlHours).toBe(48);
-    const t = await token(["orders:read", "orders:write"]);
+    const t = await token(["orders:read", "orders:write", "countries:write"]);
+    const ops = await token(["orders:read", "orders:write"]);
+    expect((await app.inject({ method: "PUT", url: "/v1/admin/orders/expiry-settings", headers: bearer(ops), payload: { unpaidOrderTtlHours: 1, reason: "ops must not" } })).statusCode).toBe(403);
     const o = await mk({ ageHours: 10, state: "awaiting_payment" });
     const put = await app.inject({ method: "PUT", url: "/v1/admin/orders/expiry-settings", headers: bearer(t), payload: { unpaidOrderTtlHours: 6, reason: "shorter ttl" } });
     expect(put.statusCode).toBe(200);
@@ -137,6 +141,67 @@ describe.skipIf(!available)("unpaid order expiry sweeper", () => {
     expect(await netPaidMinor(db, o.id)).toBe(0n);
     const bad = await db.execute(sql`select e.id from journal_entries e join journal_lines l on l.entry_id = e.id where e.posting_key like ${`%${out.payment!.id}%`} group by e.id having sum(l.debit_minor) <> sum(l.credit_minor)`);
     expect(bad.rows).toHaveLength(0);
+  });
+
+  it("a late capture through the webhook on an expired order is refunded in full with balanced journal entries", async () => {
+    const o = await mk({ state: "awaiting_payment" });
+    await sweepExpiredOrders(db);
+    expect((await stateOf(o.id)).state).toBe("expired");
+    const [intent] = await db.select().from(paymentIntents).where(eq(paymentIntents.id, o.intentId!));
+    const pid = `late-wh-${RUN}-${seq}`;
+    const r = await handleWebhookEvent(db, "fake", { kind: "capture_completed", eventId: `ev-${pid}`, providerId: intent!.providerId, providerPaymentId: pid, amount: money(2_000n, "USD"), fee: null, raw: {} }, undefined, rails);
+    expect(r).toBe("captured");
+    const rs = await db.select().from(refunds).where(eq(refunds.orderId, o.id));
+    expect(rs).toHaveLength(1);
+    expect(rs[0]!.state).toBe("succeeded");
+    expect(rs[0]!.amountMinor).toBe(2_000n);
+    expect((await stateOf(o.id)).state).toBe("expired");
+    expect(await netPaidMinor(db, o.id)).toBe(0n);
+    const [p] = await db.select().from(payments).where(eq(payments.orderId, o.id));
+    const bad = await db.execute(sql`select e.id from journal_entries e join journal_lines l on l.entry_id = e.id where e.posting_key like ${`%${p!.id}%`} or e.posting_key like ${`%${rs[0]!.id}%`} group by e.id having sum(l.debit_minor) <> sum(l.credit_minor)`);
+    expect(bad.rows).toHaveLength(0);
+  });
+
+  it("an old order with a committed partial wallet payment is not expired", async () => {
+    const o = await mk({ state: "awaiting_payment" });
+    await issueWalletCredit(db, { userId, currency: "USD", amountMinor: 500n, reason: "test", kind: "promo", expiresAt: new Date(Date.now() + 86_400_000), idempotencyKey: `cr-${RUN}-${seq}`, actor: null });
+    const w = await payOrderFromWallet(db, { userId, orderId: o.id, amountMinor: 500n, idempotencyKey: `pay-${RUN}-${seq}` });
+    expect(w.paidMinor).toBe(500n);
+    expect(w.orderState).not.toBe("paid");
+    const warned: unknown[] = [];
+    await sweepExpiredOrders(db, { log: { warn: ((...a: unknown[]) => warned.push(a)) as never } });
+    expect((await stateOf(o.id)).state).not.toBe("expired");
+    expect(warned.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("skips orders with a live intent, subscription cycle orders and compliance-held orders", async () => {
+    const live = await mk({ state: "awaiting_payment", liveIntent: true });
+    const held = await mk({ hold: true });
+    const cyc = await mk({});
+    await db.insert(countries).values({ code: "ZZ", addressSchema: {} }).onConflictDoNothing();
+    const [rec] = await db.insert(recipients).values({ userId, name: "R", countryCode: "ZZ" } as never).returning();
+    const [addr] = await db.insert(addresses).values({ recipientId: rec!.id, countryCode: "ZZ", fields: {} } as never).returning();
+    const [sub] = await db.insert(subscriptions).values({ userId, recipientId: rec!.id, addressId: addr!.id, cadence: "weekly", nextDate: "2030-01-01" } as never).returning();
+    await db.insert(subscriptionCycles).values({ subscriptionId: sub!.id, cycleDate: "2030-01-01", status: "ordered", orderId: cyc.id });
+    await sweepExpiredOrders(db);
+    for (const x of [live, held, cyc]) expect((await stateOf(x.id)).state).not.toBe("expired");
+    expect((await stateOf(held.id)).complianceHold).toBe(true);
+    // once the live intent lapses, the order expires
+    await db.update(paymentIntents).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(paymentIntents.id, live.intentId!));
+    await sweepExpiredOrders(db);
+    expect((await stateOf(live.id)).state).toBe("expired");
+  });
+
+  it("expires open crypto invoices of the order", async () => {
+    const o = await mk({});
+    const [i] = await db.insert(paymentIntents).values({ orderId: o.id, rail: "crypto", state: "pending", amountMinor: 2_000n, currency: "USD", providerId: `cr-${RUN}-${seq}`, idempotencyKey: `cri-${RUN}-${seq}`, expiresAt: new Date(Date.now() - 1000) }).returning();
+    const [inv] = await db.insert(cryptoInvoices).values({ providerId: `inv-${RUN}-${seq}`, intentId: i!.id, userId, currency: "USD", amountMinor: 2_000n, asset: "USDT", network: "tron", address: "T-addr", hostedUrl: "https://x.invalid", assetAmount: "20", expiresAt: new Date(Date.now() + 3_600_000) }).returning();
+    await sweepExpiredOrders(db);
+    expect((await stateOf(o.id)).state).toBe("expired");
+    const [after] = await db.select().from(cryptoInvoices).where(eq(cryptoInvoices.id, inv!.id));
+    expect(after!.state).toBe("expired");
+    const [ai] = await db.select().from(paymentIntents).where(eq(paymentIntents.id, i!.id));
+    expect(ai!.state).toBe("expired");
   });
 
   it("concurrent sweep and capture never leave an order both paid and expired", async () => {

@@ -456,7 +456,7 @@ export const updateOrderExpirySettingsRoute = defineRoute({
   path: "/v1/admin/orders/expiry-settings",
   input: orderExpirySettingsSchema.extend({ reason: z.string().trim().min(3).max(500) }),
   output: orderExpirySettingsSchema,
-  scope: "orders:write",
+  scope: "countries:write",
 });
 export const runOrderExpirySweepRoute = defineRoute({
   name: "run_order_expiry_sweep",
