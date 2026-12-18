@@ -8,6 +8,8 @@ export default async function Refunds() {
       <p>{t("shop.refunds.p1")}</p>
       <p>{t("shop.refunds.p2")}</p>
       <p>{t("shop.refunds.p3")}</p>
+      <p>{t("shop.refunds.p4")}</p>
+      <p>{t("shop.refunds.p5")}</p>
     </article>
   )
 }

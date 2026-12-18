@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import type { RecipientDto, ServiceCheck } from "@snapremote/schemas"
-import { ADDRESS_FORMS, type DeliveryCountry } from "@snapremote/schemas/addresses"
+import { ADDRESS_FORMS, normalisePhone, type DeliveryCountry } from "@snapremote/schemas/addresses"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent, Input } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
@@ -12,6 +12,17 @@ import { AddressFields, pinPayload, type AddressDraft } from "./address-fields"
 
 const emptyDraft: AddressDraft = { fields: {}, pin: null }
 
+/** Example numbers shown as placeholders: the buyer sees the country code the delivery country expects. */
+const PHONE_EXAMPLE: Record<DeliveryCountry, string> = {
+  US: "+1 202 555 0123",
+  CA: "+1 604 555 0123",
+  SE: "+46 70 123 45 67",
+  AE: "+971 50 123 4567",
+  TR: "+90 532 123 45 67",
+  IR: "+98 912 123 4567",
+}
+const FLAG: Record<DeliveryCountry, string> = { US: "\u{1F1FA}\u{1F1F8}", CA: "\u{1F1E8}\u{1F1E6}", SE: "\u{1F1F8}\u{1F1EA}", AE: "\u{1F1E6}\u{1F1EA}", TR: "\u{1F1F9}\u{1F1F7}", IR: "\u{1F1EE}\u{1F1F7}" }
+
 /** Create (id undefined) or edit a recipient and its addresses. */
 export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale; id?: string; enabledCountries: DeliveryCountry[] }) {
   const t = createT(locale)
@@ -19,6 +30,7 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
   const [rec, setRec] = useState<RecipientDto | null>(null)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
+  const [phoneErr, setPhoneErr] = useState(false)
   const [country, setCountry] = useState<DeliveryCountry>(enabledCountries[0] ?? "US")
   const [draft, setDraft] = useState<AddressDraft>(emptyDraft)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -39,6 +51,13 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
   const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("rcp.error") })
 
   async function saveRecipient() {
+    // E.164 check before the round trip, with a friendly localized message.
+    if (phone.trim() && !normalisePhone(phone, country)) {
+      setPhoneErr(true)
+      setMsg(null)
+      return
+    }
+    setPhoneErr(false)
     try {
       if (id) {
         await api.updateRecipient(id, { name, phone: phone || null })
@@ -82,12 +101,13 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
           </div>
           <div className="space-y-1">
             <label htmlFor="rcp-phone" className="text-sm font-medium">{t("rcp.phone")}</label>
-            <Input id="rcp-phone" dir="ltr" inputMode="tel" placeholder="+" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input id="rcp-phone" dir="ltr" inputMode="tel" autoComplete="tel" placeholder={PHONE_EXAMPLE[country]} aria-invalid={phoneErr} aria-describedby={phoneErr ? "rcp-phone-err" : undefined} className="h-11" value={phone} onChange={(e) => { setPhone(e.target.value); setPhoneErr(false) }} />
+            {phoneErr && <p id="rcp-phone-err" role="alert" data-testid="phone-error" className="text-xs text-red-600">{t("rcp.phoneInvalid", { example: PHONE_EXAMPLE[country] })}</p>}
           </div>
           <div className="space-y-1">
             <label htmlFor="rcp-country" className="text-sm font-medium">{t("rcp.country")}</label>
-            <select id="rcp-country" disabled={!!id} value={country} onChange={(e) => setCountry(e.target.value as DeliveryCountry)} className="h-10 w-full rounded-lg border border-line-200 bg-white px-2 text-sm">
-              {(id ? COUNTRY_CODES : enabledCountries).map((c) => <option key={c} value={c}>{t(`country.${c}`)}</option>)}
+            <select id="rcp-country" disabled={!!id} value={country} onChange={(e) => setCountry(e.target.value as DeliveryCountry)} className="h-11 w-full rounded-lg border border-line-200 bg-white px-2 text-base" data-testid="country-select">
+              {(id ? COUNTRY_CODES : enabledCountries).map((c) => <option key={c} value={c}>{FLAG[c]} {t(`country.${c}`)}</option>)}
             </select>
           </div>
           <div className="flex gap-2">

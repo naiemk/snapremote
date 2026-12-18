@@ -142,6 +142,7 @@ function Checkout({ locale }: { locale: Locale }) {
           <p className="text-xs text-ink-600">{t("buy.co.currency", { currency: quote.currency })}</p>
           <p className="text-xs text-ink-600">{t("buy.co.honest1")}</p>
           <p className="text-xs text-ink-600">{t("buy.co.honest2")}</p>
+          <p className="text-xs text-ink-600">{t("buy.cart.windowNote")}</p>
           {quote.terms.length > 0 && (
             <details className="text-xs text-ink-600">
               <summary className="cursor-pointer font-medium">{t("buy.co.terms")}</summary>
