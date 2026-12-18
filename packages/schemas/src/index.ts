@@ -45,6 +45,7 @@ export const ALL_SCOPES = [
   "ledger:read",
   "alerts:read",
   "alerts:write",
+  "alerts:admin",
   "notifications:read",
   "notifications:write",
   "content:read",
@@ -222,4 +223,5 @@ export * from "./catalog.js";
 export * from "./orders.js";
 export * from "./staff.js";
 export * from "./care.js";
+export * from "./alerts.js";
 export * from "./content.js";
