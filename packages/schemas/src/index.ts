@@ -209,6 +209,7 @@ export type Problem = z.infer<typeof problemSchema>;
 export * from "./commerce.js";
 export * from "./notifications.js";
 export * from "./payments.js";
+export * from "./cfo.js";
 export * from "./addresses.js";
 export * from "./recipients.js";
 export * from "./areas.js";
