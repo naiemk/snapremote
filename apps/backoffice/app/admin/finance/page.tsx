@@ -4,6 +4,7 @@ import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
 import { money, when } from "../../../lib/fmt"
+import { CfoDashboard, type DashQuery } from "./dashboard"
 
 export const dynamic = "force-dynamic"
 
@@ -13,13 +14,15 @@ type Tb = {
   totals: { currency: string; debitMinor: number; creditMinor: number; balanced: boolean }[]
 }
 
-export default async function Page() {
-  await requireScope("ledger:read")
+export default async function Page({ searchParams }: { searchParams: Promise<DashQuery> }) {
+  await requireScope("ledger:read", "finance:read")
+  const q = await searchParams
   const { t } = await getT()
   const tb = await apiJson<Tb>("GET", "/v1/ledger/trial-balance")
   const currencies = [...new Set([...tb.totals.map((x) => x.currency), ...tb.accounts.map((a) => a.currency)])].sort()
   return (
     <div className="space-y-4">
+      <CfoDashboard q={q} t={t as unknown as (k: string) => string} />
       <h1 className="text-xl font-semibold">{t("bo.fin.title")}</h1>
       <div className="flex flex-wrap gap-4">
         <Link data-testid="cfo-daily-link" className="text-sm text-brand-700 underline" href="/admin/finance/daily">{t("bo.fin.daily.link")}</Link>

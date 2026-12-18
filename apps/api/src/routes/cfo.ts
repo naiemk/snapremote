@@ -1,11 +1,12 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
-import { CFO_MAX_DAYS, cfoDailyReportRoute } from "@snapremote/schemas";
+import { CFO_MAX_DAYS, cfoDailyReportRoute, cfoDashboardRoute } from "@snapremote/schemas";
 import { deliveries, journalEntries, journalLines, ledgerAccounts, payments, refunds } from "@snapremote/db";
 import { divRoundHalfEven } from "@snapremote/money";
 import { ApiError } from "../errors.js";
 import { ACCOUNT } from "../ledger/rules.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { Conn } from "../payments/service.js";
+import { buildDashboard } from "../metrics/dashboard.js";
 import { num } from "./payments.js";
 
 const DAY_MS = 86_400_000;
@@ -176,5 +177,9 @@ export const cfoRouteImpls: RouteImpl[] = [
   implement(cfoDailyReportRoute, {
     tags: ["ledger"],
     handler: async ({ db, input }) => cfoReport(db as unknown as Conn, input),
+  }),
+  implement(cfoDashboardRoute, {
+    tags: ["ledger"],
+    handler: async ({ db, input }) => buildDashboard(db as unknown as Conn, input),
   }),
 ];

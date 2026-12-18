@@ -56,7 +56,7 @@ export const pnlReportRoute = defineRoute({
   scope: "finance:read",
 });
 
-export const REPORT_METRICS = ["orders_placed", "orders_cancelled", "deliveries_delivered", "care_issues_opened", "refunds_total_minor", "new_customers"] as const;
+export const REPORT_METRICS = ["orders_placed", "orders_cancelled", "deliveries_delivered", "care_issues_opened", "refunds_total_minor", "new_customers", "net_revenue_minor", "gross_margin_minor", "contribution_minor", "orders_delivered"] as const;
 export const reportMetricSchema = z.enum(REPORT_METRICS);
 /** Named metrics only (fixed whitelist, no raw SQL). Daily series over the range, oldest first. */
 export const queryMetricRoute = defineRoute({

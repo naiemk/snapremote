@@ -1,9 +1,10 @@
-import { dailyOpsReportRoute, pnlReportRoute, queryMetricRoute, type REPORT_METRICS } from "@snapremote/schemas";
-import { alerts, careIssues, deliveries, orderEvents, orders, refunds, users, type Db } from "@snapremote/db";
+import { dailyOpsReportRoute, exportReportRoute, pnlReportRoute, queryMetricRoute } from "@snapremote/schemas";
+import { alerts, careIssues, deliveries, orders, refunds, type Db } from "@snapremote/db";
 import { and, eq, gte, lt, ne, notInArray, sql } from "drizzle-orm";
-import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { Conn } from "../payments/service.js";
+import { balanceSheetCsv, pnlByMonthCsv, salesRegisterCsv, trialBalanceCsv, walletLiabilityCsv } from "../metrics/exports.js";
+import { metricSeries, validateRange } from "../metrics/index.js";
 import { cfoReport } from "./cfo.js";
 import { num } from "./payments.js";
 
@@ -41,51 +42,6 @@ async function opsDay(c: Db, day: string, todayStr: string) {
     refunds: rf.map((r) => ({ currency: r.currency, count: r.n, amountMinor: num(BigInt(r.amount)) })),
   };
 }
-
-function range(from: string, to: string) {
-  const a = dayStart(from);
-  const b = dayStart(to);
-  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || isoDay(a) !== from || isoDay(b) !== to) throw new ApiError(400, "bad_range", "from and to must be valid dates (YYYY-MM-DD)");
-  if (b < a) throw new ApiError(400, "bad_range", "to must not be before from");
-  if ((b.getTime() - a.getTime()) / DAY_MS + 1 > 366) throw new ApiError(400, "range_too_long", "The range is limited to 366 days");
-  return { start: a, end: new Date(b.getTime() + DAY_MS) };
-}
-
-type Metric = (typeof REPORT_METRICS)[number];
-const dayOf = (col: unknown) => sql<string>`to_char(timezone('UTC', ${col}), 'YYYY-MM-DD')`;
-
-/** Fixed whitelist: each metric is one hand-written query returning (day, currency, value) rows. */
-const METRICS: Record<Metric, (c: Db, start: Date, end: Date) => Promise<{ day: string; currency: string | null; value: number }[]>> = {
-  orders_placed: async (c, s, e) => {
-    const d = dayOf(orders.placedAt);
-    return (await c.select({ day: d, value: sql<number>`count(*)::int` }).from(orders).where(and(gte(orders.placedAt, s), lt(orders.placedAt, e))).groupBy(d)).map((r) => ({ ...r, currency: null }));
-  },
-  orders_cancelled: async (c, s, e) => {
-    const d = dayOf(orders.updatedAt);
-    return (await c.select({ day: d, value: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.state, "cancelled"), gte(orders.updatedAt, s), lt(orders.updatedAt, e))).groupBy(d)).map((r) => ({ ...r, currency: null }));
-  },
-  deliveries_delivered: async (c, s, e) => {
-    const d = dayOf(orderEvents.createdAt);
-    return (await c.select({ day: d, value: sql<number>`count(*)::int` }).from(orderEvents).where(and(eq(orderEvents.toState, "delivered"), sql`${orderEvents.deliveryId} is not null`, gte(orderEvents.createdAt, s), lt(orderEvents.createdAt, e))).groupBy(d)).map((r) => ({ ...r, currency: null }));
-  },
-  care_issues_opened: async (c, s, e) => {
-    const d = dayOf(careIssues.createdAt);
-    return (await c.select({ day: d, value: sql<number>`count(*)::int` }).from(careIssues).where(and(gte(careIssues.createdAt, s), lt(careIssues.createdAt, e))).groupBy(d)).map((r) => ({ ...r, currency: null }));
-  },
-  refunds_total_minor: async (c, s, e) => {
-    const d = dayOf(refunds.createdAt);
-    const rows = await c
-      .select({ day: d, currency: refunds.currency, v: sql<string>`sum(${refunds.amountMinor})::text` })
-      .from(refunds)
-      .where(and(ne(refunds.state, "failed"), gte(refunds.createdAt, s), lt(refunds.createdAt, e)))
-      .groupBy(d, refunds.currency);
-    return rows.map((r) => ({ day: r.day, currency: r.currency, value: num(BigInt(r.v)) }));
-  },
-  new_customers: async (c, s, e) => {
-    const d = dayOf(users.createdAt);
-    return (await c.select({ day: d, value: sql<number>`count(*)::int` }).from(users).where(and(gte(users.createdAt, s), lt(users.createdAt, e))).groupBy(d)).map((r) => ({ ...r, currency: null }));
-  },
-};
 
 export const reportRoutes: RouteImpl[] = [
   implement(dailyOpsReportRoute, {
@@ -133,14 +89,31 @@ export const reportRoutes: RouteImpl[] = [
   implement(queryMetricRoute, {
     tags: ["reports"],
     handler: async ({ db, input }) => {
-      const { start, end } = range(input.from, input.to);
-      const rows = await METRICS[input.metric](db as unknown as Db, start, end);
+      validateRange(input);
+      const rows = await metricSeries(db as unknown as Conn, input.metric, input);
       const points = rows
         .map((r) => ({ date: r.day, currency: r.currency as never, value: r.value }))
         .sort((a, b) => a.date.localeCompare(b.date) || String(a.currency).localeCompare(String(b.currency)));
       const tot = new Map<string | null, number>();
       for (const p of points) tot.set(p.currency, (tot.get(p.currency) ?? 0) + p.value);
       return { metric: input.metric, from: input.from, to: input.to, points, total: [...tot].map(([currency, value]) => ({ currency: currency as never, value })) };
+    },
+  }),
+
+  implement(exportReportRoute, {
+    tags: ["reports"],
+    handler: async ({ db, input }) => {
+      const c = db as unknown as Conn;
+      const o = { from: input.from, to: input.to, asOf: input.asOf, currency: input.currency };
+      const body = {
+        trial_balance: () => trialBalanceCsv(c, o),
+        pnl_by_month: () => pnlByMonthCsv(c, o),
+        sales_register: () => salesRegisterCsv(c, o),
+        wallet_liability: () => walletLiabilityCsv(c, o),
+        balance_sheet: () => balanceSheetCsv(c, o),
+      }[input.report];
+      const stamp = input.asOf ?? (input.from && input.to ? `${input.from}_${input.to}` : isoDay(new Date()));
+      return { report: input.report, filename: `${input.report}-${stamp}.csv`, contentType: "text/csv" as const, csv: await body() };
     },
   }),
 ];
