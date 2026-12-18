@@ -647,5 +647,6 @@
   "bo.sub.status.cancelled": "Cancelled",
   "bo.sub.cadence.weekly": "Every week",
   "bo.sub.cadence.biweekly": "Every two weeks",
-  "bo.sub.cadence.monthly": "Every month"
+  "bo.sub.cadence.monthly": "Every month",
+  "bo.sub.resume": "Resume"
 }

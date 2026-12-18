@@ -1,11 +1,13 @@
 import Link from "next/link"
 import { SUBSCRIPTION_STATUSES, type OpsSubscriptionDto } from "@snapremote/schemas"
 import { getT } from "../../../lib/locale"
-import { requireScope } from "../../../lib/auth"
+import { can, requireScope } from "../../../lib/auth"
+import { ActionForm } from "../../../components/action-form"
+import { resumeSubscription } from "./actions"
 import { apiJson } from "../../../lib/session"
 
 export default async function Subscriptions({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  await requireScope("orders:read")
+  const staff = await requireScope("orders:read")
   const { t } = await getT()
   const sp = await searchParams
   const qs = new URLSearchParams({ limit: "100" })
@@ -26,6 +28,11 @@ export default async function Subscriptions({ searchParams }: { searchParams: Pr
             <div className="flex justify-between gap-2"><span className="font-medium">{s.recipientName}</span><span className="text-xs">{t(`bo.sub.status.${s.status}`)}</span></div>
             <div className="text-xs text-ink-600">{s.userEmail} · {t(`bo.sub.cadence.${s.cadence}`)} · {t("bo.sub.next")}: {s.nextDate}</div>
             <div className="text-xs text-ink-600">{s.items.map((i) => `${i.qty} x ${i.name}`).join(", ")}</div>
+            {s.status === "paused" && can(staff, "orders:write") && (
+              <ActionForm action={resumeSubscription} submit={t("bo.sub.resume")}>
+                <input type="hidden" name="id" value={s.id} />
+              </ActionForm>
+            )}
           </li>
         ))}
       </ul>

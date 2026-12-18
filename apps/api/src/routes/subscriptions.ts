@@ -6,6 +6,7 @@ import {
   listOpsSubscriptionsRoute,
   listSubscriptionsRoute,
   opsPauseSubscriptionRoute,
+  opsResumeSubscriptionRoute,
   pauseSubscriptionRoute,
   resumeSubscriptionRoute,
   skipSubscriptionCycleRoute,
@@ -27,6 +28,7 @@ import {
   skipNext,
   subscriptionDto,
   updateSubscription,
+  opsResumeSubscription,
 } from "../subscriptions/service.js";
 
 function userId(p: Principal | null): string {
@@ -109,5 +111,13 @@ export const subscriptionRoutes: RouteImpl[] = [
       return getOps(pool(db), input.id);
     },
     audit: { action: "subscription.ops_pause", entityType: "subscription", entityId: (i) => i.id, after: (_o, i) => ({ reason: i.reason }) },
+  }),
+  implement(opsResumeSubscriptionRoute, {
+    tags: ["subscriptions"],
+    handler: async ({ db, input }) => {
+      await opsResumeSubscription(pool(db), input.id);
+      return getOps(pool(db), input.id);
+    },
+    audit: { action: "subscription.ops_resume", entityType: "subscription", entityId: (i) => i.id },
   }),
 ];

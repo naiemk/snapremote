@@ -173,22 +173,26 @@ export interface CreateArgs {
 export async function createSubscription(db: Db, uid: string, a: CreateArgs): Promise<{ id: string; replayed: boolean }> {
   const [existing] = await db.select().from(subscriptions).where(and(eq(subscriptions.userId, uid), eq(subscriptions.idempotencyKey, a.idempotencyKey))).limit(1);
   if (existing) return { id: existing.id, replayed: true };
-  // Same rules as checkout: ownership, enabled country, service area, delivery day, window. Re-checked at every cycle.
-  const target = await validateDeliveryTarget(db, uid, { recipientId: a.recipientId, addressId: a.addressId, deliveryDate: a.firstDeliveryDate, windowId: a.windowId ?? null });
+  // Roll the requested date forward to a day (and window) the area delivers, as every later cycle is; then the same rules as checkout.
+  const first = await settle(db, { addressId: a.addressId, windowId: a.windowId ?? null } as Sub, a.firstDeliveryDate);
+  const firstDate = first.date;
+  const target = await validateDeliveryTarget(db, uid, { recipientId: a.recipientId, addressId: a.addressId, deliveryDate: firstDate, windowId: first.windowId });
   await checkItems(db, target.countryCode, a.items);
-  // The cart's own one-off delivery on that date is a separate order: a first cycle on the same day would deliver twice.
-  const [clash] = await db
-    .select({ id: orders.id })
-    .from(deliveries)
-    .innerJoin(orders, eq(orders.id, deliveries.orderId))
-    .where(and(eq(orders.userId, uid), eq(deliveries.recipientId, a.recipientId), eq(deliveries.deliveryDate, a.firstDeliveryDate), ne(deliveries.state, "cancelled"), notInArray(orders.state, ["cancelled", "expired"])))
-    .limit(1);
-  if (clash) throw new ApiError(409, "delivery_date_taken", "You already have an order for this recipient on that date. Start the subscription on the next delivery date instead.");
   try {
     const id = await db.transaction(async (tx) => {
+      // Serialises concurrent creates for the same buyer, recipient and date so the clash check below cannot be raced.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`sub-first:${uid}:${a.recipientId}:${firstDate}`}))`);
+      // The cart's own one-off delivery on that date is a separate order: a first cycle on the same day would deliver twice.
+      const [clash] = await tx
+        .select({ id: orders.id })
+        .from(deliveries)
+        .innerJoin(orders, eq(orders.id, deliveries.orderId))
+        .where(and(eq(orders.userId, uid), eq(deliveries.recipientId, a.recipientId), eq(deliveries.deliveryDate, firstDate), ne(deliveries.state, "cancelled"), notInArray(orders.state, ["cancelled", "expired"])))
+        .limit(1);
+      if (clash) throw new ApiError(409, "delivery_date_taken", "You already have an order for this recipient on that date. Start the subscription on the next delivery date instead.");
       const [s] = await tx
         .insert(subscriptions)
-        .values({ userId: uid, recipientId: a.recipientId, addressId: a.addressId, windowId: target.windowId, cadence: a.cadence, nextDate: a.firstDeliveryDate, giftMessage: a.giftMessage ?? null, substitutionRule: a.substitutionRule, idempotencyKey: a.idempotencyKey })
+        .values({ userId: uid, recipientId: a.recipientId, addressId: a.addressId, windowId: target.windowId, cadence: a.cadence, nextDate: firstDate, giftMessage: a.giftMessage ?? null, substitutionRule: a.substitutionRule, idempotencyKey: a.idempotencyKey })
         .returning();
       await tx.insert(subscriptionItems).values(a.items.map((i) => ({ subscriptionId: s!.id, variantId: i.variantId, qty: i.qty })));
       return s!.id;
@@ -262,18 +266,33 @@ export async function pauseSubscription(db: Db, id: string, uid?: string, reason
   });
 }
 
+async function resumeLocked(tx: DbExec, s: Sub, today: string): Promise<void> {
+  // Deliveries missed while paused are not back-filled: roll forward to the first date after today.
+  let next = s.nextDate;
+  const earliest = addDays(today, 1);
+  while (next < earliest) next = nextDateFor(s.cadence as Cadence, next);
+  const nxt = await settle(tx, s, next);
+  await tx.update(subscriptions).set({ status: "active", nextDate: nxt.date, windowId: nxt.windowId, pausedAt: null, pausedBy: null, pauseReason: null, updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
+}
+
+/** Buyer resume: their own pause and automatic (failure) pauses; an ops pause stays with ops. */
 export async function resumeSubscription(db: Db, uid: string, id: string, today = ymd(new Date())): Promise<void> {
   await db.transaction(async (tx) => {
     const s = await lockSub(tx, id, uid);
     if (s.status === "active") return;
     if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
-    if (s.pausedBy === "ops" || s.pausedBy === "system") throw new ApiError(409, "paused_by_ops", "This subscription was paused by our team. Please contact support to resume it.");
-    // Deliveries missed while paused are not back-filled: roll forward to the first date after today.
-    let next = s.nextDate;
-    const earliest = addDays(today, 1);
-    while (next < earliest) next = nextDateFor(s.cadence as Cadence, next);
-    const nxt = await settle(tx, s, next);
-    await tx.update(subscriptions).set({ status: "active", nextDate: nxt.date, windowId: nxt.windowId, pausedAt: null, pausedBy: null, pauseReason: null, updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
+    if (s.pausedBy === "ops") throw new ApiError(409, "paused_by_ops", "This subscription was paused by our team. Please contact support to resume it.");
+    await resumeLocked(tx, s, today);
+  });
+}
+
+/** Ops resume: any pause, including the buyer-blocking ops pause. */
+export async function opsResumeSubscription(db: Db, id: string, today = ymd(new Date())): Promise<void> {
+  await db.transaction(async (tx) => {
+    const s = await lockSub(tx, id);
+    if (s.status === "active") return;
+    if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
+    await resumeLocked(tx, s, today);
   });
 }
 
@@ -360,7 +379,7 @@ async function autoPauseOnFailures(tx: Tx, sub: Sub) {
     .set({ status: "paused", pausedAt: new Date(), pausedBy: "system", pauseReason: "failures", updatedAt: new Date() })
     .where(and(eq(subscriptions.id, sub.id), eq(subscriptions.status, "active")))
     .returning({ id: subscriptions.id });
-  if (p) await recordAudit(tx, { actor: null, action: "subscription.auto_pause", entityType: "subscription", entityId: sub.id, after: { pausedBy: "system", reason: "failures", failedCycles: MAX_FAILED_CYCLES } });
+  if (p) await recordAudit(tx, { actor: null, system: true, action: "subscription.auto_pause", entityType: "subscription", entityId: sub.id, after: { pausedBy: "system", reason: "failures", failedCycles: MAX_FAILED_CYCLES } });
 }
 
 const shopBase = () => (process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "");
@@ -375,7 +394,7 @@ async function notifyAwaitingPayment(tx: Tx, sub: Sub, cycle: Cycle, orderId: st
     type: "payment_failed",
     to: u.email,
     locale: (["en", "sv", "fa", "tr"].includes(u.locale) ? u.locale : "en") as EmailLocale,
-    data: { name: u.name ?? u.email.split("@")[0]!, orderRef: o.ref, total, retryUrl: `${shopBase()}/checkout/return?order=${orderId}` },
+    data: { name: u.name ?? u.email.split("@")[0]!, orderRef: o.ref, total, retryUrl: `${shopBase()}/checkout/pay?order=${orderId}` },
     dedupeKey: `sub-awaiting-payment:${cycle.id}`,
   });
 }

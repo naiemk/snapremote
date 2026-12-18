@@ -647,5 +647,6 @@
   "bo.sub.status.cancelled": "لغو شده",
   "bo.sub.cadence.weekly": "هر هفته",
   "bo.sub.cadence.biweekly": "هر دو هفته",
-  "bo.sub.cadence.monthly": "هر ماه"
+  "bo.sub.cadence.monthly": "هر ماه",
+  "bo.sub.resume": "ازسرگیری"
 }

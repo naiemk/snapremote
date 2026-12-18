@@ -153,3 +153,11 @@ export const opsPauseSubscriptionRoute = defineRoute({
   output: opsSubscriptionSchema,
   scope: "orders:write",
 });
+export const opsResumeSubscriptionRoute = defineRoute({
+  name: "ops_resume_subscription",
+  method: "POST",
+  path: "/v1/ops/subscriptions/:id/resume",
+  input: z.object({ id: uuid, idempotencyKey: idempotencyKey.optional() }),
+  output: opsSubscriptionSchema,
+  scope: "orders:write",
+});

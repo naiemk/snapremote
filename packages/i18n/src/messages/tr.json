@@ -647,5 +647,6 @@
   "bo.sub.status.cancelled": "İptal edildi",
   "bo.sub.cadence.weekly": "Her hafta",
   "bo.sub.cadence.biweekly": "İki haftada bir",
-  "bo.sub.cadence.monthly": "Her ay"
+  "bo.sub.cadence.monthly": "Her ay",
+  "bo.sub.resume": "Devam ettir"
 }

@@ -647,5 +647,6 @@
   "bo.sub.status.cancelled": "Avslutad",
   "bo.sub.cadence.weekly": "Varje vecka",
   "bo.sub.cadence.biweekly": "Varannan vecka",
-  "bo.sub.cadence.monthly": "Varje månad"
+  "bo.sub.cadence.monthly": "Varje månad",
+  "bo.sub.resume": "Återuppta"
 }

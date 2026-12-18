@@ -210,6 +210,14 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     const mail = (await db.execute(sql`select to_address, payload->>'retryUrl' as url from notifications_outbox where dedupe_key like 'sub-awaiting-payment:%' and payload->>'retryUrl' like ${"%order=" + o!.id}`)).rows as { to_address: string; url: string }[];
     expect(mail).toHaveLength(1);
     expect(mail[0]!.to_address).toContain("sub-buyer");
+    expect(mail[0]!.url).toContain("/checkout/pay?order=");
+    // The pay link starts (or reuses) the payment and returns where to approve it; a foreign buyer gets a 404.
+    const pay = await call("POST", `/v1/orders/${o!.id}/pay`, { ...b.h, "idempotency-key": `pay-${RUN}-${++seq}` }, {});
+    expect(pay.statusCode, pay.body).toBe(200);
+    expect(pay.json().payment.approvalUrl).toContain(`/checkout/return?order=${o!.id}`);
+    expect(pay.json().order.id).toBe(o!.id);
+    const other = await buyer();
+    expect((await call("POST", `/v1/orders/${o!.id}/pay`, { ...other.h, "idempotency-key": `pay-${RUN}-${++seq}` }, {})).statusCode).toBe(404);
   });
 
   it("crash recovery: a stale claim or a pending retry after the order exists closes the cycle as ordered, never a second order", async () => {
@@ -254,13 +262,13 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     expect(got).toMatchObject({ status: "paused", pausedBy: "system", pauseReason: "failures" });
     const audit = (await db.execute(sql`select count(*)::int as n from audit_log where entity_id = ${sub.id} and action = 'subscription.auto_pause'`)).rows[0] as { n: number };
     expect(audit.n).toBe(1);
-    // System pauses are not the buyer's to undo.
+    // A failure pause is the buyer's to undo.
     const res = await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {});
-    expect(res.statusCode).toBe(409);
-    expect(res.json().code ?? res.json().error?.code).toBe("paused_by_ops");
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ status: "active", pausedBy: null });
   });
 
-  it("a buyer cannot resume an ops pause (409 paused_by_ops); their own pause resumes", async () => {
+  it("a buyer cannot resume an ops pause (409 paused_by_ops) but ops can; a buyer resumes their own pause", async () => {
     const b = await buyer();
     const sub = (await subscribe(b)).json().subscription as Json;
     const write = await tokenHeaders(["orders:write", "orders:read"]);
@@ -268,6 +276,14 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     const res = await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {});
     expect(res.statusCode).toBe(409);
     expect(res.json().code ?? res.json().error?.code).toBe("paused_by_ops");
+    // Ops can resume it (audited); a read-only token cannot.
+    const read = await tokenHeaders(["orders:read"]);
+    expect((await call("POST", `/v1/ops/subscriptions/${sub.id}/resume`, read, {})).statusCode).toBe(403);
+    const back = await call("POST", `/v1/ops/subscriptions/${sub.id}/resume`, write, {});
+    expect(back.statusCode, back.body).toBe(200);
+    expect(back.json()).toMatchObject({ status: "active", pausedBy: null });
+    const audit = (await db.execute(sql`select count(*)::int as n from audit_log where entity_id = ${sub.id} and action = 'subscription.ops_resume'`)).rows[0] as { n: number };
+    expect(audit.n).toBe(1);
     const mine = (await subscribe(b)).statusCode;
     expect(mine).toBe(200);
   });

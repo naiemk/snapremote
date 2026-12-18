@@ -178,6 +178,8 @@ function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"]
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle")
   // One key per subscribe intent: a retry after a network error replays instead of creating a second subscription.
   const key = useRef<string | null>(null)
+  // A different cadence or date is a different subscription: it must not replay the earlier key.
+  useEffect(() => { key.current = null }, [cadence, d.deliveryDate])
   const ready = !!(d.recipientId && d.addressId && d.deliveryDate && d.items.length > 0)
   if (!ready) return null
   async function go() {

@@ -52,7 +52,7 @@ function Inner({ locale }: { locale: Locale }) {
             {s.cycles.filter((c) => c.orderId && c.paymentState === "awaiting_payment").map((c) => (
               <p key={c.orderId!} className="rounded-lg bg-surface-100 p-2">
                 {t("buy.subs.unpaid")} {day(c.cycleDate)}.{" "}
-                <Link className="font-medium underline" href={`/checkout/return?order=${c.orderId}`} data-testid="sub-pay">{t("buy.subs.pay")}</Link>
+                <Link className="font-medium underline" href={`/checkout/pay?order=${c.orderId}`} data-testid="sub-pay">{t("buy.subs.pay")}</Link>
               </p>
             ))}
             {s.status !== "cancelled" && (

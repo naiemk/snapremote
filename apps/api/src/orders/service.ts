@@ -517,6 +517,13 @@ export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { older
   return { checked: ids.length, refunded, needsReview: needsReview + (await declinedCancelRefunds(db)) };
 }
 
+/** The buyer's own unpaid order: reuses its open payment intent or starts one, and returns where to approve it. */
+export async function payOrder(db: Db, rails: Rails, uid: string, id: string): Promise<PaymentStart> {
+  const o = await ownOrder(db, uid, id);
+  if (o.state !== "draft" && o.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${o.state}`);
+  return startPayment(db, rails, o);
+}
+
 /** Total of refunds that were not declined for an order. */
 export async function refundedTotal(db: DbExec, orderId: string): Promise<bigint> {
   const [r] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.orderId, orderId), ne(refunds.state, "failed")));
