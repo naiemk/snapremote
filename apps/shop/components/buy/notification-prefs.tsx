@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import type { NotificationPreference, NotificationPreferences } from "@snapremote/schemas"
+import { isEssentialEmail, type NotificationPreference, type NotificationPreferences } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { api } from "../../lib/api"
@@ -89,7 +89,7 @@ function Inner({ locale }: { locale: Locale }) {
                       const p = get(c, e)
                       return (
                         <td key={c} className="text-center">
-                          <input type="checkbox" className="size-6 accent-brand-600" checked={p.enabled} onChange={() => void toggle(p)} aria-label={`${t(`buy.prefs.event.${e}` as MessageKey)}: ${t(c === "email" ? "buy.prefs.email" : "buy.prefs.push")}`} data-testid={`pref-${c}-${e}`} />
+                          <input type="checkbox" className="size-6 accent-brand-600" checked={p.enabled} disabled={isEssentialEmail(c, e)} onChange={() => void toggle(p)} aria-label={`${t(`buy.prefs.event.${e}` as MessageKey)}: ${t(c === "email" ? "buy.prefs.email" : "buy.prefs.push")}`} data-testid={`pref-${c}-${e}`} />
                         </td>
                       )
                     })}

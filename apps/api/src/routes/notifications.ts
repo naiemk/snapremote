@@ -7,6 +7,7 @@ import {
   subscribePushRoute,
   unsubscribePushRoute,
   updateNotificationPreferencesRoute,
+  isEssentialEmail,
   type NotificationPreferences,
   type OutboxItem,
 } from "@snapremote/schemas";
@@ -135,6 +136,8 @@ export const notificationRoutes: RouteImpl[] = [
       const uid = userId(principal);
       // Last write wins per (channel, event) within one request.
       const dedup = new Map(input.preferences.map((p) => [`${p.channel}:${p.event}`, p]));
+      for (const p of dedup.values())
+        if (!p.enabled && isEssentialEmail(p.channel, p.event)) throw new ApiError(400, "essential_notification", `Email for ${p.event} cannot be turned off`);
       for (const p of dedup.values()) {
         await pool(db)
           .insert(notificationPreferences)

@@ -74,8 +74,8 @@ describe.skipIf(!available)("web push and preferences", () => {
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     return { email, h: { cookie: cookiesOf(ok) } };
   }
-  const enqueue = (to: string, key: string) =>
-    db.transaction((tx) => enqueueNotification(tx, { type: "order_confirmed", to, locale: "en", data: sampleData("order_confirmed", "en"), dedupeKey: key }));
+  const enqueue = (to: string, key: string, type: "order_confirmed" | "delivered" = "order_confirmed") =>
+    db.transaction((tx) => enqueueNotification(tx, { type, to, locale: "en", data: sampleData(type, "en"), dedupeKey: key }));
 
   beforeAll(async () => {
     process.env.VAPID_PUBLIC_KEY = "test-public-key";
@@ -158,9 +158,13 @@ describe.skipIf(!available)("web push and preferences", () => {
     expect(mail.sent).toHaveLength(2);
     expect(push.calls).toHaveLength(2);
 
-    // email off, push on: push only; the row is closed as suppressed
-    await call("PUT", "/v1/notifications/preferences", h, { preferences: [{ channel: "push", event: "order_confirmed", enabled: true }, { channel: "email", event: "order_confirmed", enabled: false }] });
-    const id = (await enqueue(email, `d3-${RUN}`))!;
+    // essential emails (receipts, payment problems, refunds, address link) cannot be switched off
+    for (const event of ["order_confirmed", "payment_failed", "refund_issued", "recipient_confirm_address"])
+      expect((await call("PUT", "/v1/notifications/preferences", h, { preferences: [{ channel: "email", event, enabled: false }] })).statusCode).toBe(400);
+
+    // email off, push on (non-essential event): push only; the row is closed as suppressed
+    await call("PUT", "/v1/notifications/preferences", h, { preferences: [{ channel: "push", event: "order_confirmed", enabled: true }, { channel: "email", event: "delivered", enabled: false }] });
+    const id = (await enqueue(email, `d3-${RUN}`, "delivered"))!;
     const r = await drainOutbox(db, mail, { push });
     expect(r.sent).toBe(1);
     expect(mail.sent).toHaveLength(2);

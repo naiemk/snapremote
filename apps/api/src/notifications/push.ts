@@ -1,6 +1,6 @@
 import webpush from "web-push";
 import { notificationPreferences, pushSubscriptions, users, type Db } from "@snapremote/db";
-import { NOTIFICATION_CHANNELS, NOTIFICATION_TEMPLATES, type NotificationChannel, type NotificationPreference } from "@snapremote/schemas";
+import { NOTIFICATION_CHANNELS, NOTIFICATION_TEMPLATES, isEssentialEmail, type NotificationChannel, type NotificationPreference } from "@snapremote/schemas";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 
@@ -56,7 +56,7 @@ export async function isEnabled(db: DbExec, userId: string, channel: Notificatio
     .from(notificationPreferences)
     .where(and(eq(notificationPreferences.userId, userId), eq(notificationPreferences.channel, channel), eq(notificationPreferences.event, event)))
     .limit(1);
-  return row?.enabled ?? true;
+  return isEssentialEmail(channel, event) || (row?.enabled ?? true);
 }
 
 export async function findUserIdByEmail(db: DbExec, email: string): Promise<string | null> {
@@ -69,7 +69,7 @@ export async function loadPreferences(db: DbExec, userId: string): Promise<Notif
   const rows = await db.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId));
   const explicit = new Map(rows.map((r) => [`${r.channel}:${r.event}`, r.enabled]));
   return NOTIFICATION_CHANNELS.flatMap((channel) =>
-    NOTIFICATION_TEMPLATES.map((event) => ({ channel, event, enabled: explicit.get(`${channel}:${event}`) ?? true })),
+    NOTIFICATION_TEMPLATES.map((event) => ({ channel, event, enabled: isEssentialEmail(channel, event) || (explicit.get(`${channel}:${event}`) ?? true) })),
   );
 }
 
