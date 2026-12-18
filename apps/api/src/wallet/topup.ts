@@ -9,6 +9,7 @@ import { RailError, type RailName } from "../payments/rail.js";
 import type { Rails } from "../payments/rails.js";
 import { applyWalletMove } from "./core.js";
 import { hostedUrlOf, insertInvoice } from "../payments/crypto-settle.js";
+import { assertLiveGate } from "../compliance/service.js";
 import { assertRailAllowed } from "../payments/rail-settings.js";
 
 export type TopupRow = typeof walletTopups.$inferSelect;
@@ -30,6 +31,7 @@ export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promi
   // The buyer's country, when we know it (their latest address); otherwise the rail must be enabled in the default market (most restrictive reading).
   const [adr] = await db.select({ c: addresses.countryCode }).from(addresses).innerJoin(recipients, eq(recipients.id, addresses.recipientId)).where(eq(recipients.userId, a.userId)).orderBy(desc(addresses.createdAt)).limit(1);
   await assertRailAllowed(db, railName, adr?.c ?? null);
+  await assertLiveGate(db, rail);
   const find = async () => (await db.select().from(walletTopups).where(and(eq(walletTopups.userId, a.userId), eq(walletTopups.idempotencyKey, a.idempotencyKey))).limit(1))[0];
   const same = (t: TopupRow) => t.amountMinor === a.amountMinor && t.currency === a.currency && t.rail === railName;
   const urlFor = async (t: TopupRow) => (railName === "crypto" ? hostedUrlOf(db, { topupId: t.id }) : t.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(t.providerId) : null);

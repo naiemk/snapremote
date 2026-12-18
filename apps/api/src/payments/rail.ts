@@ -146,6 +146,8 @@ export type WebhookEvent =
 
 export interface PaymentRail {
   readonly name: RailName;
+  /** True when the rail talks to a real processor with live keys; refused while the live-mode gate is closed. */
+  readonly live?: boolean;
   /** Where the buyer approves an intent we already created (stable per provider id). */
   approvalUrlFor?(providerId: string): string;
   createIntent(input: CreateIntentInput): Promise<CreateIntentResult>;

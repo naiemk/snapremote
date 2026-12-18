@@ -25,6 +25,10 @@ export class CryptoRail implements PaymentRail {
     private cfg: { webhookSecret: string; defaultAsset?: "USDC" | "USDT"; defaultNetwork?: string; fake?: boolean },
   ) {}
   /** True when the built-in fake chain is behind this rail (dev and tests only). */
+  get live(): boolean {
+    return !this.cfg.fake;
+  }
+
   get isFake(): boolean {
     return Boolean(this.cfg.fake);
   }
