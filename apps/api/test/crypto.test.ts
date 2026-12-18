@@ -346,7 +346,10 @@ describe.skipIf(!available)("crypto rail", () => {
     const audit = await one<{ n: string }>(sql`select count(*)::text as n from audit_log where action = 'payments.card_kill_switch'`);
     expect(Number(audit.n)).toBe(1);
     expect((await call("PUT", "/v1/admin/payment-rails/card-kill-switch", staffCookie, { enabled: false, reason: "Resolved" })).statusCode).toBe(200);
-    expect((await call("GET", "/v1/payment-rails?country=US", buyer)).json().cardRailsHidden).toBe(false);
+    const off = (await call("GET", "/v1/payment-rails?country=US", buyer)).json();
+    expect(off.cardRailsHidden).toBe(false);
+    // the test process runs the fake rail in place of paypal, so checkout still offers a card button
+    expect(off.rails).toContain("fake");
   });
 
   it("a crypto-paid order is refunded to the wallet, journaled, with the invariant intact", async () => {

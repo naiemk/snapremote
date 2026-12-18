@@ -39,7 +39,9 @@ export async function saveRailSettings(db: Pick<DbExec, "insert">, s: RailSettin
 /** The rails a buyer may use for a country, after the kill switch. `configured` is what the process actually has. */
 export function effectiveRails(s: RailSettings, country: string | null, configured: readonly string[]): string[] {
   const base = (country ? s.countries[country.toUpperCase()] : undefined) ?? s.defaults;
-  return base.filter((r) => configured.includes(r) && !(s.cardKillSwitch.enabled && CARD_RAILS.includes(r)));
+  // In dev the fake rail stands in for the card processor: offer it wherever paypal is offered and paypal is not configured.
+  const withFake = configured.includes("fake") && !configured.includes("paypal") ? base.map((r) => (r === "paypal" ? "fake" : r)) : base;
+  return withFake.filter((r) => configured.includes(r) && !(s.cardKillSwitch.enabled && CARD_RAILS.includes(r)));
 }
 
 /** Refuses to start a payment on a card rail while the kill switch is on. */
