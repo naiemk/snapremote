@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test"
+import { test, expect } from "@playwright/test"
 import { email, ops, opsState, password, secret } from "./helpers/staff.js"
 
 test.use({ storageState: opsState })

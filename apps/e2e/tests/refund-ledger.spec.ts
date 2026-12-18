@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test"
+import { test, expect } from "@playwright/test"
 import { buyPaidOrder } from "./helpers/checkout.js"
 import { admin, adminState, email, ops, opsState, password, secret } from "./helpers/staff.js"
 
