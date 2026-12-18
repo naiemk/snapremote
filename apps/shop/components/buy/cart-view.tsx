@@ -1,0 +1,151 @@
+"use client"
+
+import Link from "next/link"
+import { useCallback, useEffect, useState } from "react"
+import type { CartDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
+import { Button, Card, CardContent } from "@snapremote/ui"
+import { ApiFail, api, type DeliveryEdit, type SubRule } from "../../lib/api"
+import { candidateDates } from "../../lib/dates"
+import { formatMinor } from "../../lib/money"
+import { AuthGate } from "./auth-gate"
+import { errorText, field } from "./styles"
+
+export const SUB_RULES: SubRule[] = ["best_match", "contact_me", "refund"]
+
+export function CartView({ locale }: { locale: Locale }) {
+  return (
+    <AuthGate locale={locale}>
+      <Cart locale={locale} />
+    </AuthGate>
+  )
+}
+
+function Cart({ locale }: { locale: Locale }) {
+  const t = createT(locale)
+  const [cart, setCart] = useState<CartDto | null>(null)
+  const [recipients, setRecipients] = useState<RecipientDto[]>([])
+  const [checks, setChecks] = useState<Record<string, ServiceCheck>>({})
+  const [err, setErr] = useState(false)
+
+  const loadChecks = useCallback((c: CartDto, rs: RecipientDto[]) => {
+    for (const d of c.deliveries) {
+      if (!d.addressId) continue
+      const id = d.addressId
+      if (rs.some((r) => r.addresses.some((a) => a.id === id)))
+        api.serviceArea(id).then((s) => setChecks((p) => ({ ...p, [id]: s })), () => undefined)
+    }
+  }, [])
+
+  useEffect(() => {
+    Promise.all([api.getCart(), api.listRecipients()]).then(
+      ([c, r]) => { setCart(c); setRecipients(r.recipients); loadChecks(c, r.recipients) },
+      () => setErr(true),
+    )
+  }, [loadChecks])
+
+  async function run(fn: () => Promise<CartDto>) {
+    setErr(false)
+    try {
+      const c = await fn()
+      setCart(c)
+      loadChecks(c, recipients)
+    } catch (e) {
+      setErr(true)
+      if (e instanceof ApiFail && e.status === 401) location.reload()
+    }
+  }
+
+  if (!cart) return err ? <p className={errorText}>{t("buy.cart.error")}</p> : <p className="text-sm text-ink-600">{t("common.loading")}</p>
+  if (cart.deliveries.length === 0)
+    return (
+      <div className="space-y-3">
+        <p className="text-sm font-medium">{t("shop.cart.empty")}</p>
+        <p className="text-sm text-ink-600">{t("shop.cart.emptyHint")}</p>
+        <Button asChild className="h-11"><Link href="/">{t("buy.cart.browse")}</Link></Button>
+      </div>
+    )
+  return (
+    <div className="space-y-4" data-testid="cart">
+      {err && <p className={errorText} role="alert">{t("buy.cart.error")}</p>}
+      {cart.deliveries.map((d, i) => {
+        const rec = recipients.find((r) => r.id === d.recipientId)
+        const dates = d.addressId && checks[d.addressId] ? candidateDates(checks[d.addressId]!.deliveryDays, new Date()) : []
+        const dateOptions = d.deliveryDate && !dates.includes(d.deliveryDate) ? [d.deliveryDate, ...dates] : dates
+        const edit = (b: DeliveryEdit) => run(() => api.updateDelivery(d.id, b))
+        return (
+          <Card key={d.id}>
+            <CardContent className="space-y-3 py-4" data-testid="cart-delivery">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">{t("buy.cart.delivery", { n: i + 1 })}</h2>
+                <button className="text-xs text-red-700 underline" onClick={() => run(() => api.removeDelivery(d.id))}>{t("buy.cart.removeDelivery")}</button>
+              </div>
+              <label className="block text-sm">
+                {t("buy.cart.recipient")}
+                <select className={field} value={d.recipientId ?? ""} onChange={(e) => {
+                  const r = recipients.find((x) => x.id === e.target.value)
+                  if (r?.addresses[0]) void edit({ recipientId: r.id, addressId: r.addresses[0].id })
+                }}>
+                  {recipients.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>
+              {rec && rec.addresses.length > 1 && (
+                <label className="block text-sm">
+                  {t("buy.cart.address")}
+                  <select className={field} value={d.addressId ?? ""} onChange={(e) => void edit({ addressId: e.target.value })}>
+                    {rec.addresses.map((a) => <option key={a.id} value={a.id}>{Object.values(a.fields).filter(Boolean).slice(0, 3).join(", ")}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="block text-sm">
+                {t("buy.cart.date")}
+                <select className={field} value={d.deliveryDate ?? ""} onChange={(e) => void edit({ deliveryDate: e.target.value })} data-testid="delivery-date">
+                  {dateOptions.map((x) => <option key={x} value={x}>{new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${x}T00:00:00Z`))}</option>)}
+                </select>
+                {dateOptions.length === 0 && <span className="text-xs text-ink-600">{t("buy.cart.noDates")}</span>}
+              </label>
+              <GiftField key={d.giftMessage ?? ""} label={t("buy.cart.gift")} initial={d.giftMessage ?? ""} onSave={(v) => edit({ giftMessage: v || null })} />
+              <ul className="divide-y divide-line-200 text-sm">
+                {d.items.map((l) => (
+                  <li key={l.id} className="flex items-center justify-between gap-2 py-2" data-testid="cart-line">
+                    <div className="min-w-0">
+                      <p className="truncate">{t("buy.cart.item", { sku: l.sku })}</p>
+                      <p className="text-xs text-ink-600">{l.unitPriceMinor === null ? t("buy.cart.noPrice") : formatMinor(l.lineTotalMinor ?? 0, cart.currency, locale)}</p>
+                    </div>
+                    <div className="flex items-center gap-1" role="group" aria-label={t("buy.cart.qty")}>
+                      <Button variant="outline" className="size-11" aria-label="-" onClick={() => run(() => (l.qty > 1 ? api.updateItem(l.id, { qty: l.qty - 1 }) : api.removeItem(l.id)))}>-</Button>
+                      <span className="w-6 text-center">{l.qty}</span>
+                      <Button variant="outline" className="size-11" aria-label="+" disabled={l.qty >= 99} onClick={() => run(() => api.updateItem(l.id, { qty: l.qty + 1 }))}>+</Button>
+                      <button className="px-2 text-xs text-red-700 underline" onClick={() => run(() => api.removeItem(l.id))}>{t("buy.cart.remove")}</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <label className="block text-sm">
+                {t("buy.sub.title")}
+                <select className={field} value={d.substitutionRule} onChange={(e) => void edit({ substitutionRule: e.target.value as SubRule })}>
+                  {SUB_RULES.map((r) => <option key={r} value={r}>{t(`buy.sub.${r}` as MessageKey)}</option>)}
+                </select>
+              </label>
+              <p className="text-end text-sm font-medium">{t("buy.cart.subtotal")}: {formatMinor(d.subtotalMinor, cart.currency, locale)}</p>
+            </CardContent>
+          </Card>
+        )
+      })}
+      <div className="sticky bottom-16 flex items-center justify-between gap-3 rounded-2xl border border-line-200 bg-white p-3 shadow md:bottom-4">
+        <div className="text-sm"><span className="text-ink-600">{t("buy.cart.subtotal")}</span> <strong>{formatMinor(cart.subtotalMinor, cart.currency, locale)}</strong></div>
+        <Button asChild className="h-11"><Link href="/checkout" data-testid="go-checkout">{t("buy.cart.checkout")}</Link></Button>
+      </div>
+    </div>
+  )
+}
+
+function GiftField({ label, initial, onSave }: { label: string; initial: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(initial)
+  return (
+    <label className="block text-sm">
+      {label}
+      <textarea className={`${field} h-20 py-2`} maxLength={500} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== initial && onSave(v.trim())} />
+    </label>
+  )
+}

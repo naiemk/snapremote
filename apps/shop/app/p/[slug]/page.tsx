@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Card, CardContent } from "@snapremote/ui"
+import { AddToCart } from "../../../components/buy/add-to-cart"
 import { formatMoney, getCountry, getProduct, mediaSrc } from "../../../lib/catalog"
 import { getT } from "../../../lib/locale"
 
@@ -43,6 +44,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           <h1 className="text-2xl font-semibold">{p.name}</h1>
           <div className="text-2xl font-bold text-brand-700">{t("shop.catalog.from", { price: formatMoney(p.priceFrom, locale) })}</div>
           {p.perishable && <div className="text-sm text-pomegranate-600">{t("shop.catalog.perishable")}</div>}
+          <AddToCart locale={locale} variants={p.variants.map((v) => ({ id: v.id, label: v.name ?? v.sku, price: formatMoney(v.price, locale) }))} />
           <Card>
             <CardContent className="space-y-2 py-4">
               <h2 className="text-sm font-semibold">{t("shop.catalog.options")}</h2>
