@@ -69,6 +69,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                   </td>
                   <td className="p-3">
                     <Badge variant={p.status === "published" ? "default" : "secondary"}>{t(`bo.catalog.status.${p.status}`)}</Badge>
+                    {p.restricted && <Badge variant="destructive" className="ms-1">{t("bo.catalog.restricted")}</Badge>}
                   </td>
                   <td className="p-3 tabular-nums">{money(p.priceFrom)}</td>
                   <td className="p-3">{p.countries.join(", ") || "-"}</td>

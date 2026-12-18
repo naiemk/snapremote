@@ -5,10 +5,10 @@ import type { EditorData } from "../lib/editor-data"
 import { ActionForm } from "./action-form"
 import { ProductForm } from "./product-form"
 import { UploadForm } from "./upload-form"
-import { addVariant, setPrice, setStatus, updateProduct } from "../app/admin/catalog/actions"
+import { addVariant, setPrice, setRestricted, setStatus, updateProduct } from "../app/admin/catalog/actions"
 
 /** Product editor. `write` hides every control for staff without catalog:write (the API enforces it anyway). */
-export function ProductEditor({ product, priceLists, apiBase, fatal, lang = "en", write = false }: EditorData & { lang?: Locale; write?: boolean }) {
+export function ProductEditor({ product, priceLists, apiBase, fatal, lang = "en", write = false, compliance = false }: EditorData & { lang?: Locale; write?: boolean; compliance?: boolean }) {
   const t = createT(lang)
   if (!product) return <p className="rounded-lg bg-pomegranate-50 p-3 text-sm text-pomegranate-600">{fatal}</p>
   const name = product.translations.find((x) => x.locale === "en")?.name ?? product.slug
@@ -20,7 +20,20 @@ export function ProductEditor({ product, priceLists, apiBase, fatal, lang = "en"
       </Link>
       <h1 className="text-xl font-semibold">
         {name} <Badge variant={product.status === "published" ? "default" : "secondary"}>{t(`bo.catalog.status.${product.status}`)}</Badge>
+        {product.restricted && <> <Badge variant="destructive">{t("bo.catalog.restricted")}</Badge></>}
       </h1>
+      {compliance && (
+        <Card>
+          <CardContent className="space-y-2 py-4 text-sm">
+            <p className="text-xs text-ink-600">{t("bo.catalog.restrictedHint")}</p>
+            <ActionForm action={setRestricted} submit={t(product.restricted ? "bo.catalog.restrictOff" : "bo.catalog.restrictOn")} variant={product.restricted ? "outline" : "destructive"}>
+              {id}
+              <input type="hidden" name="restricted" value={product.restricted ? "0" : "1"} />
+              <Input name="reason" required minLength={3} maxLength={500} placeholder={t("bo.catalog.restrictReason")} aria-label={t("bo.catalog.restrictReason")} className="h-8 w-64" />
+            </ActionForm>
+          </CardContent>
+        </Card>
+      )}
       {write && (
         <div className="flex flex-wrap gap-2">
           {product.status !== "published" && product.status !== "archived" && (

@@ -69,6 +69,65 @@ export const resolveScreeningHitRoute = defineRoute({
   scope: "compliance:review",
 });
 
+export const sanctionsEntrySchema = z.object({ name: z.string().trim().min(2).max(200), aliases: z.array(z.string().trim().min(2).max(200)).max(20).optional(), country: z.string().trim().length(2).toUpperCase().optional(), sourceRef: z.string().max(120).optional() });
+export type SanctionsEntryInput = z.infer<typeof sanctionsEntrySchema>;
+
+/** Splits CSV text into rows of cells; handles double-quoted cells (with "" escapes and embedded commas/newlines). */
+function csvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((x) => x.trim())) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some((x) => x.trim())) rows.push(row);
+  return rows;
+}
+
+/**
+ * Parses pasted or uploaded sanctions entries into the import route's `entries`. Accepts a JSON array (or `{ "entries": [...] }`) or CSV with the
+ * columns name,aliases,country,sourceRef (header row optional; aliases separated by ";" or "|"). Throws a readable Error; the API still validates.
+ */
+export function parseSanctionsEntries(raw: string): SanctionsEntryInput[] {
+  const text = raw.replace(/^\uFEFF/, "").trim();
+  if (!text) throw new Error("No entries given");
+  let candidates: unknown[];
+  if (text.startsWith("[") || text.startsWith("{")) {
+    let json: unknown;
+    try { json = JSON.parse(text); } catch { throw new Error("Invalid JSON"); }
+    const list = Array.isArray(json) ? json : (json as { entries?: unknown })?.entries;
+    if (!Array.isArray(list)) throw new Error("JSON must be an array of entries or { entries: [...] }");
+    candidates = list;
+  } else {
+    const rows = csvRows(text);
+    if (rows[0] && rows[0][0]?.trim().toLowerCase() === "name") rows.shift();
+    candidates = rows.map(([name, aliases, country, sourceRef]) => {
+      const al = (aliases ?? "").split(/[;|]/).map((a) => a.trim()).filter(Boolean);
+      return { name: (name ?? "").trim(), ...(al.length ? { aliases: al } : {}), ...((country ?? "").trim() ? { country: country!.trim() } : {}), ...((sourceRef ?? "").trim() ? { sourceRef: sourceRef!.trim() } : {}) };
+    });
+  }
+  const parsed = z.array(sanctionsEntrySchema).min(1).max(5000).safeParse(candidates);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0]!;
+    throw new Error(`Entry ${typeof i.path[0] === "number" ? i.path[0] + 1 : "list"}: ${i.message}`);
+  }
+  return parsed.data;
+}
+
 export const importSanctionsListRoute = defineRoute({
   name: "import_sanctions_list",
   method: "POST",
@@ -77,7 +136,7 @@ export const importSanctionsListRoute = defineRoute({
     listName: z.string().trim().min(2).max(60),
     /** Replace: the list's previous entries are deactivated. Defaults to false: a partial upload must not wipe a list. */
     replace: z.boolean().default(false),
-    entries: z.array(z.object({ name: z.string().trim().min(2).max(200), aliases: z.array(z.string().trim().min(2).max(200)).max(20).optional(), country: z.string().trim().length(2).toUpperCase().optional(), sourceRef: z.string().max(120).optional() })).min(1).max(5000),
+    entries: z.array(sanctionsEntrySchema).min(1).max(5000),
     idempotencyKey,
   }),
   output: z.object({ listName: z.string(), imported: z.number().int(), deactivated: z.number().int() }),
