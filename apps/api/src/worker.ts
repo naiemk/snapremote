@@ -3,9 +3,12 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "@snapremote/db";
 import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
+import { getRails } from "./payments/rails.js";
+import { reconcilePendingRefunds } from "./payments/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
 export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
+export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
 
 export interface WorkerDeps {
   databaseUrl: string;
@@ -30,5 +33,12 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.sent || r.retried || r.failed) log.info(r, "notifications drained");
   });
   await boss.schedule(NOTIFICATIONS_DRAIN_QUEUE, "* * * * *");
+  // Refunds stuck pending at the provider are re-polled every 5 minutes (idempotent per refund).
+  await boss.createQueue(REFUND_RECONCILE_QUEUE);
+  await boss.work(REFUND_RECONCILE_QUEUE, async () => {
+    const r = await reconcilePendingRefunds(db, getRails(), { log });
+    log.info(r, "refunds reconciled");
+  });
+  await boss.schedule(REFUND_RECONCILE_QUEUE, "*/5 * * * *");
   return boss;
 }

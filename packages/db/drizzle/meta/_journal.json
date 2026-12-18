@@ -43,6 +43,13 @@
       "when": 1797548278917,
       "tag": "0005_refund_attempt_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797549278917,
+      "tag": "0006_orders_checkout",
+      "breakpoints": true
     }
   ]
 }

@@ -227,7 +227,7 @@ const mediaDto = (r: Row<typeof media>) => ({ ...mediaImage(r), productId: r.pro
 type Money = { amountMinor: number; currency: string };
 
 /** Published price lists usable for a country: the country's own lists first, then global ones; newest version first. */
-async function pricingLists(db: DbExec, country: string) {
+export async function pricingLists(db: DbExec, country: string) {
   const ls = await db
     .select()
     .from(priceLists)

@@ -8,6 +8,7 @@ import { postJournal } from "../ledger/post.js";
 import { captureEntry, feeEntry, recognitionEntry, refundEntry } from "../ledger/rules.js";
 import type { FastifyBaseLogger } from "fastify";
 import type { Principal } from "../auth/principal.js";
+import { releaseToFulfilment } from "../orders/machine.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
 import type { Rails } from "./rails.js";
 
@@ -187,6 +188,7 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
     data: { paymentId: payment.id, intentState, amountMinor: a.amount.amountMinor.toString(), currency: a.amount.currency },
   });
 
+  if (toState === "paid" && order!.state !== "paid") await releaseToFulfilment(tx, order!.id);
   await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });
   if (fee) await postJournal(tx, fee);

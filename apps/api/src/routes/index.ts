@@ -20,6 +20,9 @@ import { paymentRouteImpls } from "./payments.js";
 import { catalogRouteImpls } from "./catalog.js";
 import { areaRoutes } from "./areas.js";
 import { recipientRoutes } from "./recipients.js";
+import { cartRoutes } from "./cart.js";
+import { orderRoutes } from "./orders.js";
+import { fulfillmentRoutes } from "./fulfillment.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -131,6 +134,6 @@ export const routeImpls: RouteImpl[] = [
   ...notificationRoutes,
   ...paymentRouteImpls,
   ...ledgerRouteImpls,
-  ...recipientRoutes,
+  ...recipientRoutes, ...cartRoutes, ...orderRoutes, ...fulfillmentRoutes,
   ...areaRoutes,
 ];
