@@ -12,6 +12,7 @@ import { evaluateAlerts } from "./alerts/engine.js";
 import { reconcileCancelRefunds } from "./orders/service.js";
 import { expirePromoCredits } from "./wallet/service.js";
 import { pollOpenInvoices } from "./payments/crypto-settle.js";
+import { sweepExpiredOrders } from "./orders/expiry.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
@@ -21,6 +22,7 @@ export const SUBSCRIPTIONS_CYCLE_QUEUE = "subscriptions-cycle";
 export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
 export const CRYPTO_POLL_QUEUE = "crypto-invoice-poll";
 export const FIN_RECONCILE_QUEUE = "fin-reconcile";
+export const ORDER_EXPIRY_QUEUE = "order-expiry";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
@@ -96,6 +98,13 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.lots) log.info({ lots: r.lots, expiredMinor: r.expiredMinor.toString() }, "promo wallet credit expired");
   });
   await boss.schedule(WALLET_EXPIRY_QUEUE, "*/15 * * * *");
+  // Unpaid orders past the TTL (setting orders.expiry) are expired; row locks with skip-locked make overlapping runs and payments safe.
+  await boss.createQueue(ORDER_EXPIRY_QUEUE);
+  await boss.work(ORDER_EXPIRY_QUEUE, async () => {
+    const r = await sweepExpiredOrders(db);
+    if (r.expired) log.info(r, "unpaid orders expired");
+  });
+  await boss.schedule(ORDER_EXPIRY_QUEUE, "*/10 * * * *");
   // Fallback for a missed crypto webhook: re-reads every open invoice at the provider. Idempotent with the webhook.
   await boss.createQueue(CRYPTO_POLL_QUEUE);
   await boss.work(CRYPTO_POLL_QUEUE, async () => {
