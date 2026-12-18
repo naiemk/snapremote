@@ -19,7 +19,9 @@ for (const target of TARGETS) {
   for (const lang of LANGS) {
     test(`${target.name} renders at 360px in ${lang}`, async ({ page }) => {
       const errors: string[] = []
-      page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
+      // Locally (CI) no API runs, so client-side API calls 502; the deployed-box run (E2E_DOMAIN) still checks them.
+      const ignore = (t: string) => !D && t.startsWith("Failed to load resource")
+      page.on("console", (m) => m.type() === "error" && !ignore(m.text()) && errors.push(m.text()))
       page.on("pageerror", (e) => errors.push(String(e)))
       for (const url of target.urls) {
         const res = await page.goto(`${url}?lang=${lang}`)
