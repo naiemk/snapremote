@@ -2,19 +2,11 @@
 import { revalidatePath } from "next/cache"
 import { apiJson } from "../../../lib/session"
 import { run } from "../../../lib/action"
-import type { ComplianceSettings } from "@snapremote/schemas"
+import { mergeUsdLimit, type ComplianceSettings } from "@snapremote/schemas"
 import type { ActionResult } from "../../../components/action-form"
 
 const key = (fd: FormData) => ({ "idempotency-key": String(fd.get("idempotencyKey") ?? "") })
-/** The form edits USD only: other currencies already in `prev` are kept, and a blank USD field clears USD alone. */
-const usd = (fd: FormData, name: string, prev: Record<string, number> = {}): Record<string, number> => {
-  const rest = Object.fromEntries(Object.entries(prev).filter(([cur]) => cur !== "USD"))
-  const raw = String(fd.get(name) ?? "").trim()
-  if (!raw) return rest
-  const n = Number(raw)
-  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${name}: whole number of cents`)
-  return { ...rest, USD: n }
-}
+const usd = (fd: FormData, name: string, prev: Record<string, number> = {}): Record<string, number> => mergeUsdLimit(prev, String(fd.get(name) ?? ""), name)
 
 export async function resolveHit(_: ActionResult, fd: FormData) {
   return run(async () => {

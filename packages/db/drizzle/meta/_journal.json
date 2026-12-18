@@ -155,6 +155,13 @@
       "when": 1797614742193,
       "tag": "0021_compliance",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797614743193,
+      "tag": "0022_compliance_token_idx",
+      "breakpoints": true
     }
   ]
 }

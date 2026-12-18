@@ -1,10 +1,10 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations, orders, policyVersions,
+  productVariants, products, runMigrations, orders, policyVersions, sanctionsEntries,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -51,6 +51,7 @@ type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 describe.skipIf(!available)("compliance", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let db: ReturnType<typeof createDb>["db"];
+  let dbUrl: string;
   let close: () => Promise<void>;
   let opsAdmin: Record<string, string>;
   let staffCookie: Record<string, string>;
@@ -142,6 +143,7 @@ describe.skipIf(!available)("compliance", () => {
       u.pathname = `/cmp_${RUN}`;
       url = u.toString();
     }
+    dbUrl = url;
     await runMigrations(url);
     const d = createDb(url);
     db = d.db;
@@ -387,6 +389,58 @@ describe.skipIf(!available)("compliance", () => {
       expect(q2.json().code ?? q2.json().error?.code).toBe("period_limit_exceeded");
     } finally {
       await resetSettings();
+    }
+  });
+
+  it("an old unpaid awaiting_payment order still counts toward the period limit", async () => {
+    fake.failNext("createIntent");
+    const first = await placeOrder(lines());
+    expect(first.res.statusCode).not.toBe(200);
+    const [mine] = await db.select({ id: orders.id }).from(orders).orderBy(desc(orders.createdAt)).limit(1);
+    await db.execute(sql`update orders set state = 'awaiting_payment', created_at = now() - interval '2 days' where id = ${mine!.id}`);
+    await setSettings({ perBuyerPeriodMinor: { USD: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
+    try {
+      const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
+      await fill(first.h, add2.json().deliveries[0].id, lines());
+      const q2 = await call("POST", "/v1/checkout/quote", first.h, {});
+      expect(q2.statusCode).toBe(422);
+      expect(q2.json().code ?? q2.json().error?.code).toBe("period_limit_exceeded");
+    } finally {
+      await resetSettings();
+    }
+  });
+
+  it("a recipient's period check waits on that recipient's advisory lock", async () => {
+    const b = await buyerWithCart(lines());
+    await fill(b.h, b.cartDeliveryId, lines());
+    await setSettings({ perRecipientPeriodMinor: { USD: 100_000_000 } });
+    const holder = new pg.Client({ connectionString: dbUrl });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtext($1))", [`cmp-rcpt:${b.rid}`]);
+      let done = false;
+      const pending = call("POST", "/v1/checkout/quote", b.h, {}).then((r) => { done = true; return r; });
+      await new Promise((r) => setTimeout(r, 700));
+      expect(done).toBe(false);
+      await holder.query("commit");
+      expect((await pending).statusCode).toBe(200);
+    } finally {
+      await holder.end();
+      await resetSettings();
+    }
+  });
+
+  it("a one-letter-skeleton name still reaches the matcher (no trigram needed)", async () => {
+    const list = `SHORT-${RUN}`;
+    const imp = await call("POST", "/v1/admin/compliance/sanctions/import", staffCookie, { listName: list, entries: [{ name: "Li Wu" }], idempotencyKey: idem() });
+    expect(imp.statusCode).toBe(200);
+    try {
+      const p = await placeOrder(lines(), "Wu Li");
+      expect(p.res.statusCode).toBe(409);
+      expect(p.res.json().code ?? p.res.json().error?.code).toBe("order_on_hold");
+    } finally {
+      await db.update(sanctionsEntries).set({ active: false }).where(eq(sanctionsEntries.listName, list));
     }
   });
 
