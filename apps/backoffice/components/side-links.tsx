@@ -2,13 +2,13 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bell, Boxes, ClipboardList, Globe, Headset, Landmark, LayoutDashboard, Menu, Repeat, Settings, Tag, Truck, UserCog } from "lucide-react"
+import { Bell, Boxes, MapPin, ClipboardList, Globe, Headset, Landmark, LayoutDashboard, Menu, Repeat, Settings, Tag, Truck, UserCog } from "lucide-react"
 import { Button, Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, cn } from "@snapremote/ui"
 import { useState } from "react"
 
 const icons = {
   dashboard: LayoutDashboard, catalog: Boxes, pricing: Tag, countries: Globe, staff: UserCog, finance: Landmark, alerts: Bell, settings: Settings,
-  orders: ClipboardList, fulfilment: Truck, substitutions: Repeat, support: Headset,
+  orders: ClipboardList, areas: MapPin, notifications: Bell, fulfilment: Truck, substitutions: Repeat, support: Headset,
 } as const
 export type SideItem = { href: string; label: string; icon: string }
 

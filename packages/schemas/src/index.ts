@@ -214,3 +214,4 @@ export * from "./recipients.js";
 export * from "./areas.js";
 export * from "./catalog.js";
 export * from "./orders.js";
+export * from "./staff.js";
