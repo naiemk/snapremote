@@ -390,9 +390,17 @@ async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: 
   const { orderId, amount } = await deliveryRefundable(db, deliveryId);
   const [pay] = await db.select().from(payments).where(eq(payments.orderId, orderId)).orderBy(asc(payments.createdAt)).limit(1);
   if (!pay || amount <= 0n) return 0n;
+  // Never ask for more than is left on the payment (goodwill or order-level refunds count), excluding our own replayed refund.
+  const [other] = await db
+    .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+    .from(refunds)
+    .where(and(eq(refunds.paymentId, pay.id), ne(refunds.state, "failed"), sql`${refunds.idempotencyKey} not like ${"%:cancel:" + deliveryId}`));
+  const room = pay.amountMinor - BigInt(other!.s);
+  const ask = amount < room ? amount : room;
+  if (ask <= 0n) return 0n;
   const out = await refundPayment(db, rails, {
     paymentId: pay.id,
-    amountMinor: amount,
+    amountMinor: ask,
     reason,
     deliveryId,
     idempotencyKey: `cancel:${deliveryId}`,
@@ -452,22 +460,34 @@ export async function cancelOrder(db: Db, rails: Rails, a: { orderId: string; ac
   return { refundedMinor: refunded };
 }
 
-/** Cancelled deliveries of paid orders that have no non-failed `cancel:<deliveryId>` refund. */
+/** Cancelled deliveries of paid orders with no `cancel:<deliveryId>` refund row yet (a declined one replays as failed, so it is not retried). */
 async function unrefundedCancelled(db: DbExec, orderId: string | null, olderThanMs: number, limit = 50): Promise<string[]> {
   const rows = await db
     .select({ id: deliveries.id })
     .from(deliveries)
+    .innerJoin(orders, eq(orders.id, deliveries.orderId))
     .where(
       and(
         eq(deliveries.state, "cancelled"),
         orderId ? eq(deliveries.orderId, orderId) : undefined,
         olderThanMs > 0 ? sql`${deliveries.updatedAt} < ${new Date(Date.now() - olderThanMs)}` : undefined,
+        sql`${orders.paidAt} is not null`,
         sql`exists (select 1 from payments p where p.order_id = ${deliveries.orderId})`,
-        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.state <> 'failed' and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`,
+        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`,
       ),
     )
+    .orderBy(asc(deliveries.updatedAt))
     .limit(limit);
   return rows.map((r) => r.id);
+}
+
+/** Cancelled deliveries whose cancel refund was declined: needs a human. */
+async function declinedCancelRefunds(db: DbExec): Promise<number> {
+  const [r] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(deliveries)
+    .where(and(eq(deliveries.state, "cancelled"), sql`exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.state = 'failed' and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`));
+  return r?.n ?? 0;
 }
 
 /** Cron sweep: refund cancelled deliveries of paid orders that never got their refund row. */
@@ -483,7 +503,7 @@ export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { older
       opts.log?.warn({ deliveryId: id, err: (e as Error).message }, "orders: cancel refund still failing");
     }
   }
-  return { checked: ids.length, refunded, needsReview };
+  return { checked: ids.length, refunded, needsReview: needsReview + (await declinedCancelRefunds(db)) };
 }
 
 /** Total of refunds that were not declined for an order. */

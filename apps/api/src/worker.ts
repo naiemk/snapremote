@@ -43,8 +43,8 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     const c = await reconcileCancelRefunds(db, rails, { log });
     const o = await reconcileOrphanCaptures(db, rails, { log });
     if (r.checked || c.checked || o.checked) log.info({ pending: r, cancelled: c, orphans: o }, "refunds reconciled");
-    const review = r.needsReview + c.needsReview + (o.checked - o.refunded);
-    if (review > 0) log.warn({ needsReview: review, pendingRefunds: r.needsReview, cancelRefunds: c.needsReview, orphanCaptures: o.checked - o.refunded }, "refund reconcile: rows need manual review");
+    const review = r.needsReview + c.needsReview + o.needsReview;
+    if (review > 0) log.warn({ needsReview: review, pendingRefunds: r.needsReview, cancelRefunds: c.needsReview, orphanCaptures: o.needsReview }, "refund reconcile: rows need manual review");
   });
   await boss.schedule(REFUND_RECONCILE_QUEUE, "*/5 * * * *");
   return boss;

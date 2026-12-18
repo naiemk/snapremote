@@ -12,6 +12,8 @@ import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+import { reconcileCancelRefunds } from "../src/orders/service.js";
+import { reconcileOrphanCaptures } from "../src/payments/service.js";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -59,6 +61,7 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
   let pricey: string; // 7000
   let mediaId: string;
   let seq = 0;
+  let rails: Rails;
 
   const cookiesOf = (res: { cookies: { name: string; value: string }[] }) => res.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
   const call = (method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, headers: Record<string, string>, payload?: unknown) =>
@@ -144,7 +147,7 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    const rails = new Rails([new FakeRail()], "fake");
+    rails = new Rails([new FakeRail()], "fake");
     app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
     usArea = await mkArea("US", "us-all");
@@ -470,6 +473,106 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     expect(rf.rows[0]).toMatchObject({ n: 1, s: 4500 });
     const subs = await db.execute(sql`select count(*)::int as n from substitutions where order_item_id = ${item.id}`);
     expect((subs.rows[0] as Json).n).toBe(1);
+  });
+
+  async function paidTwoDeliveryOrder() {
+    const lines = [{ variantId: cheap, qty: 1 }];
+    const b = await buyerWithCart(lines);
+    const first = b.cartDeliveryId;
+    const d0 = ((await call("GET", "/v1/cart", b.h)).json() as Json).deliveries[0];
+    const second = await call("POST", "/v1/cart/deliveries", b.h, { recipientId: b.rid, addressId: d0.addressId, deliveryDate: futureDate(11), windowId: usWindow });
+    expect(second.statusCode).toBe(200);
+    const secondId = (second.json().deliveries as Json[]).find((d) => d.id !== first)!.id as string;
+    await fill(b.h, first, lines);
+    await fill(b.h, secondId, lines);
+    const q = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+    const o = await call("POST", "/v1/orders", b.h, { quoteId: q.quoteId, idempotencyKey: `idem-two-${++seq}-${Date.now()}` });
+    expect(o.statusCode).toBe(200);
+    const oid = o.json().order.id as string;
+    expect((await call("POST", `/v1/orders/${oid}/capture`, b.h, {})).statusCode).toBe(200);
+    const order = (await call("GET", `/v1/orders/${oid}`, b.h)).json() as Json;
+    return { b, oid, dids: order.deliveries.map((d: Json) => d.id as string) as string[] };
+  }
+  async function deliver(did: string) {
+    expect((await call("POST", `/v1/fulfillment/deliveries/${did}/claim`, staffCookie)).statusCode).toBe(200);
+    for (const to of ["placed_with_vendor", "out_for_delivery"]) expect((await advance(did, to)).statusCode).toBe(200);
+    expect((await call("POST", `/v1/fulfillment/deliveries/${did}/pod`, staffCookie, { photoMediaId: mediaId, recipientName: "M" })).statusCode).toBe(200);
+    return advance(did, "delivered");
+  }
+  const balance = async (code: string) =>
+    Number(((await db.execute(sql`select coalesce(sum(l.credit_minor - l.debit_minor),0)::text as b from journal_lines l join ledger_accounts a on a.id = l.account_id where a.code = ${code}`)).rows[0] as Json).b);
+
+  it("a webhook capture on a cancelled order is refunded once, the sweeps stay quiet, 2010 nets out and 4200 is untouched", async () => {
+    const before2010 = await balance("2010");
+    const before4200 = await balance("4200");
+    const u = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const intent = (await db.execute(sql`select provider_id from payment_intents where order_id = ${u.order.id} order by created_at desc limit 1`)).rows[0] as Json;
+    expect((await call("POST", `/v1/orders/${u.order.id}/cancel`, u.h, {})).statusCode).toBe(200);
+    const ev = { id: `evt-orphan-${++seq}`, type: "capture_completed", providerId: intent.provider_id, providerPaymentId: `FAKECAP-orph${seq}`, amountMinor: "3400", currency: "USD" };
+    const hook = () => app.inject({ method: "POST", url: "/v1/webhooks/fake", headers: { "content-type": "application/json", "x-fake-signature": "fake-secret" }, payload: JSON.stringify(ev) });
+    expect((await hook()).statusCode).toBe(200);
+    expect((await hook()).statusCode).toBe(200);
+    const rf = await db.execute(sql`select count(*)::int as n, coalesce(sum(r.amount_minor),0)::int as s from refunds r join payments p on p.id = r.payment_id where p.order_id = ${u.order.id} and r.state = 'succeeded'`);
+    expect(rf.rows[0]).toMatchObject({ n: 1, s: 3400 });
+    const cs = await reconcileCancelRefunds(db, rails, { olderThanMs: 1 });
+    const os = await reconcileOrphanCaptures(db, rails);
+    expect(cs.needsReview).toBe(0);
+    expect(os.needsReview).toBe(0);
+    expect((await db.execute(sql`select count(*)::int as n from refunds r join payments p on p.id = r.payment_id where p.order_id = ${u.order.id}`)).rows[0]).toMatchObject({ n: 1 });
+    expect(await balance("2010")).toBe(before2010);
+    expect(await balance("4200")).toBe(before4200);
+    const t = await tokenHeaders(["ledger:read"]);
+    for (const x of (await call("GET", "/v1/ledger/trial-balance", t)).json().totals) expect(x.balanced).toBe(true);
+  });
+
+  it("cancelling one delivery first, then delivering the other, completes the order", async () => {
+    const { b, oid, dids } = await paidTwoDeliveryOrder();
+    expect((await advance(dids[0]!, "cancelled")).statusCode).toBe(200);
+    const done = await deliver(dids[1]!);
+    expect(done.statusCode).toBe(200);
+    expect(done.json().orderState).toBe("completed");
+    expect(((await call("GET", `/v1/orders/${oid}`, b.h)).json() as Json).state).toBe("completed");
+  });
+
+  it("the cancel-refund sweep refunds a cancelled delivery of a paid order that has no refund row", async () => {
+    const { oid, dids } = await paidTwoDeliveryOrder();
+    await db.execute(sql`update deliveries set state = 'cancelled', updated_at = now() - interval '1 hour' where id = ${dids[0]!}`);
+    const r = await reconcileCancelRefunds(db, rails, { olderThanMs: 60_000 });
+    expect(r.refunded).toBeGreaterThanOrEqual(1);
+    const rf = await db.execute(sql`select coalesce(sum(amount_minor),0)::int as s from refunds where delivery_id = ${dids[0]!} and state = 'succeeded'`);
+    expect((rf.rows[0] as Json).s).toBe(3400);
+    void oid;
+    const again = await reconcileCancelRefunds(db, rails, { olderThanMs: 60_000 });
+    expect(again.refunded).toBe(0);
+  });
+
+  it("an unpaid cancelled order with an orphan capture is never picked up by the cancel sweep", async () => {
+    const u = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    await call("POST", `/v1/orders/${u.order.id}/cancel`, u.h, {});
+    await db.execute(sql`update deliveries set updated_at = now() - interval '1 hour' where order_id = ${u.order.id}`);
+    const r = await reconcileCancelRefunds(db, rails, { olderThanMs: 60_000 });
+    expect(r.checked).toBe(0);
+  });
+
+  it("a delivery claimed by one operator cannot be advanced by another principal", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    expect((await call("POST", `/v1/fulfillment/deliveries/${p.deliveryId}/claim`, staffCookie)).statusCode).toBe(200);
+    const other = await tokenHeaders(["fulfillment:read", "fulfillment:write"]);
+    const r = await advance(p.deliveryId, "placed_with_vendor", other);
+    expect(r.statusCode).toBe(403);
+    expect((await advance(p.deliveryId, "placed_with_vendor")).statusCode).toBe(200);
+  });
+
+  it("a goodwill order-level refund then a cancel refunds only what is left, without error", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]); // 3400
+    const pay = (await db.execute(sql`select id from payments where order_id = ${p.order.id}`)).rows[0] as Json;
+    const gw = await call("POST", `/v1/payments/${pay.id}/refunds`, { ...staffCookie, "idempotency-key": `gw-${++seq}-${Date.now()}` }, { amountMinor: 3000, reason: "goodwill" });
+    expect(gw.statusCode).toBe(200);
+    const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {});
+    expect(c.statusCode).toBe(200);
+    expect(c.json().refundedMinor).toBe(400);
+    const sum = await db.execute(sql`select coalesce(sum(amount_minor),0)::int as s from refunds where payment_id = ${pay.id} and state <> 'failed'`);
+    expect((sum.rows[0] as Json).s).toBe(3400);
   });
 
   it("MCP exposes the buyer cart tools", async () => {

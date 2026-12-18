@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, refunds, type Db } from "@snapremote/db";
 import { money, type Money } from "@snapremote/money";
 import { recordAudit, type DbExec } from "../audit.js";
@@ -145,23 +145,34 @@ export async function refundOrphanCapture(db: Db, rails: Rails, out: CaptureOutc
 }
 
 /** Re-drives refunds of orphan captures whose refund call failed after the capture committed. Run from the reconcile cron. */
-export async function reconcileOrphanCaptures(db: Db, rails: Rails, opts: { log?: Logger; limit?: number } = {}): Promise<{ checked: number; refunded: number }> {
+export async function reconcileOrphanCaptures(db: Db, rails: Rails, opts: { log?: Logger; limit?: number } = {}): Promise<{ checked: number; refunded: number; needsReview: number }> {
+  const key = sql`${payments.id}::text || ':orphan:' || ${payments.id}::text`;
+  const orphanRows = and(eq(auditLog.action, "payment.orphan_capture"));
+  // Only captures with no refund row at all are retried: a declined (failed) refund replays as failed forever.
   const rows = await db
     .select({ p: payments })
     .from(auditLog)
-    .innerJoin(payments, eq(payments.id, auditLog.entityId))
-    .where(and(eq(auditLog.action, "payment.orphan_capture"), sql`not exists (select 1 from refunds r where r.payment_id = ${payments.id} and r.idempotency_key = ${payments.id}::text || ':orphan:' || ${payments.id}::text and r.state <> 'failed')`))
+    .innerJoin(payments, sql`${payments.id}::text = ${auditLog.entityId}::text`)
+    .where(and(orphanRows, sql`not exists (select 1 from refunds r where r.payment_id = ${payments.id} and r.idempotency_key = ${key})`))
+    .orderBy(asc(auditLog.createdAt))
     .limit(opts.limit ?? 50);
   let refunded = 0;
+  let needsReview = 0;
   for (const { p } of rows) {
     try {
       await refundOrphanCapture(db, rails, { payment: p, pending: false, replayed: false, orphan: true });
       refunded++;
     } catch (e) {
+      needsReview++;
       opts.log?.warn({ paymentId: p.id, err: (e as Error).message }, "payments: orphan capture refund still failing");
     }
   }
-  return { checked: rows.length, refunded };
+  const [failed] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(auditLog)
+    .innerJoin(payments, sql`${payments.id}::text = ${auditLog.entityId}::text`)
+    .where(and(orphanRows, sql`exists (select 1 from refunds r where r.payment_id = ${payments.id} and r.idempotency_key = ${key} and r.state = 'failed')`));
+  return { checked: rows.length, refunded, needsReview: needsReview + (failed?.n ?? 0) };
 }
 
 export interface RecordCaptureArgs {
@@ -471,7 +482,9 @@ export async function finalizeRefund(tx: Tx, refund: RefundRow, to: "succeeded" 
   if (to !== "succeeded") return updated!;
 
   const [order] = await tx.select().from(orders).where(eq(orders.id, refund.orderId)).for("update");
-  const afterDelivery = await isRevenueRecognised(tx, refund.orderId, refund.deliveryId);
+  const orphan = refund.idempotencyKey === `${refund.paymentId}:orphan:${refund.paymentId}`;
+  // An orphan capture was never recognised as revenue: its refund returns deferred revenue (2010), not 4200.
+  const afterDelivery = orphan ? false : await isRevenueRecognised(tx, refund.orderId, refund.deliveryId);
   await postJournal(tx, refundEntry({ refundId: refund.id, amount: money(refund.amountMinor, refund.currency), afterDelivery }));
 
   const [paid] = await tx.select({ s: sql<string>`coalesce(sum(${payments.amountMinor}), 0)::text` }).from(payments).where(eq(payments.orderId, refund.orderId));
@@ -480,7 +493,6 @@ export async function finalizeRefund(tx: Tx, refund: RefundRow, to: "succeeded" 
     .from(refunds)
     .where(and(eq(refunds.orderId, refund.orderId), eq(refunds.state, "succeeded")));
   const full = BigInt(done!.s) >= BigInt(paid!.s);
-  const orphan = refund.idempotencyKey === `${refund.paymentId}:orphan:${refund.paymentId}`;
   const movable = !orphan && ["paid", "in_progress", "completed", "partially_refunded"].includes(order!.state);
   const next = movable ? (full ? "refunded" : "partially_refunded") : order!.state;
   if (next !== order!.state) {
