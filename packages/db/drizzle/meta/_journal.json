@@ -50,6 +50,13 @@
       "when": 1797549278917,
       "tag": "0006_orders_checkout",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797564738635,
+      "tag": "0007_care",
+      "breakpoints": true
     }
   ]
 }

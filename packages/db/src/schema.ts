@@ -932,3 +932,67 @@ export const idempotencyKeys = pgTable(
   },
   (t) => [primaryKey({ columns: [t.scope, t.principalId, t.key] }), index("idempotency_keys_expires_idx").on(t.expiresAt)],
 );
+
+// ---- care: support issues (migration 0007_care) ---------------------------------------------------------
+export const careIssues = pgTable(
+  "care_issues",
+  {
+    id: id(),
+    /** Human reference, e.g. CI-1A2B3C4D */
+    ref: text("ref").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    deliveryId: uuid("delivery_id").references(() => deliveries.id),
+    orderItemId: uuid("order_item_id").references(() => orderItems.id),
+    /** wrong_item | damaged | missing | late | quality | other */
+    category: text("category").notNull(),
+    /** open | in_progress | resolved */
+    status: text("status").notNull().default("open"),
+    subject: text("subject").notNull(),
+    assigneeId: uuid("assignee_id").references(() => users.id),
+    /** refund | no_action | other, set when resolved. */
+    resolution: text("resolution"),
+    resolutionNote: text("resolution_note"),
+    resolutionKey: text("resolution_key"),
+    refundId: uuid("refund_id").references(() => refunds.id),
+    resolvedBy: uuid("resolved_by").references(() => users.id),
+    resolvedAt: ts("resolved_at"),
+    /** Client key for creation: the same (user, key) returns the same issue. */
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("care_issues_ref_uq").on(t.ref),
+    uniqueIndex("care_issues_user_idem_uq").on(t.userId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    index("care_issues_user_idx").on(t.userId, t.createdAt),
+    index("care_issues_status_idx").on(t.status, t.createdAt),
+    index("care_issues_order_idx").on(t.orderId),
+    check("care_issues_status_chk", sql`${t.status} in ('open','in_progress','resolved')`),
+    check("care_issues_category_chk", sql`${t.category} in ('wrong_item','damaged','missing','late','quality','other')`),
+    check("care_issues_resolution_chk", sql`${t.resolution} is null or ${t.resolution} in ('refund','no_action','other')`),
+  ],
+);
+
+export const careMessages = pgTable(
+  "care_messages",
+  {
+    id: id(),
+    issueId: uuid("issue_id").notNull().references(() => careIssues.id),
+    /** buyer | staff */
+    authorKind: text("author_kind").notNull(),
+    authorId: uuid("author_id").references(() => users.id),
+    body: text("body").notNull(),
+    /** Evidence photo URLs (https). */
+    attachments: jsonb("attachments").notNull().default(sql`'[]'::jsonb`),
+    /** Internal notes are never shown to the buyer. */
+    internal: boolean("internal").notNull().default(false),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("care_messages_issue_idx").on(t.issueId, t.createdAt),
+    uniqueIndex("care_messages_idem_uq").on(t.issueId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    check("care_messages_author_chk", sql`${t.authorKind} in ('buyer','staff')`),
+  ],
+);
