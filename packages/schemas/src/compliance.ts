@@ -145,7 +145,7 @@ export const acceptPoliciesRoute = defineRoute({
   name: "accept_policies",
   method: "POST",
   path: "/v1/policies/accept",
-  input: z.object({ kinds: z.array(policyKindSchema).min(1).max(4), /** Must equal the current version, so a buyer never accepts text they were not shown. */ versions: z.record(policyKindSchema, z.string()).optional() }),
+  input: z.object({ kinds: z.array(policyKindSchema).min(1).max(4), /** Must equal the current version, so a buyer never accepts text they were not shown. */ versions: z.partialRecord(policyKindSchema, z.string()).optional() }),
   output: z.object({ accepted: z.array(policyAcceptanceSchema) }),
   scope: "self",
 });

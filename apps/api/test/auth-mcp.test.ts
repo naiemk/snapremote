@@ -373,6 +373,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "browse_packages", "browse_package", "add_cart_package", "remove_cart_package",
           "create_review", "list_my_reviews", "list_product_reviews", "get_my_referral", "claim_referral",
           "search_products", "popular_searches", "request_product",
+          "list_policies", "accept_policies", "list_my_policy_acceptances",
         ].sort(),
       );
       for (const hidden of ["set_card_rail_kill_switch", "set_country_payment_rails", "get_payment_rail_settings", "simulate_crypto_payment"]) expect(names).not.toContain(hidden);
