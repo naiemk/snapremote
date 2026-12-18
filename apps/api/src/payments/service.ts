@@ -257,6 +257,8 @@ export interface RefundArgs {
   deliveryId?: string | null;
   idempotencyKey: string;
   actor?: Principal | null;
+  /** Marks the refund as a support credit for this care issue. */
+  careIssueId?: string | null;
   /** Runs inside the transaction that creates the pending refund row (the audit row is written here). Not called on replays. */
   onCreated?: (tx: Tx, refund: RefundRow) => Promise<void>;
 }
@@ -318,6 +320,7 @@ export async function refundPayment(db: Db, rails: Rails, a: RefundArgs): Promis
         currency: payment.currency,
         reason,
         idempotencyKey: key,
+        careIssueId: a.careIssueId ?? null,
         attemptAt: sql`now()`, // the creator holds the lease
         createdBy: a.actor?.type === "staff" ? a.actor.id : null,
       })

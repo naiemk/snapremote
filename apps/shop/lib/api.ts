@@ -1,4 +1,4 @@
-import type { CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -48,6 +48,11 @@ export const api = {
   createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
+  createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
+    call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
+  listIssues: () => call<{ issues: CareIssue[] }>("GET", "/v1/care/issues"),
+  getIssue: (id: string) => call<BuyerCareIssue>("GET", `/v1/care/issues/${id}`),
+  replyIssue: (id: string, message: string) => call<BuyerCareIssue>("POST", `/v1/care/issues/${id}/messages`, { message, idempotencyKey: crypto.randomUUID() }),
   listOrders: () => call<{ orders: OrderSummary[] }>("GET", "/v1/orders"),
   getOrder: (id: string) => call<OrderDto>("GET", `/v1/orders/${id}`),
   cancelOrder: (id: string) => call<{ order: OrderDto; refundedMinor: number }>("POST", `/v1/orders/${id}/cancel`, { reason: "buyer cancelled" }),

@@ -81,6 +81,9 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
               ))}
             </ul>
             {d.giftMessage && <p className="text-xs text-ink-600" dir="auto">{t("buy.orders.gift", { text: d.giftMessage })}</p>}
+            {o.state !== "awaiting_payment" && (
+              <a href={`/orders/${o.id}/report?delivery=${d.id}`} className="flex h-11 w-full items-center justify-center rounded-md border border-line-200 text-sm" data-testid="report-problem">{t("buy.care.report")}</a>
+            )}
             {d.state !== "cancelled" && (
               <Button variant="outline" className="h-11 w-full" onClick={() => share(d.id)} data-testid="share-tracking">{t("buy.orders.share")}</Button>
             )}

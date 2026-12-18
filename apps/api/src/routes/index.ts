@@ -25,6 +25,7 @@ import { cartRoutes } from "./cart.js";
 import { orderRoutes } from "./orders.js";
 import { fulfillmentRoutes } from "./fulfillment.js";
 import { staffRoutes } from "./staff.js";
+import { careRoutes } from "./care.js";
 import { contentRoutes } from "./content.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
@@ -141,5 +142,6 @@ export const routeImpls: RouteImpl[] = [
   ...recipientRoutes, ...cartRoutes, ...orderRoutes, ...fulfillmentRoutes,
   ...areaRoutes,
   ...staffRoutes,
+  ...careRoutes,
   ...contentRoutes,
 ];
