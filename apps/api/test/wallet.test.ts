@@ -419,4 +419,127 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect(await walletOf(p.h)).toMatchObject({ balanceMinor: 1500, promoMinor: 0 });
     await expectInvariant();
   });
+
+  const refundOn = (paymentId: string, amountMinor: number) =>
+    tokenHeaders(["payments:read", "payments:refund"]).then((t) => call("POST", `/v1/payments/${paymentId}/refunds`, t, { amountMinor, reason: "Test refund", idempotencyKey: idem() }));
+
+  /** An order part-paid from the wallet (1000) and the rest on the fake rail; returns its parts. */
+  async function splitPaid(lines: { variantId: string; qty: number }[] = [{ variantId: cheap, qty: 1 }]) {
+    const p = await placeOrder(lines);
+    const total = p.order.totalMinor as number;
+    await topUp(p.h, 1000);
+    expect((await payWith(p.h, p.order.id)).statusCode).toBe(200);
+    expect((await call("POST", `/v1/orders/${p.order.id}/pay`, p.h, {})).statusCode).toBe(200);
+    const cap = await call("POST", `/v1/orders/${p.order.id}/capture`, p.h, {});
+    expect(cap.json().order.state).toBe("paid");
+    return { ...p, total };
+  }
+
+  it("cancelling a split-paid order refunds every payment: wallet part to the wallet, the rest to the rail, once", async () => {
+    const p = await splitPaid();
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+    const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, { reason: "changed my mind" });
+    expect(c.statusCode, c.body).toBe(200);
+    expect(c.json().refundedMinor).toBe(p.total);
+    const rows = (await db.execute(sql`select p.rail, r.amount_minor::int as a, r.state from refunds r join payments p on p.id = r.payment_id where r.order_id = ${p.order.id} order by p.rail`)).rows as Json[];
+    expect(rows).toEqual([{ rail: "fake", a: p.total - 1000, state: "succeeded" }, { rail: "wallet", a: 1000, state: "succeeded" }]);
+    expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+    const again = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {});
+    expect(again.statusCode).toBe(200);
+    expect((await one<{ n: number }>(sql`select count(*)::int as n from refunds where order_id = ${p.order.id}`)).n).toBe(2);
+    await expectInvariant();
+  });
+
+  it("a cheaper substitution larger than the wallet part still refunds in full across payments", async () => {
+    const pricey = await addProduct(`orchids-${RUN}`, 9000, "US");
+    const p = await splitPaid([{ variantId: pricey, qty: 1 }]);
+    const item = (await db.execute(sql`select id from order_items where order_id = ${p.order.id}`)).rows[0] as Json;
+    const r = await call("POST", `/v1/fulfillment/order-items/${item.id}/substitution`, staffCookie, { substituteVariantId: cheap, rule: "best_match" });
+    expect(r.statusCode, r.body).toBe(200);
+    const sum = await one<{ s: number }>(sql`select coalesce(sum(amount_minor),0)::int as s from refunds where order_id = ${p.order.id} and state = 'succeeded'`);
+    expect(sum.s).toBe(6500);
+    await expectInvariant();
+  });
+
+  it("a capture after the wallet paid part of the order refunds the excess and still pays the order", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const total = p.order.totalMinor as number;
+    const intent = await one<{ provider_id: string; amount_minor: string }>(sql`select provider_id, amount_minor::text from payment_intents where order_id = ${p.order.id} and rail = 'fake'`);
+    await topUp(p.h, 1000);
+    expect((await payWith(p.h, p.order.id)).statusCode).toBe(200);
+    const ev = { id: `evt-over-${RUN}-${++seq}`, type: "capture_completed", providerId: intent.provider_id, providerPaymentId: `FAKECAP-over-${RUN}-${seq}`, amountMinor: String(total), currency: "USD" };
+    expect((await webhook(ev)).statusCode).toBe(200);
+    expect((await call("GET", `/v1/orders/${p.order.id}`, p.h)).json().state).toBe("paid");
+    const rf = await one<{ a: number; state: string }>(sql`select amount_minor::int as a, state from refunds r where r.order_id = ${p.order.id} and r.payment_id in (select id from payments where rail = 'fake')`);
+    expect(rf).toEqual({ a: 1000, state: "succeeded" });
+    expect((await one<{ n: number }>(sql`select count(*)::int as n from audit_log where action = 'payment.orphan_capture' and after->>'orderId' = ${p.order.id}`)).n).toBe(1);
+    await expectInvariant();
+  });
+
+  it("the amount due ignores nothing: a refunded wallet part must be paid again", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const total = p.order.totalMinor as number;
+    await topUp(p.h, 1000);
+    expect((await payWith(p.h, p.order.id)).statusCode).toBe(200);
+    const pay = await one<{ id: string }>(sql`select id from payments where order_id = ${p.order.id}`);
+    expect((await refundOn(pay.id, 1000)).statusCode).toBe(200);
+    expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+    expect((await call("POST", `/v1/orders/${p.order.id}/pay`, p.h, {})).statusCode).toBe(200);
+    const i = await one<{ a: string }>(sql`select amount_minor::text as a from payment_intents where order_id = ${p.order.id} and rail = 'fake' and state in ('created','pending') order by created_at desc limit 1`);
+    expect(Number(i.a)).toBe(total);
+    const again = await payWith(p.h, p.order.id);
+    expect(again.json()).toMatchObject({ paidMinor: 1000, remainingMinor: total - 1000 });
+  });
+
+  it("an expired but unswept promo lot does not break spending", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const uid = await uidOf(p.h);
+    await topUp(p.h, 2000);
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: new Date(Date.now() + 3600_000).toISOString(), idempotencyKey: idem() });
+    await db.execute(sql`update wallet_promo_lots set expires_at = now() - interval '1 minute' where wallet_id = (select id from wallets where user_id = ${uid})`);
+    const r = await payWith(p.h, p.order.id, 1500);
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await walletOf(p.h)).toMatchObject({ balanceMinor: 500, promoMinor: 0 });
+    await expectInvariant();
+  });
+
+  it("a refund of the promo-paid part returns as promo with its original expiry (or comes back expired)", async () => {
+    const a = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const uid = await uidOf(a.h);
+    await topUp(a.h, 1000);
+    const expiry = new Date(Date.now() + 5 * 86400_000);
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: expiry.toISOString(), idempotencyKey: idem() });
+    expect((await payWith(a.h, a.order.id, 2000)).statusCode).toBe(200);
+    expect(await walletOf(a.h)).toMatchObject({ balanceMinor: 0, promoMinor: 0 });
+    const pay = await one<{ id: string }>(sql`select id from payments where order_id = ${a.order.id}`);
+    expect((await refundOn(pay.id, 2000)).statusCode).toBe(200);
+    const w = await walletOf(a.h);
+    expect(w).toMatchObject({ balanceMinor: 2000, promoMinor: 1000 });
+    const lot = await one<{ e: string }>(sql`select extract(epoch from expires_at)::int::text as e from wallet_promo_lots where wallet_id = (select id from wallets where user_id = ${uid}) order by created_at desc limit 1`);
+    expect(Math.abs(Number(lot.e) - Math.floor(expiry.getTime() / 1000))).toBeLessThanOrEqual(1);
+    await expectInvariant();
+
+    // The same, but the lot ran out before the refund: that part comes back already expired.
+    const b = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const uid2 = await uidOf(b.h);
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid2, currency: "USD", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: new Date(Date.now() + 2000).toISOString(), idempotencyKey: idem() });
+    await topUp(b.h, 500);
+    expect((await payWith(b.h, b.order.id, 1500)).statusCode).toBe(200);
+    await new Promise((r) => setTimeout(r, 2500));
+    const pay2 = await one<{ id: string }>(sql`select id from payments where order_id = ${b.order.id}`);
+    expect((await refundOn(pay2.id, 1500)).statusCode).toBe(200);
+    expect(await walletOf(b.h)).toMatchObject({ balanceMinor: 500, promoMinor: 0 });
+    await expectInvariant();
+  });
+
+  it("buyer wallet actions are audited; a care issue that is not the order's is rejected", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const uid = await uidOf(p.h);
+    await topUp(p.h, 500);
+    expect((await payWith(p.h, p.order.id, 500)).statusCode).toBe(200);
+    const n = await one<{ n: number }>(sql`select count(*)::int as n from audit_log where actor_id = ${uid} and action in ('wallet.topup_start','wallet.topup_capture','wallet.pay_order')`);
+    expect(n.n).toBeGreaterThanOrEqual(3);
+    const bad = await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 100, reason: "x", kind: "care", orderId: p.order.id, careIssueId: "00000000-0000-4000-8000-000000000000", idempotencyKey: idem() });
+    expect(bad.statusCode).toBe(400);
+  });
 });

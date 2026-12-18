@@ -10,7 +10,6 @@ import {
   orderItems,
   orders,
   paymentIntents,
-  payments,
   productVariants,
   proofsOfDelivery,
   refunds,
@@ -22,7 +21,7 @@ import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
-import { postRevenueRecognition, createPaymentIntent, refundPayment } from "../payments/service.js";
+import { postRevenueRecognition, createPaymentIntent, refundAcrossPayments } from "../payments/service.js";
 import type { Rails } from "../payments/rails.js";
 import type { RailName } from "../payments/rail.js";
 import { num } from "../routes/payments.js";
@@ -386,10 +385,8 @@ async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ ord
   let disc = all > 0n ? ((o!.discountMinor ?? 0n) * items) / all : 0n;
   if (disc > items) disc = items;
   const gross = items - disc + (d.deliveryFeeMinor ?? 0n);
-  // A replay must ask for exactly what the first attempt did: reuse its amount.
-  const own = sql`${refunds.idempotencyKey} like ${"%:cancel:" + d.id}`;
-  const [mine] = await db.select({ a: refunds.amountMinor }).from(refunds).where(and(eq(refunds.deliveryId, d.id), own, ne(refunds.state, "failed"))).limit(1);
-  if (mine) return { orderId: d.orderId, amount: mine.a };
+  // Cancel refunds of this delivery (one per payment, keys `<paymentId>:cancel:<deliveryId>:<paymentId>`).
+  const own = sql`${refunds.idempotencyKey} like ${"%:cancel:" + d.id + ":%"}`;
   // Anything already refunded for this delivery (e.g. a substitution refund) is not refunded again.
   const [prior] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.deliveryId, d.id), ne(refunds.state, "failed"), sql`not (${own})`));
   const left = gross - BigInt(prior!.s);
@@ -399,26 +396,17 @@ async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ ord
 /** Refunds a cancelled delivery to the original payment. No payment (never paid) means nothing to refund. */
 async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: Principal | null, reason: string): Promise<bigint> {
   const { orderId, amount } = await deliveryRefundable(db, deliveryId);
-  const [pay] = await db.select().from(payments).where(eq(payments.orderId, orderId)).orderBy(asc(payments.createdAt)).limit(1);
-  if (!pay || amount <= 0n) return 0n;
-  // Never ask for more than is left on the payment (goodwill or order-level refunds count), excluding our own replayed refund.
-  const [other] = await db
-    .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
-    .from(refunds)
-    .where(and(eq(refunds.paymentId, pay.id), ne(refunds.state, "failed"), sql`${refunds.idempotencyKey} not like ${"%:cancel:" + deliveryId}`));
-  const room = pay.amountMinor - BigInt(other!.s);
-  const ask = amount < room ? amount : room;
-  if (ask <= 0n) return 0n;
-  const out = await refundPayment(db, rails, {
-    paymentId: pay.id,
-    amountMinor: ask,
+  if (amount <= 0n) return 0n;
+  // Spread over every payment with room (card first, wallet last): a split-paid order goes back to each source.
+  return refundAcrossPayments(db, rails, {
+    orderId,
+    amountMinor: amount,
+    keyBase: `cancel:${deliveryId}`,
     reason,
     deliveryId,
-    idempotencyKey: `cancel:${deliveryId}`,
     actor,
-    onCreated: (tx, r) => recordAudit(tx, { actor, action: "payment.refund", entityType: "payment", entityId: pay.id, after: { refundId: r.id, amountMinor: r.amountMinor.toString(), deliveryId, reason } }),
+    onCreated: (tx, r, paymentId) => recordAudit(tx, { actor, action: "payment.refund", entityType: "payment", entityId: paymentId, after: { refundId: r.id, amountMinor: r.amountMinor.toString(), deliveryId, reason } }),
   });
-  return out.refund.state === "failed" ? 0n : out.refund.amountMinor;
 }
 
 export async function advanceDelivery(db: Db, rails: Rails, a: { deliveryId: string; to: Parameters<typeof transitionDelivery>[1]["to"]; actor: Principal | null; note?: string }): Promise<{ orderId: string; refundedMinor: bigint }> {
@@ -484,7 +472,7 @@ async function unrefundedCancelled(db: DbExec, orderId: string | null, olderThan
         olderThanMs > 0 ? sql`${deliveries.updatedAt} < ${new Date(Date.now() - olderThanMs)}` : undefined,
         sql`${orders.paidAt} is not null`,
         sql`exists (select 1 from payments p where p.order_id = ${deliveries.orderId})`,
-        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`,
+        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text || ':%')`,
       ),
     )
     .orderBy(asc(deliveries.updatedAt))
@@ -497,7 +485,7 @@ async function declinedCancelRefunds(db: DbExec): Promise<number> {
   const [r] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(deliveries)
-    .where(and(eq(deliveries.state, "cancelled"), sql`exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.state = 'failed' and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`));
+    .where(and(eq(deliveries.state, "cancelled"), sql`exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.state = 'failed' and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text || ':%')`));
   return r?.n ?? 0;
 }
 

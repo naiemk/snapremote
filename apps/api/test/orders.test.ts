@@ -483,7 +483,7 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     const r1 = await call("POST", url, staffCookie, body);
     const r2 = await call("POST", url, staffCookie, body);
     expect([r1.statusCode, r2.statusCode]).toEqual([200, 200]);
-    const rf = await db.execute(sql`select count(*)::int as n, coalesce(sum(amount_minor),0)::int as s from refunds where idempotency_key like ${"%:sub:" + item.id}`);
+    const rf = await db.execute(sql`select count(*)::int as n, coalesce(sum(amount_minor),0)::int as s from refunds where idempotency_key like ${"%:sub:" + item.id + ":%"}`);
     expect(rf.rows[0]).toMatchObject({ n: 1, s: 4500 });
     const subs = await db.execute(sql`select count(*)::int as n from substitutions where order_item_id = ${item.id}`);
     expect((subs.rows[0] as Json).n).toBe(1);

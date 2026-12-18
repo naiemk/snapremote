@@ -33,6 +33,7 @@ CREATE TABLE "wallet_transactions" (
 	"amount_minor" bigint NOT NULL,
 	"promo_part_minor" bigint DEFAULT 0 NOT NULL,
 	"balance_after_minor" bigint NOT NULL,
+	"promo_lots" jsonb,
 	"order_id" uuid,
 	"care_issue_id" uuid,
 	"proposal_id" uuid,

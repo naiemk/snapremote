@@ -7,7 +7,7 @@ import {
   recordSubstitutionRoute,
   releaseDeliveryRoute,
 } from "@snapremote/schemas";
-import { deliveries, fulfillmentClaims, fulfillmentTasks, media, orderItems, orders, payments, proofsOfDelivery, substitutions, type Db } from "@snapremote/db";
+import { deliveries, fulfillmentClaims, fulfillmentTasks, media, orderItems, orders, proofsOfDelivery, substitutions, type Db } from "@snapremote/db";
 import { and, asc, desc, eq, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -15,7 +15,7 @@ import { ApiError } from "../errors.js";
 import { priceVariants } from "../orders/pricing.js";
 import { advanceDelivery, orderDto } from "../orders/service.js";
 import { getRails } from "../payments/rails.js";
-import { refundPayment } from "../payments/service.js";
+import { refundAcrossPayments } from "../payments/service.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { num } from "./payments.js";
 import { rotateTrackingToken } from "./orders.js";
@@ -191,17 +191,7 @@ export const fulfillmentRoutes: RouteImpl[] = [
       // A dearer one is absorbed (never charged without consent): recorded only, see STATUS.md.
       if (diff < 0n && state === "applied") {
         const rails = getRails();
-        const [pay] = await db.select().from(payments).where(eq(payments.orderId, item.orderId)).orderBy(asc(payments.createdAt)).limit(1);
-        if (pay) {
-          await refundPayment(db as unknown as Db, rails, {
-            paymentId: pay.id,
-            amountMinor: -diff * BigInt(item.qty),
-            reason: "Substitute item is cheaper",
-            deliveryId: item.deliveryId,
-            idempotencyKey: `sub:${item.id}`,
-            actor: principal,
-          });
-        }
+        await refundAcrossPayments(db as unknown as Db, rails, { orderId: item.orderId, amountMinor: -diff * BigInt(item.qty), keyBase: `sub:${item.id}`, reason: "Substitute item is cheaper", deliveryId: item.deliveryId, actor: principal });
       }
       const values = { orderItemId: item.id, substituteVariantId: sub.variantId, rule, state, originalPriceMinor: item.unitPriceMinor, substitutePriceMinor: sub.amountMinor, diffMinor: diff, currency: item.currency } as const;
       const [prior] = await db.select({ id: substitutions.id }).from(substitutions).where(eq(substitutions.orderItemId, item.id)).orderBy(asc(substitutions.createdAt)).limit(1);

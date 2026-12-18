@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { orders, paymentIntents, payments, walletPromoLots, walletTransactions, wallets, type Db } from "@snapremote/db";
+import { orders, paymentIntents, walletPromoLots, walletTransactions, wallets, type Db } from "@snapremote/db";
 import { money } from "@snapremote/money";
 import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { postJournal } from "../ledger/post.js";
-import { walletCreditEntry, walletExpiryEntry } from "../ledger/rules.js";
-import { recordCapture } from "../payments/service.js";
-import { applyWalletMove, lockWallet, walletCreditedOnOrder, type WalletRow, type WalletTxRow } from "./core.js";
+import { walletCreditEntry } from "../ledger/rules.js";
+import { netPaidMinor, recordCapture } from "../payments/service.js";
+import { applyWalletMove, expireDueLots, lockWallet, walletCreditedOnOrder, type WalletRow, type WalletTxRow } from "./core.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -60,16 +60,16 @@ export async function payOrderFromWallet(db: Db, a: { userId: string; orderId: s
   return db.transaction(async (tx) => {
     const [order] = await tx.select().from(orders).where(and(eq(orders.id, a.orderId), eq(orders.userId, a.userId))).for("update");
     if (!order) throw new ApiError(404, "not_found", "Order not found");
-    const [paidRow] = await tx.select({ s: sql<string>`coalesce(sum(${payments.amountMinor}), 0)::text` }).from(payments).where(eq(payments.orderId, order.id));
+    const netPaid = await netPaidMinor(tx, order.id);
     const [prior] = await tx.select().from(paymentIntents).where(eq(paymentIntents.idempotencyKey, intentKey)).limit(1);
     if (prior) {
       if (prior.orderId !== order.id || (a.amountMinor !== undefined && prior.amountMinor !== a.amountMinor)) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
       const w = await lockWallet(tx, a.userId, order.currency);
-      const paid = BigInt(paidRow!.s);
+      const paid = netPaid;
       return { orderId: order.id, paidMinor: prior.amountMinor, remainingMinor: order.totalMinor > paid ? order.totalMinor - paid : 0n, orderState: order.state, walletBalanceMinor: w.balanceMinor, replayed: true };
     }
     if (order.state !== "draft" && order.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${order.state}`);
-    const due = order.totalMinor - BigInt(paidRow!.s);
+    const due = order.totalMinor - netPaid;
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
     const wallet = await lockWallet(tx, a.userId, order.currency);
     let spend: bigint;
@@ -184,18 +184,9 @@ export async function expirePromoCredits(db: Db, o: { now?: Date; limit?: number
   let expiredMinor = 0n;
   for (const d of due) {
     const done = await db.transaction(async (tx) => {
-      // Wallet first, then the lot: the same order a spend takes, so the two cannot deadlock.
+      // Wallet first, then the lots: the same order a spend takes, so the two cannot deadlock.
       const [w] = await tx.select().from(wallets).where(eq(wallets.id, d.walletId)).for("update");
-      const [lot] = await tx.select().from(walletPromoLots).where(eq(walletPromoLots.id, d.id)).for("update");
-      if (!lot || lot.expired) return 0n;
-      await tx.update(walletPromoLots).set({ expired: true, remainingMinor: 0n }).where(eq(walletPromoLots.id, lot.id));
-      const left = lot.remainingMinor;
-      if (left === 0n) return 0n;
-      const balance = w!.balanceMinor - left;
-      await tx.update(wallets).set({ balanceMinor: balance, promoMinor: w!.promoMinor - left, updatedAt: new Date() }).where(eq(wallets.id, w!.id));
-      await tx.insert(walletTransactions).values({ walletId: w!.id, kind: "promo_expiry", amountMinor: -left, promoPartMinor: -left, balanceAfterMinor: balance, postingKey: `promo_lot:${lot.id}:expire`, reason: "Promotional credit expired" });
-      await postJournal(tx, walletExpiryEntry({ lotId: lot.id, amount: money(left, w!.currency) }));
-      return left;
+      return (await expireDueLots(tx, w!, now, d.id)).expiredMinor;
     });
     lots++;
     expiredMinor += done;

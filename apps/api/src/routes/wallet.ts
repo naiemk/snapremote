@@ -9,8 +9,9 @@ import {
   type WalletDto,
   type WalletTransactionDto,
 } from "@snapremote/schemas";
-import { refunds, type Db } from "@snapremote/db";
+import { careIssues, refunds, type Db } from "@snapremote/db";
 import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
+import { recordAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
 import type { Principal } from "../auth/principal.js";
 import { getRails } from "../payments/rails.js";
@@ -90,18 +91,20 @@ export const walletRouteImpls: RouteImpl[] = [
       const rails = getRails();
       if (input.rail && !rails.has(input.rail)) throw new ApiError(409, "rail_unavailable", `Payment method ${input.rail} is not available yet`);
       const out = await startTopup(db as unknown as Db, rails, { userId: userId(principal), amountMinor: BigInt(input.amountMinor), currency: input.currency, rail: input.rail, idempotencyKey: input.idempotencyKey });
+      await recordAudit(db, { actor: principal, action: "wallet.topup_start", entityType: "wallet_topup", entityId: out.topup.id, after: { amountMinor: input.amountMinor, currency: input.currency, rail: input.rail ?? null } });
       return { topup: topupDto(out.topup), approvalUrl: out.approvalUrl };
     },
-    readOnly: true, // buyer's own money movement; ledger and wallet rows are the record
+    audit: { action: "wallet.topup_start", entityType: "wallet_topup", entityId: () => null, manual: true }, // the handler writes the row after the provider call
   }),
 
   implement(captureWalletTopupRoute, {
     tags: ["wallet"],
     handler: async ({ db, principal, input }) => {
       const out = await captureTopup(db as unknown as Db, getRails(), { topupId: input.id, userId: userId(principal) });
+      await recordAudit(db, { actor: principal, action: "wallet.topup_capture", entityType: "wallet_topup", entityId: input.id, after: { pending: out.pending, state: out.topup.state } });
       return { topup: topupDto(out.topup), pending: out.pending };
     },
-    readOnly: true, // buyer's own money movement; ledger and wallet rows are the record
+    audit: { action: "wallet.topup_capture", entityType: "wallet_topup", entityId: () => null, manual: true }, // the handler writes the row after the provider call
   }),
 
   implement(payOrderWithWalletRoute, {
@@ -110,7 +113,7 @@ export const walletRouteImpls: RouteImpl[] = [
       const r = await payOrderFromWallet(db as unknown as Db, { userId: userId(principal), orderId: input.id, amountMinor: input.amountMinor === undefined ? undefined : BigInt(input.amountMinor), idempotencyKey: input.idempotencyKey });
       return { orderId: r.orderId, orderState: r.orderState, paidMinor: num(r.paidMinor), remainingMinor: num(r.remainingMinor), walletBalanceMinor: num(r.walletBalanceMinor), replayed: r.replayed };
     },
-    readOnly: true, // buyer's own money movement; ledger and wallet rows are the record
+    audit: { action: "wallet.pay_order", entityType: "order", entityId: (i) => i.id, after: (o) => ({ paidMinor: o.paidMinor, remainingMinor: o.remainingMinor, orderState: o.orderState, replayed: o.replayed }) },
   }),
 
   implement(issueWalletCreditRoute, {
@@ -124,6 +127,11 @@ export const walletRouteImpls: RouteImpl[] = [
         const cap = careRefundCapMinor(input.currency);
         if (cap === null) throw new ApiError(422, "refund_cap_unconfigured", `No support credit limit is configured for ${input.currency}; ask an admin`);
         capMinor = BigInt(cap);
+      }
+      if (input.careIssueId) {
+        if (!input.orderId) throw new ApiError(400, "invalid_care_issue", "A care issue can only be linked together with its order");
+        const [ci] = await (db as unknown as Db).select({ id: careIssues.id }).from(careIssues).where(and(eq(careIssues.id, input.careIssueId), eq(careIssues.orderId, input.orderId), eq(careIssues.userId, input.userId))).limit(1);
+        if (!ci) throw new ApiError(400, "invalid_care_issue", "Care issue does not belong to this order and customer");
       }
       const out = await issueWalletCredit(db as unknown as Db, {
         userId: input.userId,

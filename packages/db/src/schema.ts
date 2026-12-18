@@ -1248,6 +1248,8 @@ export const walletTransactions = pgTable(
     amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
     promoPartMinor: bigint("promo_part_minor", { mode: "bigint" }).notNull().default(sql`0`),
     balanceAfterMinor: money("balance_after_minor"),
+    /** Spend/refund of promo credit: [{expiresAt, amountMinor}] so a refund returns promo with its original expiry. */
+    promoLots: jsonb("promo_lots").$type<{ expiresAt: string; amountMinor: string }[]>(),
     orderId: uuid("order_id").references(() => orders.id),
     careIssueId: uuid("care_issue_id"),
     proposalId: uuid("proposal_id"),
