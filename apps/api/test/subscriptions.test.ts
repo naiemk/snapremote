@@ -484,6 +484,9 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     expect(mail.length).toBeGreaterThanOrEqual(1);
     // Buying a new subscription is refused until accepted, too.
     expect((await subscribe(b)).json().code ?? "").toBe("policies_required");
+    const early = await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {});
+    expect(early.statusCode).toBe(422);
+    expect(early.json().code ?? early.json().error?.code).toBe("policies_required");
     const pols = (await call("GET", "/v1/policies", {})).json().policies as { kind: string; version: string }[];
     expect((await call("POST", "/v1/policies/accept", b.h, { kinds: pols.map((x) => x.kind), versions: Object.fromEntries(pols.map((x) => [x.kind, x.version])) })).statusCode).toBe(200);
     expect((await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {})).statusCode).toBe(200);

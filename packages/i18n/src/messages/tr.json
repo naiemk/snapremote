@@ -1182,6 +1182,7 @@
   "compliance.accept.refunds": "İade politikasını okudum",
   "compliance.accept.error": "Onayınız kaydedilemedi. Lütfen tekrar deneyin.",
   "compliance.accept.needed": "Devam etmek için yukarıdaki kutuları işaretleyin.",
+  "compliance.subs.paused": "Politikalarımız değiştiği için bu abonelik duraklatıldı. Aşağıdaki güncel politikaları kabul edin, ardından devam ettirin.",
   "compliance.hold.title": "Kısa bir rutin kontrol",
   "compliance.hold.body": "Bu sipariş için rutin bir kontrol yapıyoruz. Tamamlanınca ödeme bağlantısını e-postayla göndereceğiz; yapmanız gereken bir şey yok.",
   "compliance.hold.badge": "Rutin kontrolde",

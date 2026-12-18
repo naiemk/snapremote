@@ -69,8 +69,8 @@ export async function assertPoliciesAccepted(db: Pick<DbExec, "select">, uid: st
 }
 
 /**
- * Refuses a checkout that breaks the restricted-items rule, the attestation requirement, the per-order limit or the per-period limits.
- * `recipientIds` maps cart delivery id to recipient id.
+ * Refuses a checkout that breaks the restricted-items rule, the per-order limit or the per-period limits.
+ * `recipientIds` maps cart delivery id to recipient id. Policy acceptance is NOT checked here (it must not block the quote); see assertPoliciesAccepted.
  */
 export async function assertCheckoutCompliance(db: DbExec, uid: string, body: CheckoutBody, recipientIds: Map<string, string | null>): Promise<void> {
   const variantIds = [...new Set(body.deliveries.flatMap((d) => d.lines.map((l) => l.variantId)))];
@@ -83,7 +83,6 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
     if (blocked.length) throw new ApiError(422, "restricted_item", `This item cannot be ordered through the shop: ${[...new Set(blocked.map((b) => b.slug))].join(", ")}`);
   }
   const s = await loadComplianceSettings(db);
-  await assertPoliciesAccepted(db, uid, s);
   const cur = body.currency;
   const perOrder = s.perOrderMinor[cur];
   if (perOrder !== undefined && body.totalMinor > perOrder) throw new ApiError(422, "order_limit_exceeded", "This order is above the maximum order amount");

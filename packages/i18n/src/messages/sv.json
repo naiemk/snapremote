@@ -1182,6 +1182,7 @@
   "compliance.accept.refunds": "Jag har läst återbetalningspolicyn",
   "compliance.accept.error": "Vi kunde inte spara ditt godkännande. Försök igen.",
   "compliance.accept.needed": "Kryssa i rutorna ovan för att fortsätta.",
+  "compliance.subs.paused": "Prenumerationen är pausad eftersom våra villkor har ändrats. Godkänn de uppdaterade villkoren nedan och återuppta sedan.",
   "compliance.hold.title": "En snabb rutinkontroll",
   "compliance.hold.body": "Vi gör en rutinkontroll av den här beställningen. Vi mejlar betalningslänken när den är klar; du behöver inte göra något.",
   "compliance.hold.badge": "Rutinkontroll pågår",

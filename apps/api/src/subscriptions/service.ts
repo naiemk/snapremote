@@ -284,6 +284,7 @@ export async function resumeSubscription(db: Db, uid: string, id: string, today 
     if (s.status === "active") return;
     if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
     if (s.pausedBy === "ops") throw new ApiError(409, "paused_by_ops", "This subscription was paused by our team. Please contact support to resume it.");
+    await assertPoliciesAccepted(tx, uid);
     await resumeLocked(tx, s, today);
   });
 }
