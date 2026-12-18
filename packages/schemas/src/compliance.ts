@@ -62,8 +62,8 @@ export const importSanctionsListRoute = defineRoute({
   path: "/v1/admin/compliance/sanctions/import",
   input: z.object({
     listName: z.string().trim().min(2).max(60),
-    /** Replace: the list's previous entries are deactivated. */
-    replace: z.boolean().default(true),
+    /** Replace: the list's previous entries are deactivated. Defaults to false: a partial upload must not wipe a list. */
+    replace: z.boolean().default(false),
     entries: z.array(z.object({ name: z.string().trim().min(2).max(200), aliases: z.array(z.string().trim().min(2).max(200)).max(20).optional(), country: z.string().trim().length(2).toUpperCase().optional(), sourceRef: z.string().max(120).optional() })).min(1).max(5000),
     idempotencyKey,
   }),

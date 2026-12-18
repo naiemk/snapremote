@@ -91,6 +91,7 @@ export async function captureTopup(db: Db, rails: Rails, a: { topupId: string; u
   if (t.state === "credited") return { topup: t, pending: false };
   if (t.state === "failed") throw new ApiError(409, "topup_closed", "This top-up failed");
   if (!t.providerId) throw new ApiError(409, "topup_not_ready", "Top-up has no provider id");
+  await assertLiveGate(db, rails.get(t.rail));
   let res;
   try {
     res = await rails.get(t.rail).capture({ providerId: t.providerId, requestId: `topup-capture:${t.id}` });

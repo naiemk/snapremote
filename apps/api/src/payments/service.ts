@@ -150,6 +150,7 @@ export async function capturePayment(db: Db, rails: Rails, args: { intentId: str
   if (!ord || (ord.state !== "draft" && ord.state !== "awaiting_payment")) throw new ApiError(409, "order_not_payable", `Order is ${ord?.state ?? "missing"}; nothing was captured`);
 
   const rail = rails.get(intent.rail);
+  await assertLiveGate(db, rail);
   let res;
   try {
     res = await rail.capture({ providerId: intent.providerId, requestId: `capture:${intent.id}` });

@@ -1835,6 +1835,8 @@ export const sanctionsEntries = pgTable(
     name: text("name").notNull(),
     /** Lower-cased, transliterated, punctuation-free form used for matching. */
     normalized: text("normalized").notNull(),
+    /** Vowel-less token skeletons (see compliance/match.ts): lets a Persian-script name find its Latin spelling. pg_trgm GIN-indexed. */
+    skeleton: text("skeleton").notNull().default(""),
     country: text("country"),
     sourceRef: text("source_ref"),
     active: boolean("active").notNull().default(true),
@@ -1861,6 +1863,8 @@ export const screeningChecks = pgTable(
     resolvedBy: text("resolved_by"),
     resolvedAt: ts("resolved_at"),
     resolutionNote: text("resolution_note"),
+    /** Idempotency-Key of the resolving call: a replay returns the same result. */
+    resolutionKey: text("resolution_key"),
     createdAt: createdAt(),
   },
   (t) => [index("screening_checks_status_idx").on(t.status, t.createdAt), index("screening_checks_order_idx").on(t.orderId), check("screening_checks_status_chk", sql`${t.status} in ('open','cleared','confirmed')`)],

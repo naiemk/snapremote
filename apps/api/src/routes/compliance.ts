@@ -22,7 +22,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
-import { normalizeName } from "../compliance/match.js";
+import { nameSkeleton, normalizeName } from "../compliance/match.js";
 import { COMPLIANCE_KEY, LIVE_MODE_KEY, currentPolicies, loadComplianceSettings, loadLiveMode, refreshHold, saveComplianceSettings } from "../compliance/service.js";
 
 const actorId = (p: Principal | null): string => p?.id ?? "unknown";
@@ -71,10 +71,17 @@ export const complianceRouteImpls: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const [cur] = await db.select().from(screeningChecks).where(eq(screeningChecks.id, input.id)).for("update");
       if (!cur) throw new ApiError(404, "not_found", "Screening hit not found");
-      if (cur.status !== "open") throw new ApiError(409, "already_resolved", `This hit was already ${cur.status}`);
+      if (cur.status !== "open") {
+        // A replay (same Idempotency-Key, same decision and note) returns the first result instead of an error.
+        if (input.idempotencyKey && cur.resolutionKey === input.idempotencyKey && cur.status === input.decision && cur.resolutionNote === input.note) {
+          const [o0] = await db.select({ ref: orders.ref, hold: orders.complianceHold }).from(orders).where(eq(orders.id, cur.orderId)).limit(1);
+          return { hit: hitDto(cur, o0?.ref ?? null), orderOnHold: o0?.hold ?? false };
+        }
+        throw new ApiError(409, "already_resolved", `This hit was already ${cur.status}`);
+      }
       const [row] = await db
         .update(screeningChecks)
-        .set({ status: input.decision, resolvedBy: actorId(principal), resolvedAt: new Date(), resolutionNote: input.note })
+        .set({ status: input.decision, resolvedBy: actorId(principal), resolvedAt: new Date(), resolutionNote: input.note, resolutionKey: input.idempotencyKey ?? null })
         .where(eq(screeningChecks.id, input.id))
         .returning();
       const onHold = await refreshHold(db, cur.orderId);
@@ -108,7 +115,7 @@ export const complianceRouteImpls: RouteImpl[] = [
           const normalized = normalizeName(name);
           if (!normalized || active.has(normalized)) continue;
           active.add(normalized);
-          rows.push({ listName: input.listName, name, normalized, country: e.country ?? null, sourceRef: e.sourceRef ?? null });
+          rows.push({ listName: input.listName, name, normalized, skeleton: nameSkeleton(name), country: e.country ?? null, sourceRef: e.sourceRef ?? null });
         }
       }
       for (let i = 0; i < rows.length; i += 500) await db.insert(sanctionsEntries).values(rows.slice(i, i + 500));
@@ -179,6 +186,7 @@ export const complianceRouteImpls: RouteImpl[] = [
     tags: ["compliance"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
+      if (input.kinds.includes("attestation") && !input.versions?.attestation) throw new ApiError(400, "version_required", "Send the attestation version you were shown (versions.attestation)");
       const cur = (await currentPolicies(db)).filter((p) => input.kinds.includes(p.kind as PolicyKind));
       for (const p of cur) {
         const claimed = input.versions?.[p.kind as PolicyKind];

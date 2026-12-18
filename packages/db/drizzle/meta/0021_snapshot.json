@@ -7977,6 +7977,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "skeleton": {
+          "name": "skeleton",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "country": {
           "name": "country",
           "type": "text",
@@ -8108,6 +8115,12 @@
         },
         "resolution_note": {
           "name": "resolution_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolution_key": {
+          "name": "resolution_key",
           "type": "text",
           "primaryKey": false,
           "notNull": false

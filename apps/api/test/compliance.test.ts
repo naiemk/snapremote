@@ -1,7 +1,7 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations, orders,
+  productVariants, products, runMigrations, orders, policyVersions,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
-import { Rails } from "../src/payments/rails.js";
+import { Rails, configureRails, getRails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { bestMatch, normalizeName, similarity } from "../src/compliance/match.js";
 
@@ -193,7 +193,7 @@ describe.skipIf(!available)("compliance", () => {
     expect(similarity("abc", "abc")).toBe(100);
     const entries = [{ id: "1", name: "Sanctioned Testov", normalized: normalizeName("Sanctioned Testov"), listName: "L" }];
     expect(bestMatch("Sanctioned Testov", entries)?.score).toBe(100);
-    expect(bestMatch("Sanctioned Testof", entries)).not.toBeNull();
+    expect(bestMatch("Sanctioned Testow", entries)).not.toBeNull();
     expect(bestMatch("Maryam Rezaei", entries)).toBeNull();
   });
 
@@ -210,9 +210,14 @@ describe.skipIf(!available)("compliance", () => {
     // Staff without the review scope cannot resolve.
     const noScope = await tokenHeaders(["compliance:read"]);
     expect((await call("POST", `/v1/admin/compliance/screening/${hit.id}/resolve`, noScope, { decision: "cleared", note: "false positive", idempotencyKey: idem() })).statusCode).toBe(403);
-    const res = await call("POST", `/v1/admin/compliance/screening/${hit.id}/resolve`, staffCookie, { decision: "cleared", note: "Different person, DOB checked", idempotencyKey: idem() });
+    const rkey = idem();
+    const res = await call("POST", `/v1/admin/compliance/screening/${hit.id}/resolve`, staffCookie, { decision: "cleared", note: "Different person, DOB checked", idempotencyKey: rkey });
     expect(res.statusCode).toBe(200);
     expect(res.json().orderOnHold).toBe(false);
+    // Same Idempotency-Key: the same result, not a 409.
+    const again = await call("POST", `/v1/admin/compliance/screening/${hit.id}/resolve`, staffCookie, { decision: "cleared", note: "Different person, DOB checked", idempotencyKey: rkey });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual(res.json());
     const [released] = await db.select().from(orders).where(eq(orders.id, hit.orderId));
     expect(released!.complianceHold).toBe(false);
     expect((await call("POST", `/v1/admin/compliance/screening/${hit.id}/resolve`, staffCookie, { decision: "confirmed", note: "again", idempotencyKey: idem() })).statusCode).toBe(409);
@@ -305,10 +310,13 @@ describe.skipIf(!available)("compliance", () => {
     expect(q.json().code ?? q.json().error?.code).toBe("attestation_required");
     expect((await call("GET", "/v1/policies/mine", b.h)).json().outstanding).toContain("attestation");
     expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"], versions: { attestation: "bogus" } })).statusCode).toBe(409);
-    const acc = await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation", "terms"] });
+    // The attestation version is required: a buyer never accepts text they were not shown.
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"] })).statusCode).toBe(400);
+    const attV = pol.find((p) => p.kind === "attestation")!.version as string;
+    const acc = await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation", "terms"], versions: { attestation: attV } });
     expect(acc.statusCode).toBe(200);
     expect(acc.json().accepted.length).toBe(2);
-    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"] })).statusCode).toBe(200);
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"], versions: { attestation: attV } })).statusCode).toBe(200);
     expect((await call("POST", "/v1/checkout/quote", b.h, {})).statusCode).toBe(200);
     await resetSettings();
     // A new version needs a fresh acceptance.
@@ -334,6 +342,7 @@ describe.skipIf(!available)("compliance", () => {
   });
 
   it("refuses a live rail while the gate is closed and allows it once open", async () => {
+    const prevRails = getRails();
     const liveFake = Object.assign(new FakeRail(), { live: true });
     const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails: new Rails([liveFake], "fake") });
     try {
@@ -351,6 +360,91 @@ describe.skipIf(!available)("compliance", () => {
       await call("PUT", "/v1/admin/payments/live-mode", staffCookie, { liveMode: false, reason: "Rollback" });
     } finally {
       await app2.close();
+      configureRails(prevRails);
     }
+  });
+
+  it("a held order cannot be paid from the wallet either", async () => {
+    const p = await placeOrder(lines(), "Sanctioned Testov");
+    expect(p.res.statusCode).toBe(409);
+    const [held] = await db.select().from(orders).where(eq(orders.complianceHold, true)).orderBy(desc(orders.createdAt)).limit(1);
+    const pay = await call("POST", `/v1/orders/${held!.id}/pay-with-wallet`, p.h, { idempotencyKey: idem() });
+    expect(pay.statusCode).toBe(409);
+    expect(pay.json().code ?? pay.json().error?.code).toBe("order_on_hold");
+  });
+
+  it("drafts left by a failed payment still count toward the period limit", async () => {
+    fake.failNext("createIntent");
+    const first = await placeOrder(lines());
+    expect(first.res.statusCode).not.toBe(200);
+    await setSettings({ perBuyerPeriodMinor: { USD: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
+    try {
+      const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
+      expect(add2.statusCode).toBe(200);
+      await fill(first.h, add2.json().deliveries[0].id, lines());
+      const q2 = await call("POST", "/v1/checkout/quote", first.h, {});
+      expect(q2.statusCode).toBe(422);
+      expect(q2.json().code ?? q2.json().error?.code).toBe("period_limit_exceeded");
+    } finally {
+      await resetSettings();
+    }
+  });
+
+  it("fails closed when the attestation is required but none is published", async () => {
+    const saved = await db.select().from(policyVersions).where(eq(policyVersions.kind, "attestation"));
+    await db.delete(policyVersions).where(eq(policyVersions.kind, "attestation"));
+    try {
+      await setSettings({ requireAttestation: true });
+      const b = await buyerWithCart(lines());
+      await fill(b.h, b.cartDeliveryId, lines());
+      const q = await call("POST", "/v1/checkout/quote", b.h, {});
+      expect(q.statusCode).toBe(422);
+      expect(q.json().code ?? q.json().error?.code).toBe("attestation_required");
+    } finally {
+      for (const r of saved) await db.insert(policyVersions).values(r);
+      await resetSettings();
+    }
+  });
+
+  it("matches a Persian-script recipient against the seeded Latin entry, and import defaults to keeping the list", async () => {
+    const p = await placeOrder(lines(), "\u06a9\u0627\u0648\u0647 \u062a\u0633\u062a\u0632\u0627\u062f\u0647");
+    expect(p.res.statusCode).toBe(409);
+    const name = `KEEP-${RUN}`;
+    const one = { listName: name, entries: [{ name: "Aaaa Bbbbbb" }], idempotencyKey: idem() };
+    expect((await call("POST", "/v1/admin/compliance/sanctions/import", staffCookie, one)).statusCode).toBe(200);
+    const two = await call("POST", "/v1/admin/compliance/sanctions/import", staffCookie, { ...one, entries: [{ name: "Cccc Dddddd" }], idempotencyKey: idem() });
+    expect(two.json().deactivated).toBe(0);
+    const lists = (await call("GET", "/v1/admin/compliance/sanctions", staffCookie)).json().lists as Json[];
+    expect(lists.find((l) => l.listName === name)!.active).toBe(2);
+  });
+
+  it("the ops role cannot review screening hits (admin only)", async () => {
+    const { ROLE_PERMISSIONS } = await import("@snapremote/schemas");
+    expect(ROLE_PERMISSIONS.ops).not.toContain("compliance:review");
+    expect(ROLE_PERMISSIONS.admin).toContain("compliance:review");
+  });
+
+  it("buyer-initiated captures hit the live gate (orders and top-ups)", async () => {
+    // buildApp installs its rails globally: place everything on the sandbox rail first, then swap in a live rail.
+    const prev = getRails();
+    const p = await placeOrder(lines());
+    expect(p.res.statusCode, p.res.body).toBe(200);
+    const oid = p.res.json().order.id as string;
+    const t = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", idempotencyKey: idem() });
+    expect(t.statusCode).toBe(200);
+    const liveFake = Object.assign(new FakeRail(), { live: true });
+    const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails: new Rails([liveFake], "fake") });
+    try {
+      const cap = await app2.inject({ method: "POST", url: `/v1/orders/${oid}/capture`, headers: { origin: BASE, ...p.h }, payload: {} });
+      expect(cap.statusCode).toBe(409);
+      expect(cap.json().code ?? cap.json().error?.code).toBe("live_mode_closed");
+      const tc = await app2.inject({ method: "POST", url: `/v1/wallet/topups/${t.json().topup.id}/capture`, headers: { origin: BASE, ...p.h }, payload: {} });
+      expect(tc.statusCode).toBe(409);
+      expect(tc.json().code ?? tc.json().error?.code).toBe("live_mode_closed");
+    } finally {
+      await app2.close();
+      configureRails(prev);
+    }
+    expect((await call("POST", `/v1/orders/${oid}/capture`, p.h, {})).statusCode).toBe(200);
   });
 });

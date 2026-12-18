@@ -20,6 +20,7 @@ CREATE TABLE "sanctions_entries" (
 	"list_name" text NOT NULL,
 	"name" text NOT NULL,
 	"normalized" text NOT NULL,
+	"skeleton" text DEFAULT '' NOT NULL,
 	"country" text,
 	"source_ref" text,
 	"active" boolean DEFAULT true NOT NULL,
@@ -39,6 +40,7 @@ CREATE TABLE "screening_checks" (
 	"resolved_by" text,
 	"resolved_at" timestamp with time zone,
 	"resolution_note" text,
+	"resolution_key" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "screening_checks_status_chk" CHECK ("screening_checks"."status" in ('open','cleared','confirmed'))
 );
@@ -51,6 +53,9 @@ ALTER TABLE "screening_checks" ADD CONSTRAINT "screening_checks_matched_entry_id
 CREATE UNIQUE INDEX "policy_acceptances_uq" ON "policy_acceptances" USING btree ("user_id","kind","version");--> statement-breakpoint
 CREATE UNIQUE INDEX "policy_versions_kind_version_uq" ON "policy_versions" USING btree ("kind","version");--> statement-breakpoint
 CREATE INDEX "sanctions_entries_list_idx" ON "sanctions_entries" USING btree ("list_name","active");--> statement-breakpoint
+CREATE EXTENSION IF NOT EXISTS pg_trgm;--> statement-breakpoint
+CREATE INDEX "sanctions_entries_normalized_trgm" ON "sanctions_entries" USING gin ("normalized" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "sanctions_entries_skeleton_trgm" ON "sanctions_entries" USING gin ("skeleton" gin_trgm_ops);--> statement-breakpoint
 CREATE INDEX "screening_checks_status_idx" ON "screening_checks" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "screening_checks_order_idx" ON "screening_checks" USING btree ("order_id");--> statement-breakpoint
 INSERT INTO "policy_versions" ("kind", "version", "summary") VALUES
@@ -59,7 +64,7 @@ INSERT INTO "policy_versions" ("kind", "version", "summary") VALUES
 	('refunds', '2026-01', 'Refund policy'),
 	('attestation', '2026-01', 'Personal, non-commercial use attestation');
 --> statement-breakpoint
-INSERT INTO "sanctions_entries" ("list_name", "name", "normalized", "country", "source_ref") VALUES
-	('DEMO-FAKE', 'Testov Sanctioned', 'sanctioned testov', NULL, 'fake-001'),
-	('DEMO-FAKE', 'Fake Listed Person', 'fake listed person', NULL, 'fake-002'),
-	('DEMO-FAKE', 'Kaveh Testzadeh', 'kaveh testzadeh', NULL, 'fake-003');
+INSERT INTO "sanctions_entries" ("list_name", "name", "normalized", "skeleton", "country", "source_ref") VALUES
+	('DEMO-FAKE', 'Testov Sanctioned', 'sanctioned testov', 'snctnd tstv', NULL, 'fake-001'),
+	('DEMO-FAKE', 'Fake Listed Person', 'fake listed person', 'fk lstd prsn', NULL, 'fake-002'),
+	('DEMO-FAKE', 'Kaveh Testzadeh', 'kaveh testzadeh', 'kvh tstzdh', NULL, 'fake-003');
