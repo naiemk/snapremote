@@ -6,7 +6,6 @@ import { nextDateFor, type CartDto, type RecipientDto, type ServiceCheck } from 
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type DeliveryEdit, type SubRule } from "../../lib/api"
-import { candidateDates } from "../../lib/dates"
 import { formatMinor } from "../../lib/money"
 import { AuthGate } from "./auth-gate"
 import { errorText, field } from "./styles"
@@ -70,7 +69,7 @@ function Cart({ locale }: { locale: Locale }) {
       {err && <p className={errorText} role="alert">{t("buy.cart.error")}</p>}
       {cart.deliveries.map((d, i) => {
         const rec = recipients.find((r) => r.id === d.recipientId)
-        const dates = d.addressId && checks[d.addressId] ? candidateDates(checks[d.addressId]!.deliveryDays, new Date()) : []
+        const dates = d.addressId && checks[d.addressId] ? checks[d.addressId]!.orderableDates : []
         const dateOptions = d.deliveryDate && !dates.includes(d.deliveryDate) ? [d.deliveryDate, ...dates] : dates
         const windows = d.addressId && checks[d.addressId] ? checks[d.addressId]!.deliveryWindows : []
         const edit = (b: DeliveryEdit) => run(() => api.updateDelivery(d.id, b))

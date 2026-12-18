@@ -45,6 +45,8 @@ export const serviceCheckSchema = z.object({
   area: serviceAreaSummarySchema.nullable(),
   deliveryDays: z.array(deliveryDaySchema),
   deliveryWindows: z.array(deliveryWindowDtoSchema),
+  /** Delivery dates (YYYY-MM-DD) the area accepts now, next 28 days, honouring timezone, cutoff and lead time. */
+  orderableDates: z.array(z.string()),
 });
 export type ServiceCheck = z.infer<typeof serviceCheckSchema>;
 

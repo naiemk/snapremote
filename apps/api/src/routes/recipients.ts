@@ -1,3 +1,4 @@
+import { orderableDates } from "../orders/orderable.js";
 import {
   checkAddressServiceAreaRoute,
   createAddressRoute,
@@ -111,6 +112,7 @@ export async function serviceCheck(db: DbExec, country: string, lat: number | nu
       area: null,
       deliveryDays: [],
       deliveryWindows: [],
+      orderableDates: [],
     };
   }
   return {
@@ -119,6 +121,7 @@ export async function serviceCheck(db: DbExec, country: string, lat: number | nu
     area: { id: hit.id, slug: hit.slug, name: hit.name, countryCode: hit.countryCode },
     deliveryDays: hit.deliveryDays.filter((d) => d.active),
     deliveryWindows: hit.deliveryWindows.filter((w) => w.active),
+    orderableDates: orderableDates(hit.deliveryDays, hit.timezone),
   };
 }
 
