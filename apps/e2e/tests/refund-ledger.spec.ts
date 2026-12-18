@@ -41,7 +41,7 @@ async function signIn(page: Page, base: string) {
   await page.locator('button[type="submit"]').click()
   await page.locator('input[name="code"]').fill(totp(secret!))
   await page.locator('button[type="submit"]').click()
-  await expect(page.getByTestId("staff-email")).toBeVisible()
+  await expect(page.getByTestId("staff-email")).toBeAttached() // hidden below sm
 }
 
 // Money path: partially refund a paid order from the ops order page, then check the ledger on the admin finance page.
