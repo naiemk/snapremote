@@ -8,6 +8,7 @@ export default async function Page() {
     <div className="space-y-4">
       <PlaceholderPage title={t("shop.account.title")} body={t("shop.account.body")} />
       <Link href="/recipients" className="inline-block text-sm font-medium text-brand-700 underline">{t("rcp.title")}</Link>
+      <Link href="/account/subscriptions" className="inline-block text-sm font-medium text-brand-700 underline ms-4">{t("buy.subs.title")}</Link>
     </div>
   )
 }

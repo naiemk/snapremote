@@ -1,4 +1,4 @@
-import type { BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -50,6 +50,14 @@ export const api = {
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
   createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
+  createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }) =>
+    call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey: crypto.randomUUID() }),
+  listSubscriptions: () => call<{ subscriptions: SubscriptionDto[] }>("GET", "/v1/subscriptions"),
+  skipSubscription: (id: string) => call<{ subscription: SubscriptionDto }>("POST", `/v1/subscriptions/${id}/skip`, { idempotencyKey: crypto.randomUUID() }),
+  pauseSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/pause`, {}),
+  resumeSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/resume`, {}),
+  cancelSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/cancel`, {}),
+  updateSubscriptionItems: (id: string, items: { variantId: string; qty: number }[]) => call<SubscriptionDto>("PATCH", `/v1/subscriptions/${id}`, { items }),
   listIssues: () => call<{ issues: CareIssue[] }>("GET", "/v1/care/issues"),
   getIssue: (id: string) => call<BuyerCareIssue>("GET", `/v1/care/issues/${id}`),
   replyIssue: (id: string, message: string) => call<BuyerCareIssue>("POST", `/v1/care/issues/${id}/messages`, { message, idempotencyKey: crypto.randomUUID() }),

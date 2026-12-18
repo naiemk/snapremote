@@ -64,6 +64,13 @@
       "when": 1797564738635,
       "tag": "0008_care",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797570194147,
+      "tag": "0009_subscriptions",
+      "breakpoints": true
     }
   ]
 }

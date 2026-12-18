@@ -88,8 +88,11 @@ export const QUOTE_TERMS = [
 ];
 
 /** Re-validates the whole cart and prices it. Throws 409 with a specific code for anything that is no longer true. */
-export async function buildQuote(db: DbExec, uid: string): Promise<{ cart: typeof carts.$inferSelect; body: QuoteBody }> {
-  const cart = await openCart(db, uid, false);
+export async function buildQuote(db: DbExec, uid: string, cartId?: string): Promise<{ cart: typeof carts.$inferSelect; body: QuoteBody }> {
+  // cartId is for trusted internal callers only (subscription cycles use a dedicated cart that is not the buyer's open cart).
+  const cart = cartId
+    ? ((await db.select().from(carts).where(and(eq(carts.id, cartId), eq(carts.status, "open"))).limit(1))[0] ?? null)
+    : await openCart(db, uid, false);
   if (!cart) throw new ApiError(409, "cart_empty", "Your cart is empty");
   const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
   if (!ds.length) throw new ApiError(409, "cart_empty", "Your cart is empty");
@@ -146,8 +149,8 @@ export async function buildQuote(db: DbExec, uid: string): Promise<{ cart: typeo
   };
 }
 
-export async function createQuote(db: DbExec, uid: string): Promise<QuoteDto> {
-  const { cart, body } = await buildQuote(db, uid);
+export async function createQuote(db: DbExec, uid: string, cartId?: string): Promise<QuoteDto> {
+  const { cart, body } = await buildQuote(db, uid, cartId);
   const expiresAt = new Date(Date.now() + QUOTE_TTL_MS);
   const [row] = await db
     .insert(checkoutQuotes)
@@ -201,7 +204,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
   if (quote.expiresAt <= new Date()) throw new ApiError(409, "quote_expired", "This quote has expired; review your cart and check out again");
   const [cart] = await tx.select().from(carts).where(eq(carts.id, quote.cartId)).for("update");
   if (!cart || cart.status !== "open" || cart.version !== quote.cartVersion) throw new ApiError(409, "cart_changed", "Your cart changed after the quote; check out again");
-  const { body } = await buildQuote(tx, a.uid);
+  const { body } = await buildQuote(tx, a.uid, cart.id);
   if (BigInt(body.totalMinor) !== quote.totalMinor) throw new ApiError(409, "price_changed", "Prices changed since the quote; check out again");
 
   const ref = `SR-${String(new Date().getUTCFullYear()).slice(2)}-${randomRef(6)}`;

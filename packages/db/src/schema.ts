@@ -1042,3 +1042,79 @@ export const careMessages = pgTable(
     check("care_messages_author_chk", sql`${t.authorKind} in ('buyer','staff')`),
   ],
 );
+
+// ---- Subscriptions (recurring orders) ----
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    recipientId: uuid("recipient_id").notNull().references(() => recipients.id),
+    addressId: uuid("address_id").notNull().references(() => addresses.id),
+    windowId: uuid("window_id").references(() => deliveryWindows.id),
+    /** weekly | biweekly | monthly */
+    cadence: text("cadence").notNull(),
+    /** active | paused | cancelled */
+    status: text("status").notNull().default("active"),
+    /** Next delivery date (YYYY-MM-DD) that has no cycle row yet. */
+    nextDate: date("next_date").notNull(),
+    giftMessage: text("gift_message"),
+    substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
+    idempotencyKey: text("idempotency_key"),
+    pausedAt: ts("paused_at"),
+    cancelledAt: ts("cancelled_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("subscriptions_user_idx").on(t.userId, t.status),
+    index("subscriptions_due_idx").on(t.status, t.nextDate),
+    uniqueIndex("subscriptions_idem_uq").on(t.userId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    check("subscriptions_cadence_chk", sql`${t.cadence} in ('weekly','biweekly','monthly')`),
+    check("subscriptions_status_chk", sql`${t.status} in ('active','paused','cancelled')`),
+  ],
+);
+
+export const subscriptionItems = pgTable(
+  "subscription_items",
+  {
+    id: id(),
+    subscriptionId: uuid("subscription_id").notNull().references(() => subscriptions.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id").notNull().references(() => productVariants.id),
+    qty: integer("qty").notNull(),
+  },
+  (t) => [
+    uniqueIndex("subscription_items_uq").on(t.subscriptionId, t.variantId),
+    check("subscription_items_qty_chk", sql`${t.qty} > 0`),
+  ],
+);
+
+export const subscriptionCycles = pgTable(
+  "subscription_cycles",
+  {
+    id: id(),
+    subscriptionId: uuid("subscription_id").notNull().references(() => subscriptions.id),
+    cycleDate: date("cycle_date").notNull(),
+    /** pending | processing | ordered | skipped | failed | blocked */
+    status: text("status").notNull().default("pending"),
+    orderId: uuid("order_id").references(() => orders.id),
+    cartId: uuid("cart_id").references(() => carts.id),
+    /** captured | awaiting_payment */
+    paymentState: text("payment_state"),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    attempts: integer("attempts").notNull().default(0),
+    claimedAt: ts("claimed_at"),
+    skipKey: text("skip_key"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("subscription_cycles_uq").on(t.subscriptionId, t.cycleDate),
+    check(
+      "subscription_cycles_status_chk",
+      sql`${t.status} in ('pending','processing','ordered','skipped','failed','blocked')`,
+    ),
+  ],
+);
