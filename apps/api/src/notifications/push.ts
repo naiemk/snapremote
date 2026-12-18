@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { sendNotification } from "web-push";
 import { notificationPreferences, pushSubscriptions, users, type Db } from "@snapremote/db";
 import { NOTIFICATION_CHANNELS, NOTIFICATION_TEMPLATES, isEssentialEmail, type NotificationChannel, type NotificationPreference } from "@snapremote/schemas";
 import { and, eq, sql } from "drizzle-orm";
@@ -39,7 +39,7 @@ export function webPushSenderFromEnv(env: VapidEnv = process.env): PushSender | 
   return {
     publicKey,
     async send(target, payload) {
-      await webpush.sendNotification({ endpoint: target.endpoint, keys: target.keys }, JSON.stringify(payload), { vapidDetails: details, TTL: 24 * 3600 });
+      await sendNotification({ endpoint: target.endpoint, keys: target.keys }, JSON.stringify(payload), { vapidDetails: details, TTL: 24 * 3600 });
     },
   };
 }
