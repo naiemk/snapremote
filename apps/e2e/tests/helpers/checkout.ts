@@ -55,7 +55,7 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
 
   // Checkout on the fake rail.
   await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
-  await page.getByTestId("pay").click()
+  await acceptPoliciesAndPay(page)
   await page.getByTestId("fake-approve").click()
   await expect(page.getByTestId("order")).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId("order-state")).not.toHaveText(/awaiting/i)
@@ -63,4 +63,12 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
   const orderId = page.url().match(/\/orders\/([^/?]+)/)?.[1]
   expect(orderId).toBeTruthy()
   return { orderId: orderId!, api }
+}
+
+/** Ticks any outstanding policy checkboxes at checkout, then pays. */
+export async function acceptPoliciesAndPay(page: Page): Promise<void> {
+  const boxes = page.getByTestId("policy-accept").locator('input[type="checkbox"]')
+  for (const box of await boxes.all()) if (!(await box.isChecked())) await box.check()
+  await expect(page.getByTestId("pay")).toBeEnabled({ timeout: 10_000 })
+  await page.getByTestId("pay").click()
 }
