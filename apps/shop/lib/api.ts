@@ -94,4 +94,5 @@ export type CryptoInvoice = {
   state: "open" | "paid" | "underpaid" | "overpaid" | "expired"
   currency: string; amountMinor: number; receivedMinor: number
   asset: "USDC" | "USDT"; assetAmount: string; network: string; address: string; expiresAt: string; simulatable: boolean
+  anomaly?: string | null
 }

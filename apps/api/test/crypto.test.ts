@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  apiTokens, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
+  apiTokens, createDb, cryptoInvoices, deliveryWindows, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
@@ -17,7 +17,7 @@ import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { CryptoRail } from "../src/payments/crypto.js";
 import { FakeChainProvider, FAKE_CHAIN_WEBHOOK_SECRET } from "../src/payments/crypto-fake.js";
-import { pollOpenInvoices } from "../src/payments/crypto-settle.js";
+import { pollOpenInvoices, syncInvoice } from "../src/payments/crypto-settle.js";
 import { evaluateAlerts } from "../src/alerts/engine.js";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -581,6 +581,70 @@ describe.skipIf(!available)("crypto rail", () => {
     const row = await one<{ anomaly: string; anomaly_minor: string }>(sql`select anomaly, anomaly_minor::text from crypto_invoices where id = ${inv.id}`);
     expect(row.anomaly).toBe("needs_review");
     expect(row.anomaly_minor).toBe((BigInt(p.order.totalMinor) * 5n - 100n).toString());
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("underpaid, order cancelled, then an over-cap payment: the shortfall stays in the wallet and the held excess is flagged for review", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    await db.execute(sql`update orders set state = 'cancelled' where id = ${p.order.id}`);
+    chain.pay(inv.provider_id, BigInt(p.order.totalMinor) * 5n);
+    await cwebhook(inv.provider_id);
+    await pollOpenInvoices(db, rails);
+    const row = await one<{ anomaly: string; anomaly_minor: string }>(sql`select anomaly, anomaly_minor::text from crypto_invoices where id = ${inv.id}`);
+    expect(row.anomaly).toBe("needs_review");
+    expect(await paymentCount(p.order.id)).toBe(0);
+    // Credited: up to the invoice amount (received 5x total at cap, nothing beyond the cap factor).
+    const credited = (await one<{ c: string; r: string }>(sql`select credited_minor::text c, received_minor::text r from crypto_invoices where id = ${inv.id}`));
+    expect((await walletOf(p.h)).balanceMinor).toBe(Number(credited.c));
+    expect(BigInt(row.anomaly_minor)).toBe(BigInt(credited.r) - BigInt(credited.c));
+    await evaluateAlerts(db, { force: true });
+    expect(await alertsFor(inv.id)).toBe("1");
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("two concurrent shortfall payments pay the order once and clear the anomaly", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    chain.pay(inv.provider_id, 100n);
+    const [row] = (await db.select().from(cryptoInvoices).where(eq(cryptoInvoices.id, inv.id)));
+    await Promise.all([syncInvoice(db, rails, row!), syncInvoice(db, rails, row!), cwebhook(inv.provider_id)]);
+    await pollOpenInvoices(db, rails);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
+    expect(await paymentCount(p.order.id)).toBe(1);
+    const r = await one<{ anomaly: string | null }>(sql`select anomaly from crypto_invoices where id = ${inv.id}`);
+    expect(r.anomaly).toBeNull();
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("a non-ApiError wallet-pay failure is retried: the order is paid once afterwards", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    await db.execute(sql`create or replace function srt_fail_wallet() returns trigger as $$ begin if new.rail = 'wallet' then raise exception 'boom'; end if; return new; end $$ language plpgsql`);
+    await db.execute(sql`create trigger srt_fail_wallet before insert on payment_intents for each row execute function srt_fail_wallet()`);
+    try {
+      chain.pay(inv.provider_id, 100n);
+      await cwebhook(inv.provider_id);
+    } finally {
+      await db.execute(sql`drop trigger srt_fail_wallet on payment_intents`);
+    }
+    expect(await orderState(p.h, p.order.id)).not.toBe("paid");
+    expect((await one<{ anomaly: string }>(sql`select anomaly from crypto_invoices where id = ${inv.id}`)).anomaly).toBe("shortfall_pending");
+    await pollOpenInvoices(db, rails);
+    await pollOpenInvoices(db, rails);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
+    expect(await paymentCount(p.order.id)).toBe(1);
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
     await expectInvariant();
     await expectBalanced();
   });

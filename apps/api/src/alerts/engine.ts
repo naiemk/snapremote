@@ -232,7 +232,7 @@ async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
     dedupKey: `crypto_payment_anomaly:${r.id}:${r.anomaly}`,
     entityType: "crypto_invoice",
     entityId: r.id,
-    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), ${r.anomaly === "needs_review" ? "held for manual review, not credited" : r.anomaly === "shortfall_pending" ? "credited to the wallet but the order payment from the wallet is still pending after retries" : r.anomaly === "credited_to_wallet" ? "credited to the wallet; the order could not take it, left there for the buyer" : "credited to the wallet"}`,
+    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), ${r.anomaly === "needs_review" ? "held for manual review, not credited (anything received up to the invoice amount was credited to the wallet; if the order could not take it, it stayed there)" : r.anomaly === "shortfall_pending" ? "credited to the wallet but the order payment from the wallet is still pending after retries" : r.anomaly === "credited_to_wallet" ? "credited to the wallet; the order could not take it, left there for the buyer" : "credited to the wallet"}`,
     fingerprint: `${r.anomaly}:${r.anomaly_minor ?? ""}`,
     detail: { providerId: r.provider_id, anomaly: r.anomaly, anomalyMinor: r.anomaly_minor, amountMinor: r.amount, currency: r.currency, orderRef: r.ref },
   }));

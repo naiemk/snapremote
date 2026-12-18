@@ -774,6 +774,8 @@
   "buy.crypto.state.paid": "Payment received",
   "buy.crypto.state.underpaid": "Underpaid: what arrived was credited to your wallet. Your order is not paid yet.",
   "buy.crypto.state.overpaid": "Payment received. The extra was credited to your wallet.",
+  "buy.crypto.state.creditedToWallet": "Received. It was added to your wallet; your order was not paid.",
+  "buy.crypto.state.needsReview": "Received. Your payment is under review.",
   "buy.crypto.state.expired": "Expired",
   "buy.crypto.viewOrder": "View order",
   "buy.crypto.viewWallet": "View wallet",

@@ -774,6 +774,8 @@
   "buy.crypto.state.paid": "Ödeme alındı",
   "buy.crypto.state.underpaid": "Eksik ödeme: gelen tutar cüzdanınıza eklendi. Siparişiniz henüz ödenmedi.",
   "buy.crypto.state.overpaid": "Ödeme alındı. Fazla tutar cüzdanınıza eklendi.",
+  "buy.crypto.state.creditedToWallet": "Alındı. Tutar cüzdanınıza eklendi; siparişiniz ödenmedi.",
+  "buy.crypto.state.needsReview": "Alındı. Ödemeniz inceleniyor.",
   "buy.crypto.state.expired": "Süresi doldu",
   "buy.crypto.viewOrder": "Siparişi gör",
   "buy.crypto.viewWallet": "Cüzdanı gör",
