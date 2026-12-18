@@ -1,30 +1,10 @@
 import { test, expect, type Page } from "@playwright/test"
 import { buyPaidOrder } from "./helpers/checkout.js"
-import { createHmac } from "node:crypto"
+import { admin, adminState, email, ops, opsState, password, secret } from "./helpers/staff.js"
 
-const email = process.env.E2E_STAFF_EMAIL
-const password = process.env.E2E_STAFF_PASSWORD
-const secret = process.env.E2E_STAFF_TOTP_SECRET
-const D = process.env.E2E_DOMAIN
-const ops = D ? `https://ops.${D}` : "http://ops.localhost:3101"
-const admin = D ? `https://admin.${D}` : "http://admin.localhost:3101"
+test.use({ storageState: opsState })
 
-function b32(s: string) {
-  const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-  let bits = ""
-  for (const c of s.replace(/=+$/, "").toUpperCase()) bits += a.indexOf(c).toString(2).padStart(5, "0")
-  const out: number[] = []
-  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2))
-  return Buffer.from(out)
-}
-function totp(sec: string) {
-  const buf = Buffer.alloc(8)
-  buf.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
-  const h = createHmac("sha1", b32(sec)).update(buf).digest()
-  const o = h[h.length - 1]! & 15
-  const n = ((h[o]! & 0x7f) << 24) | (h[o + 1]! << 16) | (h[o + 2]! << 8) | h[o + 3]!
-  return String(n % 1_000_000).padStart(6, "0")
-}
+
 
 const REQUIRE = process.env.E2E_REQUIRE === "1"
 /** Skip, or fail when E2E_REQUIRE=1 (CI against a prepared box must not pass by skipping). */
@@ -34,23 +14,12 @@ function skipOrFail(cond: boolean, why: string) {
   test.skip(true, why)
 }
 
-async function signIn(page: Page, base: string) {
-  await page.goto(`${base}/sign-in`)
-  await page.locator('input[name="email"]').fill(email!)
-  await page.locator('input[name="password"]').fill(password!)
-  await page.locator('button[type="submit"]').click()
-  await page.locator('input[name="code"]').fill(totp(secret!))
-  await page.locator('button[type="submit"]').click()
-  await expect(page.getByTestId("staff-email")).toBeAttached() // hidden below sm
-}
-
 // Money path: partially refund a paid order from the ops order page, then check the ledger on the admin finance page.
 // The refund form needs payments:refund and the ledger needs ledger:read (finance/admin roles; ops-only has neither).
 // Without a paid order on the box, one is bought through the checkout flow (fake rail).
 test("operator refunds part of a paid order and finance sees a balanced ledger", async ({ page, browser }) => {
   test.setTimeout(180_000)
   skipOrFail(!email || !password || !secret, "E2E_STAFF_* not set")
-  await signIn(page, ops)
 
   // Find a paid order with a refund form; otherwise buy one.
   const formOf = () => page.locator("form").filter({ has: page.locator('input[name="paymentId"]') }).first()
@@ -90,9 +59,8 @@ test("operator refunds part of a paid order and finance sees a balanced ledger",
   expect(refundId).toBeTruthy()
 
   // Ledger: separate host, separate session.
-  const ctx = await browser.newContext()
+  const ctx = await browser.newContext({ storageState: adminState })
   const fin = await ctx.newPage()
-  await signIn(fin, admin)
   await fin.goto(`${admin}/admin/finance`)
   skipOrFail(/forbidden/.test(fin.url()), "staff account lacks ledger:read; ledger half skipped")
   if (/forbidden/.test(fin.url())) return
@@ -111,10 +79,10 @@ test("operator refunds part of a paid order and finance sees a balanced ledger",
 })
 
 // CFO daily view: reachable from /admin/finance, renders for a date range, and an empty far-past range shows the empty state.
-test("finance opens the CFO daily view and changes the date range", async ({ page }) => {
+test("finance opens the CFO daily view and changes the date range", async ({ browser }) => {
   test.setTimeout(120_000)
   skipOrFail(!email || !password || !secret, "E2E_STAFF_* not set")
-  await signIn(page, admin)
+  const page = await (await browser.newContext({ storageState: adminState })).newPage()
   await page.goto(`${admin}/admin/finance`)
   skipOrFail(/forbidden/.test(page.url()), "staff account lacks ledger:read")
   if (/forbidden/.test(page.url())) return
