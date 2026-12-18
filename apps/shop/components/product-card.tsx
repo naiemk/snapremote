@@ -14,7 +14,7 @@ export function ProductCard({ p, locale, noPhoto }: { p: CatalogProduct; locale:
         )}
       </div>
       <div className="space-y-0.5 p-3">
-        <div className="line-clamp-2 text-sm font-medium">{p.name}</div>
+        <div data-testid="product-name" className="line-clamp-2 text-sm font-medium">{p.name}</div>
         <div className="text-sm font-semibold text-brand-700">{formatMoney(p.priceFrom, locale)}</div>
       </div>
     </Link>
