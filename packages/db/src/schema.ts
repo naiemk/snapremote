@@ -1167,3 +1167,49 @@ export const subscriptionCycles = pgTable(
     ),
   ],
 );
+
+/** Internal staff/agent notes on an order. Never shown to buyers. */
+export const orderNotes = pgTable(
+  "order_notes",
+  {
+    id: id(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    body: text("body").notNull(),
+    /** staff user id, or the API token id when an agent wrote it (no FK: tokens are not users). */
+    authorId: text("author_id"),
+    authorType: text("author_type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("order_notes_order_idx").on(t.orderId, t.createdAt), uniqueIndex("order_notes_idem_uq").on(t.orderId, t.authorId, t.idempotencyKey)],
+);
+
+/** Money actions an agent proposes and a human approves. Never moves money until approved. */
+export const proposals = pgTable(
+  "proposals",
+  {
+    id: id(),
+    /** refund (credit waits for the wallet story) */
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").notNull(),
+    /** pending | approved | rejected | executed | failed */
+    status: text("status").notNull().default("pending"),
+    proposedByType: text("proposed_by_type").notNull(),
+    proposedById: text("proposed_by_id").notNull(),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+    /** Outcome of executing the approved proposal (refund id and state, or the error). */
+    result: jsonb("result"),
+    /** Client key for proposing: the same (proposer, key) returns the same proposal. */
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("proposals_proposer_idem_uq").on(t.proposedById, t.idempotencyKey),
+    index("proposals_status_idx").on(t.status, t.createdAt),
+    check("proposals_kind_chk", sql`${t.kind} in ('refund')`),
+    check("proposals_status_chk", sql`${t.status} in ('pending','approved','rejected','executed','failed')`),
+  ],
+);

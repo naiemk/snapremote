@@ -688,5 +688,20 @@
   "bo.alerts.th.trialBalanceToleranceMinor": "Tolerans provbalans (minorenheter)",
   "bo.alerts.th.save": "Spara gränser",
   "bo.alerts.th.note": "Reglerna körs var 5:e minut.",
-  "bo.alerts.th.readonly": "Du kan se men inte ändra gränser."
+  "bo.alerts.th.readonly": "Du kan se men inte ändra gränser.",
+  "bo.proposals.title": "Förslag",
+  "bo.proposals.empty": "Inga förslag.",
+  "bo.proposals.refund": "Återbetala {amount} {currency}",
+  "bo.proposals.order": "Order",
+  "bo.proposals.by": "Föreslaget av {who}",
+  "bo.proposals.approve": "Godkänn och återbetala",
+  "bo.proposals.reject": "Avslå",
+  "bo.proposals.note": "Beslutsnotering",
+  "bo.proposals.readonly": "Bara en mänsklig medarbetare med rätt behörighet kan besluta.",
+  "bo.proposals.filter.all": "Alla",
+  "bo.proposals.status.pending": "Väntar",
+  "bo.proposals.status.approved": "Godkänd",
+  "bo.proposals.status.rejected": "Avslagen",
+  "bo.proposals.status.executed": "Genomförd",
+  "bo.proposals.status.failed": "Misslyckades"
 }

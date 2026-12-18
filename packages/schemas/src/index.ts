@@ -46,6 +46,7 @@ export const ALL_SCOPES = [
   "alerts:read",
   "alerts:write",
   "alerts:admin",
+  "proposals:decide",
   "notifications:read",
   "notifications:write",
   "content:read",
@@ -59,16 +60,16 @@ export type Scope = (typeof ALL_SCOPES)[number];
 export const scopeSchema = z.enum(ALL_SCOPES);
 
 /** Scopes that API tokens can never hold: human-only administration. */
-export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "pricing:publish", "care:refund", "alerts:admin"];
+export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "pricing:publish", "care:refund", "alerts:admin", "proposals:decide"];
 
 /** Role -> permission map. Code, not data: change it in review. */
 export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
   admin: ALL_SCOPES,
   ops: [
     "countries:read", "areas:read", "areas:write", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
-    "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read",
+    "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "proposals:decide", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read",
   ],
-  finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "ledger:read", "orders:read", "reports:read", "audit:read", "alerts:read"],
+  finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "proposals:decide", "ledger:read", "orders:read", "reports:read", "audit:read", "alerts:read"],
   support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read"],
 };
 
@@ -224,5 +225,7 @@ export * from "./orders.js";
 export * from "./staff.js";
 export * from "./care.js";
 export * from "./alerts.js";
+export * from "./proposals.js";
+export * from "./reports.js";
 export * from "./content.js";
 export * from "./subscriptions.js";

@@ -688,5 +688,20 @@
   "bo.alerts.th.trialBalanceToleranceMinor": "تلورانس تراز آزمایشی (واحد خرد)",
   "bo.alerts.th.save": "ذخیره آستانه‌ها",
   "bo.alerts.th.note": "قواعد هر ۵ دقیقه اجرا می‌شوند.",
-  "bo.alerts.th.readonly": "فقط می‌توانید آستانه‌ها را ببینید."
+  "bo.alerts.th.readonly": "فقط می‌توانید آستانه‌ها را ببینید.",
+  "bo.proposals.title": "پیشنهادها",
+  "bo.proposals.empty": "پیشنهادی وجود ندارد.",
+  "bo.proposals.refund": "بازپرداخت {amount} {currency}",
+  "bo.proposals.order": "سفارش",
+  "bo.proposals.by": "پیشنهاد از {who}",
+  "bo.proposals.approve": "تأیید و بازپرداخت",
+  "bo.proposals.reject": "رد",
+  "bo.proposals.note": "یادداشت تصمیم",
+  "bo.proposals.readonly": "فقط یک کارمند انسانی با دسترسی لازم می‌تواند تصمیم بگیرد.",
+  "bo.proposals.filter.all": "همه",
+  "bo.proposals.status.pending": "در انتظار",
+  "bo.proposals.status.approved": "تأییدشده",
+  "bo.proposals.status.rejected": "ردشده",
+  "bo.proposals.status.executed": "اجراشده",
+  "bo.proposals.status.failed": "ناموفق"
 }

@@ -347,11 +347,39 @@ export const listOpsOrdersRoute = defineRoute({
   name: "list_ops_orders",
   method: "GET",
   path: "/v1/ops/orders",
-  input: z.object({ state: orderStateSchema.optional(), userId: uuid.optional(), ...page }),
+  input: z.object({
+    state: orderStateSchema.optional(),
+    userId: uuid.optional(),
+    /** Buyer search: part of the email or name (case-insensitive). */
+    buyer: z.string().min(2).max(100).optional(),
+    /** Orders with a delivery on or after / on or before this date. */
+    deliveryFrom: date.optional(),
+    deliveryTo: date.optional(),
+    serviceAreaId: uuid.optional(),
+    /** open: has an unresolved care issue; none: has none. */
+    issue: z.enum(["open", "none"]).optional(),
+    ...page,
+  }),
   output: z.object({ orders: z.array(orderSummarySchema) }),
   scope: "orders:read",
 });
-export const getOpsOrderRoute = defineRoute({ name: "get_ops_order", method: "GET", path: "/v1/ops/orders/:id", input: z.object({ id: uuid }), output: orderDtoSchema, scope: "orders:read" });
+/** Buyer and recipient contact details. Masked (m***@d***.com, ***1234, no street) unless the principal holds customers:read. */
+export const opsOrderContactSchema = z.object({
+  masked: z.boolean(),
+  buyer: z.object({ id: uuid, name: z.string().nullable(), email: z.string() }),
+  deliveries: z.array(z.object({ deliveryId: uuid, recipientName: z.string().nullable(), phone: z.string().nullable(), street: z.string().nullable() })),
+});
+export const orderNoteSchema = z.object({ id: uuid, orderId: uuid, body: z.string(), authorType: z.string(), authorId: z.string().nullable(), createdAt: iso });
+export const opsOrderDtoSchema = orderDtoSchema.extend({ contact: opsOrderContactSchema, notes: z.array(orderNoteSchema) });
+export const getOpsOrderRoute = defineRoute({ name: "get_ops_order", method: "GET", path: "/v1/ops/orders/:id", input: z.object({ id: uuid }), output: opsOrderDtoSchema, scope: "orders:read" });
+export const addOrderNoteRoute = defineRoute({
+  name: "add_order_note",
+  method: "POST",
+  path: "/v1/ops/orders/:id/notes",
+  input: z.object({ id: uuid, body: z.string().min(1).max(2000), idempotencyKey: z.string().min(8).max(128) }),
+  output: orderNoteSchema,
+  scope: "orders:write",
+});
 export const opsCancelOrderRoute = defineRoute({
   name: "ops_cancel_order",
   method: "POST",

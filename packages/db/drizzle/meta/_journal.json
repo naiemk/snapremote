@@ -78,6 +78,13 @@
       "when": 1797573796373,
       "tag": "0010_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797575737418,
+      "tag": "0011_proposals",
+      "breakpoints": true
     }
   ]
 }
