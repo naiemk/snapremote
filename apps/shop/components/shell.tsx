@@ -39,6 +39,8 @@ export async function Shell({ children }: { children: ReactNode }) {
           <Link href="/search">{t("nav.search")}</Link>
           <Link href="/onboarding">{t("nav.howItWorks")}</Link>
           <Link href="/policies/refunds">{t("nav.refunds")}</Link>
+          <Link href="/policies/terms">{t("nav.terms")}</Link>
+          <Link href="/policies/privacy">{t("nav.privacy")}</Link>
         </footer>
       </main>
       <BottomNav items={items} label={t("nav.main")} />

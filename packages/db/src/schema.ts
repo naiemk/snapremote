@@ -263,6 +263,8 @@ export const products = pgTable(
     perishable: boolean("perishable").notNull().default(false),
     /** Essentials get priority when picking substitutes. */
     essential: boolean("essential").notNull().default(false),
+    /** Restricted item: cannot be bought at checkout (compliance). */
+    restricted: boolean("restricted").notNull().default(false),
     version: integer("version").notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -680,6 +682,8 @@ export const orders = pgTable(
     /** Client key for order creation: the same (user, key) always returns the same order. */
     idempotencyKey: text("idempotency_key"),
     quoteId: uuid("quote_id"),
+    /** True while a sanctions-screening hit is open or confirmed: the order cannot be paid. */
+    complianceHold: boolean("compliance_hold").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1819,4 +1823,77 @@ export const productRequests = pgTable(
     index("product_requests_status_idx").on(t.status, t.createdAt),
     check("product_requests_status_chk", sql`${t.status} in ('open','done','declined')`),
   ],
+);
+
+// ---- compliance (cmp-01..03) ------------------------------------------------
+/** Admin-imported sanctions list entries (one row per name or alias). */
+export const sanctionsEntries = pgTable(
+  "sanctions_entries",
+  {
+    id: id(),
+    listName: text("list_name").notNull(),
+    name: text("name").notNull(),
+    /** Lower-cased, transliterated, punctuation-free form used for matching. */
+    normalized: text("normalized").notNull(),
+    /** Vowel-less token skeletons (see compliance/match.ts): lets a Persian-script name find its Latin spelling. pg_trgm GIN-indexed. */
+    skeleton: text("skeleton").notNull().default(""),
+    country: text("country"),
+    sourceRef: text("source_ref"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sanctions_entries_list_idx").on(t.listName, t.active)],
+);
+
+/** A screening hit on an order: buyer or recipient name matched a list entry. Reviewed by staff. */
+export const screeningChecks = pgTable(
+  "screening_checks",
+  {
+    id: id(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    subjectType: text("subject_type").notNull(),
+    subjectName: text("subject_name").notNull(),
+    matchedEntryId: uuid("matched_entry_id").references(() => sanctionsEntries.id),
+    matchedName: text("matched_name").notNull(),
+    listName: text("list_name").notNull(),
+    /** 0-100 similarity. */
+    score: integer("score").notNull(),
+    /** open | cleared | confirmed */
+    status: text("status").notNull().default("open"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: ts("resolved_at"),
+    resolutionNote: text("resolution_note"),
+    /** Idempotency-Key of the resolving call: a replay returns the same result. */
+    resolutionKey: text("resolution_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("screening_checks_status_idx").on(t.status, t.createdAt), index("screening_checks_order_idx").on(t.orderId), check("screening_checks_status_chk", sql`${t.status} in ('open','cleared','confirmed')`)],
+);
+
+/** Published versions of the terms, privacy, refund policies and the checkout attestation. */
+export const policyVersions = pgTable(
+  "policy_versions",
+  {
+    id: id(),
+    /** terms | privacy | refunds | attestation */
+    kind: text("kind").notNull(),
+    version: text("version").notNull(),
+    summary: text("summary"),
+    effectiveAt: timestamp("effective_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("policy_versions_kind_version_uq").on(t.kind, t.version)],
+);
+
+/** What a buyer accepted, at which version, and (for the checkout attestation) on which order. */
+export const policyAcceptances = pgTable(
+  "policy_acceptances",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    kind: text("kind").notNull(),
+    version: text("version").notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("policy_acceptances_uq").on(t.userId, t.kind, t.version)],
 );

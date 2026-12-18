@@ -1,0 +1,211 @@
+import { z } from "zod";
+import { defineRoute } from "./index.js";
+
+const uuid = z.string().uuid();
+const iso = z.string().datetime();
+/** Sent as the Idempotency-Key header over REST. Required. */
+const idempotencyKey = z.string().min(8).max(128);
+const minor = z.number().int().nonnegative().safe();
+/** Amounts in minor units, per ISO currency code. */
+const perCurrency = z.record(z.string().regex(/^[A-Z]{3}$/), minor);
+
+// ---- sanctions screening (cmp-01) -----------------------------------------------------------------------------
+export const SCREENING_STATUSES = ["open", "cleared", "confirmed"] as const;
+export const screeningStatusSchema = z.enum(SCREENING_STATUSES);
+export type ScreeningStatus = z.infer<typeof screeningStatusSchema>;
+
+export const screeningHitSchema = z.object({
+  id: uuid,
+  orderId: uuid,
+  orderRef: z.string().nullable(),
+  subjectType: z.enum(["buyer", "recipient"]),
+  subjectName: z.string(),
+  matchedName: z.string(),
+  listName: z.string(),
+  /** 0-100 similarity. */
+  score: z.number().int().min(0).max(100),
+  status: screeningStatusSchema,
+  resolvedBy: z.string().nullable(),
+  resolvedAt: iso.nullable(),
+  resolutionNote: z.string().nullable(),
+  createdAt: iso,
+});
+export type ScreeningHitDto = z.infer<typeof screeningHitSchema>;
+
+export const listScreeningHitsRoute = defineRoute({
+  name: "list_screening_hits",
+  method: "GET",
+  path: "/v1/admin/compliance/screening",
+  input: z.object({ status: screeningStatusSchema.optional(), limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0) }),
+  output: z.object({ hits: z.array(screeningHitSchema) }),
+  scope: "compliance:read",
+});
+
+export const resolveScreeningHitRoute = defineRoute({
+  name: "resolve_screening_hit",
+  method: "POST",
+  path: "/v1/admin/compliance/screening/:id/resolve",
+  input: z.object({
+    id: uuid,
+    /** cleared = false positive (the order is released once no hit remains); confirmed = a true match (the order stays on hold). */
+    decision: z.enum(["cleared", "confirmed"]),
+    note: z.string().trim().min(3).max(1000),
+    idempotencyKey,
+  }),
+  output: z.object({ hit: screeningHitSchema, orderOnHold: z.boolean() }),
+  scope: "compliance:review",
+});
+
+export const importSanctionsListRoute = defineRoute({
+  name: "import_sanctions_list",
+  method: "POST",
+  path: "/v1/admin/compliance/sanctions/import",
+  input: z.object({
+    listName: z.string().trim().min(2).max(60),
+    /** Replace: the list's previous entries are deactivated. Defaults to false: a partial upload must not wipe a list. */
+    replace: z.boolean().default(false),
+    entries: z.array(z.object({ name: z.string().trim().min(2).max(200), aliases: z.array(z.string().trim().min(2).max(200)).max(20).optional(), country: z.string().trim().length(2).toUpperCase().optional(), sourceRef: z.string().max(120).optional() })).min(1).max(5000),
+    idempotencyKey,
+  }),
+  output: z.object({ listName: z.string(), imported: z.number().int(), deactivated: z.number().int() }),
+  scope: "compliance:admin",
+});
+
+export const listSanctionsListsRoute = defineRoute({
+  name: "list_sanctions_lists",
+  method: "GET",
+  path: "/v1/admin/compliance/sanctions",
+  input: z.object({}),
+  output: z.object({ lists: z.array(z.object({ listName: z.string(), active: z.number().int(), lastImportedAt: iso.nullable() })) }),
+  scope: "compliance:read",
+});
+
+// ---- limits, attestation and restricted items (cmp-02) ---------------------------------------------------------
+export const complianceSettingsSchema = z.object({
+  /** Buyers must have accepted the current attestation before checkout. */
+  requireAttestation: z.boolean(),
+  /** Max order total per currency; a currency without an entry has no limit. */
+  perOrderMinor: perCurrency,
+  /** Rolling window for the per-period limits. */
+  periodDays: z.number().int().min(1).max(365),
+  /** Max total per buyer across non-cancelled orders in the window. */
+  perBuyerPeriodMinor: perCurrency,
+  /** Max total delivered to one recipient across non-cancelled orders in the window. */
+  perRecipientPeriodMinor: perCurrency,
+});
+export type ComplianceSettings = z.infer<typeof complianceSettingsSchema>;
+
+export const getComplianceSettingsRoute = defineRoute({
+  name: "get_compliance_settings",
+  method: "GET",
+  path: "/v1/admin/compliance/settings",
+  input: z.object({}),
+  output: complianceSettingsSchema,
+  scope: "compliance:read",
+});
+
+export const updateComplianceSettingsRoute = defineRoute({
+  name: "update_compliance_settings",
+  method: "PUT",
+  path: "/v1/admin/compliance/settings",
+  input: complianceSettingsSchema.extend({ reason: z.string().trim().min(3).max(500) }),
+  output: complianceSettingsSchema,
+  scope: "compliance:admin",
+});
+
+export const setProductRestrictedRoute = defineRoute({
+  name: "set_product_restricted",
+  method: "PUT",
+  path: "/v1/admin/products/:id/restricted",
+  input: z.object({ id: uuid, restricted: z.boolean(), reason: z.string().trim().min(3).max(500) }),
+  output: z.object({ id: uuid, slug: z.string(), restricted: z.boolean() }),
+  scope: "compliance:admin",
+});
+
+// ---- policies and acceptance (cmp-02, cmp-03) -------------------------------------------------------------------
+export const POLICY_KINDS = ["terms", "privacy", "refunds", "attestation"] as const;
+export const policyKindSchema = z.enum(POLICY_KINDS);
+export type PolicyKind = z.infer<typeof policyKindSchema>;
+
+export const policyVersionSchema = z.object({ kind: policyKindSchema, version: z.string(), summary: z.string().nullable(), effectiveAt: iso });
+export type PolicyVersionDto = z.infer<typeof policyVersionSchema>;
+
+export const listPoliciesRoute = defineRoute({
+  name: "list_policies",
+  method: "GET",
+  path: "/v1/policies",
+  input: z.object({}),
+  output: z.object({ policies: z.array(policyVersionSchema) }),
+  scope: "public",
+});
+
+export const policyAcceptanceSchema = z.object({ kind: policyKindSchema, version: z.string(), acceptedAt: iso });
+
+export const acceptPoliciesRoute = defineRoute({
+  name: "accept_policies",
+  method: "POST",
+  path: "/v1/policies/accept",
+  input: z.object({ kinds: z.array(policyKindSchema).min(1).max(4), /** Must equal the current version, so a buyer never accepts text they were not shown. */ versions: z.partialRecord(policyKindSchema, z.string()).optional() }),
+  output: z.object({ accepted: z.array(policyAcceptanceSchema) }),
+  scope: "self",
+});
+
+export const listMyPolicyAcceptancesRoute = defineRoute({
+  name: "list_my_policy_acceptances",
+  method: "GET",
+  path: "/v1/policies/mine",
+  input: z.object({}),
+  output: z.object({ accepted: z.array(policyAcceptanceSchema), outstanding: z.array(policyKindSchema) }),
+  scope: "self",
+});
+
+export const publishPolicyVersionRoute = defineRoute({
+  name: "publish_policy_version",
+  method: "POST",
+  path: "/v1/admin/policies",
+  input: z.object({ kind: policyKindSchema, version: z.string().trim().min(1).max(40), summary: z.string().trim().max(500).optional(), effectiveAt: iso.optional(), idempotencyKey }),
+  output: policyVersionSchema,
+  scope: "compliance:admin",
+});
+
+// ---- live payments gate (cmp-04) ---------------------------------------------------------------------------------
+export const GATE_CHECKLIST = ["counselOpinion", "processorAccount", "trademarkCheck", "fulfillerTerms"] as const;
+export const gateChecklistSchema = z.object({
+  counselOpinion: z.boolean(),
+  processorAccount: z.boolean(),
+  trademarkCheck: z.boolean(),
+  fulfillerTerms: z.boolean(),
+});
+export type GateChecklist = z.infer<typeof gateChecklistSchema>;
+
+export const liveModeSchema = z.object({
+  liveMode: z.boolean(),
+  checklist: gateChecklistSchema,
+  changedAt: iso.nullable(),
+  changedBy: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+export type LiveModeDto = z.infer<typeof liveModeSchema>;
+
+export const getLiveModeRoute = defineRoute({
+  name: "get_live_mode",
+  method: "GET",
+  path: "/v1/admin/payments/live-mode",
+  input: z.object({}),
+  output: liveModeSchema,
+  scope: "payments:read",
+});
+
+export const setLiveModeRoute = defineRoute({
+  name: "set_live_mode",
+  method: "PUT",
+  path: "/v1/admin/payments/live-mode",
+  input: z.object({
+    liveMode: z.boolean(),
+    /** Gate checklist (docs/08); opening the gate needs every item true. */
+    checklist: gateChecklistSchema.optional(),
+    reason: z.string().trim().min(3).max(500),
+  }),
+  output: liveModeSchema,
+  scope: "payments:admin",
+});

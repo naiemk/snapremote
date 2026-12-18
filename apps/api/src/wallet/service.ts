@@ -5,6 +5,7 @@ import { money } from "@snapremote/money";
 import { assertNoBlockingDispute } from "../disputes/service.js";
 import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
+import { assertNotOnHold } from "../compliance/service.js";
 import { ApiError } from "../errors.js";
 import { postJournal } from "../ledger/post.js";
 import { walletCreditEntry } from "../ledger/rules.js";
@@ -70,6 +71,7 @@ export async function payOrderFromWallet(db: Db, a: { userId: string; orderId: s
       return { orderId: order.id, paidMinor: prior.amountMinor, remainingMinor: order.totalMinor > paid ? order.totalMinor - paid : 0n, orderState: order.state, walletBalanceMinor: w.balanceMinor, replayed: true };
     }
     if (order.state !== "draft" && order.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${order.state}`);
+    assertNotOnHold(order);
     const due = order.totalMinor - netPaid;
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
     const wallet = await lockWallet(tx, a.userId, order.currency);

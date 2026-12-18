@@ -14,6 +14,7 @@ import { applyWalletMove } from "../wallet/core.js";
 import { creditTopup, findTopupByProviderId } from "../wallet/topup.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
 import { applyObservation, hostedUrlOf, insertInvoice, type Observation } from "./crypto-settle.js";
+import { assertLiveGate, assertNotOnHold } from "../compliance/service.js";
 import { assertRailAllowed } from "./rail-settings.js";
 import type { CryptoRail } from "./crypto.js";
 import type { Rails } from "./rails.js";
@@ -64,12 +65,14 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     if (!order) throw new ApiError(404, "not_found", "Order not found");
     if (order.state !== "draft" && order.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${order.state}`);
     if (order.totalMinor <= 0n) throw new ApiError(409, "order_not_payable", "Order total must be positive");
+    assertNotOnHold(order);
     // Part of the order may already be paid from the wallet: the intent covers only what is left.
     const due = order.totalMinor - (await netPaidMinor(tx, order.id));
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
 
     const dls = await tx.selectDistinct({ c: deliveries.countryCode }).from(deliveries).where(eq(deliveries.orderId, order.id));
     await assertRailAllowed(tx, railName, dls.flatMap((d) => (d.c ? [d.c] : [])));
+    await assertLiveGate(tx, rail);
     const urlFor = async (i: IntentRow) => (railName === "crypto" ? hostedUrlOf(tx, { intentId: i.id }) : i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
 
     if (args.idempotencyKey) {
@@ -147,6 +150,7 @@ export async function capturePayment(db: Db, rails: Rails, args: { intentId: str
   if (!ord || (ord.state !== "draft" && ord.state !== "awaiting_payment")) throw new ApiError(409, "order_not_payable", `Order is ${ord?.state ?? "missing"}; nothing was captured`);
 
   const rail = rails.get(intent.rail);
+  await assertLiveGate(db, rail);
   let res;
   try {
     res = await rail.capture({ providerId: intent.providerId, requestId: `capture:${intent.id}` });

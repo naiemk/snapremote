@@ -386,9 +386,11 @@ const shopBase = () => (process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL
 
 /** Tells the buyer an order is waiting for payment, with a link to pay it. Same transaction as closing the cycle. */
 async function notifyAwaitingPayment(tx: Tx, sub: Sub, cycle: Cycle, orderId: string) {
-  const [o] = await tx.select({ ref: orders.ref, total: orders.totalMinor }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  const [o] = await tx.select({ ref: orders.ref, total: orders.totalMinor, hold: orders.complianceHold }).from(orders).where(eq(orders.id, orderId)).limit(1);
   const [u] = await tx.select({ email: users.email, name: users.name, locale: users.locale }).from(users).where(eq(users.id, sub.userId)).limit(1);
   if (!o || !u) return;
+  // A held order cannot be paid yet: no pay link until compliance releases it.
+  if (o.hold) return;
   const total = `$${(Number(o.total ?? 0n) / 100).toFixed(2)}`;
   await enqueueNotification(tx, {
     type: "payment_failed",

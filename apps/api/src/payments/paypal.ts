@@ -52,6 +52,10 @@ export class PayPalRail implements PaymentRail {
   private readonly f: typeof fetch;
   private readonly base: string;
 
+  get live(): boolean {
+    return this.cfg.env === "live";
+  }
+
   constructor(private cfg: PayPalConfig) {
     this.f = cfg.fetch ?? fetch;
     this.base = PAYPAL_BASE[cfg.env];

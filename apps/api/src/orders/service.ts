@@ -20,6 +20,7 @@ import {
   type Db,
   auditLog,
 } from "@snapremote/db";
+import { assertCheckoutCompliance, screenOrder } from "../compliance/service.js";
 import type { CartDto, OrderDto, QuoteDto } from "@snapremote/schemas";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
@@ -172,7 +173,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       amountToFreeDeliveryMinor: fee.amountToFreeMinor,
     });
   }
-  return {
+  const result = {
     cart,
     body: {
       currency: cart.currency,
@@ -186,6 +187,8 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       terms: QUOTE_TERMS,
     },
   };
+  await assertCheckoutCompliance(db, uid, result.body, new Map(ds.map((d) => [d.id, d.recipientId])));
+  return result;
 }
 
 export async function createQuote(db: DbExec, uid: string, cartId?: string): Promise<QuoteDto> {
@@ -315,6 +318,8 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
       });
     }
   }
+  // Sanctions screening: a hit holds the order for staff review (payment is refused until it is released).
+  await screenOrder(tx, { id: order!.id, userId: a.uid }, a.actor);
   await tx.update(carts).set({ status: "converted", version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(eq(carts.id, cart.id));
   await tx.update(checkoutQuotes).set({ consumedAt: new Date() }).where(eq(checkoutQuotes.id, quote.id));
   await tx.insert(orderEvents).values({ orderId: order!.id, type: "order_created", toState: "draft", actorId: a.actor?.id ?? null, actorType: a.actor?.type ?? "system", data: { quoteId: quote.id } });

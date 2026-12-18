@@ -38,6 +38,7 @@ import { referralRouteImpls } from "./referrals.js";
 import { cryptoRouteImpls } from "./crypto.js";
 import { finControlRouteImpls } from "./fincontrols.js";
 import { disputeRouteImpls } from "./disputes.js";
+import { complianceRouteImpls } from "./compliance.js";
 import { searchRoutes } from "./search.js";
 import { vendorRouteImpls } from "./vendors.js";
 
@@ -164,6 +165,7 @@ export const routeImpls: RouteImpl[] = [
   ...cryptoRouteImpls,
   ...finControlRouteImpls,
   ...disputeRouteImpls,
+  ...complianceRouteImpls,
   ...subscriptionRoutes,
   ...packageRoutes,
   ...alertRoutes,

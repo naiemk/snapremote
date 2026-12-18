@@ -20,6 +20,7 @@ export const AREAS: Record<Area, { title: MessageKey; enter: string[]; items: Ar
       { slug: "disputes", label: "bo.admin.disputes", icon: "finance", scopes: ["disputes:read"] },
       { slug: "staff", label: "bo.admin.staff", icon: "staff", scopes: ["staff:manage"] },
       { slug: "reviews", label: "bo.reviews.title", icon: "catalog", scopes: ["reviews:read"] },
+      { slug: "compliance", label: "bo.compliance.title", icon: "settings", scopes: ["compliance:read"] },
       { slug: "alerts", label: "bo.alerts.thresholds", icon: "settings", scopes: ["alerts:admin"] },
       { slug: "settings", label: "bo.admin.settings", icon: "settings", scopes: ["countries:read"] },
     ],
