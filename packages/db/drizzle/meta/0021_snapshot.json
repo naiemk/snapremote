@@ -9442,7 +9442,16 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "vendors_reliability_chk": {
+          "name": "vendors_reliability_chk",
+          "value": "\"vendors\".\"reliability_score\" between 0 and 100"
+        },
+        "vendors_fee_chk": {
+          "name": "vendors_fee_chk",
+          "value": "\"vendors\".\"delivery_fee_irr_minor\" is null or \"vendors\".\"delivery_fee_irr_minor\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.verifications": {
