@@ -38,6 +38,7 @@ type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 describe.skipIf(!available)("alerts engine and inbox", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let db: ReturnType<typeof createDb>["db"];
+  let close: (() => Promise<void>) | undefined;
   let opsAdmin: Record<string, string>;
   let adminH: Record<string, string>;
   let readOnlyH: Record<string, string>;
@@ -143,6 +144,7 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     await runMigrations(url);
     const d = createDb(url);
     db = d.db;
+    close = d.close;
     fake = new FakeRail();
     rails = new Rails([fake], "fake");
     app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
@@ -159,6 +161,17 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     readOnlyH = await tokenHeaders(["alerts:read"]);
     opsWriteH = await tokenHeaders(["alerts:read", "alerts:write"]);
   }, 180_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await close?.();
+    if (externalUrl) {
+      const admin = new pg.Client({ connectionString: externalUrl });
+      await admin.connect();
+      await admin.query(`drop database if exists alerts_${RUN} with (force)`);
+      await admin.end();
+    }
+  });
 
   const idem = () => `alerts-key-${++seq}-${Date.now()}`;
   const HOUR = 3600_000;
