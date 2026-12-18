@@ -152,7 +152,7 @@ export const replyCareIssueRoute = defineRoute({
     attachments: attachmentsSchema.default([]),
     idempotencyKey,
   }),
-  output: opsCareIssueSchema,
+  output: opsCareIssueSchema.extend({ replayed: z.boolean() }),
   scope: "care:write",
 });
 export const resolveCareIssueRoute = defineRoute({
