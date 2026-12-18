@@ -18,6 +18,7 @@ import { ApiError, registerErrorHandlers } from "./errors.js";
 import { registerMcp } from "./mcp.js";
 import { registerMediaHttp } from "./media-http.js";
 import { registerTiles } from "./tiles.js";
+import { enabledCountries } from "./routes/recipients.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
 import { configureRails, getRails, railsFromEnv, type Rails } from "./payments/rails.js";
@@ -135,7 +136,7 @@ export async function buildApp({
 
   await registerPaymentWebhooks(app, db, getRails, { devMode });
   await registerMediaHttp(app, db);
-  await registerTiles(app);
+  await registerTiles(app, { enabledCountries: () => enabledCountries(db) });
   if (rateLimit) {
     // Public confirm endpoints take a guessable-in-theory secret: cap attempts per client IP (token bucket, in memory).
     const bucket = new Map<string, { tokens: number; at: number }>();

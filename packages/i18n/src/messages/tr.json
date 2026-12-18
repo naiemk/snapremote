@@ -483,5 +483,6 @@
   "rcp.pin.locateFailed": "Konumunuz alınamadı. Bunun yerine haritaya dokunun.",
   "rcp.pin.drag": "Ayarlamak için iğneyi sürükleyin.",
   "buy.co.pinRequired": "Teslimat için bu adrese harita iğnesi gerekli. Alıcıyı açıp iğneyi yerleştirin.",
-  "bo.ops.confirmedByRecipient": "Alıcı tarafından onaylandı"
+  "bo.ops.confirmedByRecipient": "Alıcı tarafından onaylandı",
+  "bo.ops.addressChangedAfterOrder": "Alıcı siparişten sonra adresi güncelledi"
 }

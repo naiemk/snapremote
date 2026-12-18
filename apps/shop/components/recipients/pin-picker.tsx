@@ -8,7 +8,7 @@ import { MAP_ATTRIBUTION, MAP_DEFAULT_CENTER, MAP_TILE_URL } from "../../lib/map
 export type Pin = { lat: number; lng: number; accuracyM?: number } | null
 
 /** Tap-to-place pin on a MapLibre map (OSM raster tiles; see lib/map-config.ts). */
-export function PinPicker({ value, onChange, label, locateLabel, locatingLabel, locateFailedLabel }: { value: Pin; onChange: (p: Pin) => void; label: string; locateLabel: string; locatingLabel: string; locateFailedLabel: string }) {
+export function PinPicker({ value, onChange, label, showLocate = false, locateLabel, locatingLabel, locateFailedLabel }: { value: Pin; onChange: (p: Pin) => void; label: string; /** Only the recipient confirm page offers "Use my location" (the buyer is not at the address). */ showLocate?: boolean; locateLabel: string; locatingLabel: string; locateFailedLabel: string }) {
   const [geo, setGeo] = useState<"idle" | "busy" | "failed">("idle")
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -70,10 +70,12 @@ export function PinPicker({ value, onChange, label, locateLabel, locatingLabel, 
   return (
     <div className="space-y-2">
       <div ref={el} role="application" aria-label={label} className="h-64 w-full touch-pan-y overflow-hidden rounded-lg border border-line-200" />
-      <button type="button" onClick={locate} disabled={geo === "busy"} className="h-11 w-full rounded-lg border border-line-200 bg-white px-3 text-sm font-medium">
-        {geo === "busy" ? locatingLabel : locateLabel}
-      </button>
-      {geo === "failed" && <p role="status" className="text-xs text-red-600">{locateFailedLabel}</p>}
+      {showLocate && (
+        <button type="button" onClick={locate} disabled={geo === "busy"} className="h-11 w-full rounded-lg border border-line-200 bg-white px-3 text-sm font-medium">
+          {geo === "busy" ? locatingLabel : locateLabel}
+        </button>
+      )}
+      {showLocate && geo === "failed" && <p role="status" className="text-xs text-red-600">{locateFailedLabel}</p>}
     </div>
   )
 }

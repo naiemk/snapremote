@@ -483,5 +483,6 @@
   "rcp.pin.locateFailed": "موقعیت شما دریافت نشد. به جای آن روی نقشه ضربه بزنید.",
   "rcp.pin.drag": "برای تنظیم، پین را بکشید.",
   "buy.co.pinRequired": "برای تحویل، این نشانی به پین نقشه نیاز دارد. گیرنده را باز کنید و پین را بگذارید.",
-  "bo.ops.confirmedByRecipient": "تأیید شده توسط گیرنده"
+  "bo.ops.confirmedByRecipient": "تأیید شده توسط گیرنده",
+  "bo.ops.addressChangedAfterOrder": "گیرنده پس از ثبت سفارش آدرس را به‌روز کرد"
 }

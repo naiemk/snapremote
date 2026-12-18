@@ -67,6 +67,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                 {d.ref}
                 <Badge data-testid="delivery-state">{t(`bo.ops.state.${d.state}`)}</Badge>
                 {d.addressConfirmedAt && <Badge data-testid="address-confirmed">{t("bo.ops.confirmedByRecipient")}</Badge>}
+                {d.addressChangedAfterOrder && <Badge data-testid="address-changed" className="bg-amber-100 text-amber-900">{t("bo.ops.addressChangedAfterOrder")}</Badge>}
                 {claim?.claimedBy && <span className="text-xs font-normal text-ink-600">{mine ? t("bo.ops.claimedByMe") : t("bo.ops.claimed")}</span>}
               </CardTitle>
               <p className="text-xs text-ink-600">{d.countryCode} · {t("bo.ops.deliveryDate")} {d.deliveryDate}{d.recipientName ? ` · ${d.recipientName}` : ""}</p>

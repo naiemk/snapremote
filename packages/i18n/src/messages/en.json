@@ -483,5 +483,6 @@
   "rcp.pin.locateFailed": "We could not get your location. Tap the map instead.",
   "rcp.pin.drag": "Drag the pin to adjust it.",
   "buy.co.pinRequired": "This address needs a map pin before we can deliver. Open the recipient and place the pin.",
-  "bo.ops.confirmedByRecipient": "Confirmed by recipient"
+  "bo.ops.confirmedByRecipient": "Confirmed by recipient",
+  "bo.ops.addressChangedAfterOrder": "Recipient updated the address after ordering"
 }

@@ -41,7 +41,7 @@ function userId(p: Principal | null): string {
   return p.id;
 }
 
-async function enabledCountries(db: DbExec): Promise<Set<string>> {
+export async function enabledCountries(db: DbExec): Promise<Set<string>> {
   return new Set((await db.select({ code: countries.code }).from(countries).where(eq(countries.enabled, true))).map((c) => c.code));
 }
 

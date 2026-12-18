@@ -42,7 +42,7 @@ export function ConfirmForm({ locale, token }: { locale: Locale; token: string }
     <Card>
       <CardContent className="space-y-4 py-4">
         <p className="text-sm">{t("confirm.intro", { name: page.recipientName })}</p>
-        <AddressFields country={page.countryCode as DeliveryCountry} value={draft} onChange={(v) => { setDraft(v); setEditing(true) }} t={t} />
+        <AddressFields country={page.countryCode as DeliveryCountry} value={draft} onChange={(v) => { setDraft(v); setEditing(true) }} t={t} showLocate />
         <div className="flex flex-wrap gap-2">
           <Button data-testid="confirm-ok" disabled={editing} onClick={() => submit(false)}>{t("confirm.ok")}</Button>
           <Button variant="outline" disabled={!editing} onClick={() => submit(true)}>{t("confirm.correct")}</Button>

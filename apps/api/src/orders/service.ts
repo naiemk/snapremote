@@ -236,7 +236,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
         recipientId: target.recipient.id,
         addressSnapshot: {
           recipient: { name: target.recipient.name, phone: target.recipient.phone },
-          address: { id: target.address.id, countryCode: target.address.countryCode, fields: target.address.fields, lat: target.address.lat, lng: target.address.lng },
+          address: { id: target.address.id, countryCode: target.address.countryCode, fields: target.address.fields, lat: target.address.lat, lng: target.address.lng, confirmedAt: target.address.confirmedAt?.toISOString() ?? null },
         },
         countryCode: target.countryCode,
         serviceAreaId: target.serviceAreaId,
@@ -324,22 +324,25 @@ export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id)).orderBy(asc(orderItems.createdAt), asc(orderItems.id));
   const subs = items.length ? await db.select().from(substitutions).where(inArray(substitutions.orderItemId, items.map((i) => i.id))).orderBy(asc(substitutions.createdAt)) : [];
   const pods = ds.length ? await db.select().from(proofsOfDelivery).where(inArray(proofsOfDelivery.deliveryId, ds.map((d) => d.id))) : [];
-  const snapAddrId = (d: (typeof ds)[number]) => (d.addressSnapshot as { address?: { id?: string } }).address?.id;
-  const addrIds = ds.flatMap((d) => snapAddrId(d) ?? []);
-  const confirmed = addrIds.length ? await db.select({ id: addresses.id, confirmedAt: addresses.confirmedAt }).from(addresses).where(inArray(addresses.id, addrIds)) : [];
+  type Snap = { recipient?: { name?: string }; address?: { id?: string; confirmedAt?: string | null } };
+  const addrIds = ds.flatMap((d) => (d.addressSnapshot as Snap).address?.id ?? []);
+  const live = addrIds.length ? await db.select({ id: addresses.id, confirmedAt: addresses.confirmedAt, updatedAt: addresses.updatedAt }).from(addresses).where(inArray(addresses.id, addrIds)) : [];
   const evs = await db.select().from(orderEvents).where(eq(orderEvents.orderId, id)).orderBy(asc(orderEvents.id));
   return {
     ...orderSummary(o),
     deliveries: ds.map((d) => {
       const pod = pods.find((p) => p.deliveryId === d.id);
-      const snap = d.addressSnapshot as { recipient?: { name?: string } };
+      const snap = d.addressSnapshot as Snap;
+      const liveAddr = live.find((a) => a.id === snap.address?.id);
       return {
         id: d.id,
         ref: d.ref,
         state: d.state,
         recipientId: d.recipientId,
         recipientName: snap.recipient?.name ?? null,
-        addressConfirmedAt: confirmed.find((a) => a.id === snapAddrId(d))?.confirmedAt?.toISOString() ?? null,
+        // Badge comes from the order-time snapshot (ops delivers to the snapshot); the flag warns when the live address moved on.
+        addressConfirmedAt: snap.address?.confirmedAt ?? null,
+        addressChangedAfterOrder: !!liveAddr && [liveAddr.confirmedAt, liveAddr.updatedAt].some((t) => !!t && t > o.createdAt),
         countryCode: d.countryCode,
         deliveryDate: d.deliveryDate,
         windowId: d.windowId,

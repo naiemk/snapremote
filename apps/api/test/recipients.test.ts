@@ -320,7 +320,7 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: "pin_required" });
     await db.update(countries).set({ enabled: false }).where(eq(countries.code, "IR"));
     try {
-      await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: expect.not.stringMatching(/^pin_required$/) });
+      await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: "country_disabled" });
     } finally {
       await db.update(countries).set({ enabled: true }).where(eq(countries.code, "IR"));
     }

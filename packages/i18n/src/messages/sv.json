@@ -483,5 +483,6 @@
   "rcp.pin.locateFailed": "Vi kunde inte hämta din position. Tryck på kartan istället.",
   "rcp.pin.drag": "Dra i nålen för att justera den.",
   "buy.co.pinRequired": "Adressen behöver en kartnål innan vi kan leverera. Öppna mottagaren och placera nålen.",
-  "bo.ops.confirmedByRecipient": "Bekräftad av mottagaren"
+  "bo.ops.confirmedByRecipient": "Bekräftad av mottagaren",
+  "bo.ops.addressChangedAfterOrder": "Mottagaren uppdaterade adressen efter beställningen"
 }
