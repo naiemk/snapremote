@@ -407,6 +407,15 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     expect(await refundsOf(p.order.id)).toHaveLength(1);
   });
 
+  it("a second issue on the same order gets its own credit", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
+    const i1 = (await report(p.h, { orderId: p.order.id })).json().issue;
+    expect((await call("POST", `/v1/ops/care/issues/${i1.id}/resolve`, staffCookie, resolveBody({ resolution: "refund", amountMinor: 1000 }))).statusCode).toBe(200);
+    const i2 = (await report(p.h, { orderId: p.order.id })).json().issue;
+    expect((await call("POST", `/v1/ops/care/issues/${i2.id}/resolve`, staffCookie, resolveBody({ resolution: "refund", amountMinor: 500 }))).statusCode).toBe(200);
+    expect(await refundsOf(p.order.id)).toHaveLength(2);
+  });
+
   it("a declined refund does not lock the issue: retry makes a fresh attempt", async () => {
     const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
     const issue = (await report(p.h, { orderId: p.order.id })).json().issue;
@@ -460,5 +469,17 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     expect([a.json().replayed, b.json().replayed]).toEqual([false, true]);
     const [n] = (await db.execute(sql`select count(*)::int as n from audit_log where entity_id = ${issue.id} and action = 'care.issue.reply'`)).rows as { n: number }[];
     expect(n!.n).toBe(1);
+  });
+
+  it("an ops reply key reused with a different body is a 409, a true replay is not", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const issue = (await report(p.h, { orderId: p.order.id })).json().issue;
+    const key = idem();
+    expect((await call("POST", `/v1/ops/care/issues/${issue.id}/reply`, staffCookie, { body: "one", idempotencyKey: key })).statusCode).toBe(200);
+    const diff = await call("POST", `/v1/ops/care/issues/${issue.id}/reply`, staffCookie, { body: "two", idempotencyKey: key });
+    expect(diff.statusCode).toBe(409);
+    expect(diff.json().code ?? diff.json().error?.code).toBe("idempotency_conflict");
+    const flag = await call("POST", `/v1/ops/care/issues/${issue.id}/reply`, staffCookie, { body: "one", internal: true, idempotencyKey: key });
+    expect(flag.statusCode).toBe(409);
   });
 });

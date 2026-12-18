@@ -296,6 +296,11 @@ export const careRoutes: RouteImpl[] = [
         .values({ issueId: row.id, authorKind: "staff", authorId: staffId(principal), body: input.body, attachments: input.attachments, internal: input.internal, idempotencyKey: input.idempotencyKey })
         .onConflictDoNothing()
         .returning({ id: careMessages.id });
+      if (!ins.length) {
+        const [prior] = await c(db).select().from(careMessages).where(and(eq(careMessages.issueId, row.id), eq(careMessages.idempotencyKey, input.idempotencyKey))).limit(1);
+        if (!prior || prior.body !== input.body || prior.internal !== input.internal || prior.authorKind !== "staff" || prior.authorId !== staffId(principal))
+          throw new ApiError(409, "idempotency_conflict", "This idempotency key was already used for a different reply");
+      }
       if (ins.length) {
         const patch: Partial<typeof careIssues.$inferInsert> = { updatedAt: new Date() };
         if (row.status === "open" && !input.internal) patch.status = "in_progress";

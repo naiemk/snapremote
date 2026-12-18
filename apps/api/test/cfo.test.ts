@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, countries, createDb, deliveries, journalEntries, journalLines, ledgerAccounts, orders, runMigrations, users } from "@snapremote/db";
+import { apiTokens, countries, createDb, deliveries, journalEntries, journalLines, ledgerAccounts, orders, refunds, runMigrations, users } from "@snapremote/db";
 import { divRoundHalfEven } from "@snapremote/money";
 import { ROLE_PERMISSIONS } from "@snapremote/schemas";
 import { eq, inArray } from "drizzle-orm";
@@ -204,7 +204,12 @@ describe.skipIf(!available)("CFO daily report", () => {
     expect(out.orphan).toBe(true);
     await refundOrphanCapture(db, rails, out);
 
-    const after = (cur(await report(t, today(), today()), CUR)!.totals as unknown) as Totals;
+    const [rf] = await db.select().from(refunds).where(eq(refunds.orderId, order.id));
+    expect(rf!.state).toBe("succeeded");
+    expect(rf!.idempotencyKey).toBe(`${rf!.paymentId}:orphan:${rf!.paymentId}`);
+    const afterRep = cur(await report(t, today(), today()), CUR)!;
+    expect(afterRep.closingDeferredRevenueMinor - (cur(before, CUR)?.closingDeferredRevenueMinor ?? 0)).toBe(0);
+    const after = afterRep.totals as unknown as Totals;
     expect(after.refundsBeforeDeliveryMinor - b0("refundsBeforeDeliveryMinor")).toBe(0);
     expect(after.refundsMinor - b0("refundsMinor")).toBe(0);
     expect(after.cashInMinor - b0("cashInMinor")).toBe(1_500);

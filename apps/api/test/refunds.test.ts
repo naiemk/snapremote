@@ -108,7 +108,7 @@ describe.skipIf(!available)("refund edge cases", () => {
     // bypassing the service: the trigger refuses the row itself
     await expect(
       db.insert(refunds).values({ paymentId: payment.id, orderId: order.id, rail: "fake", state: "pending", amountMinor: 401n, currency: "USD", reason: "direct", idempotencyKey: `rf-cap-direct-${RUN}` }),
-    ).rejects.toThrow();
+    ).rejects.toSatisfy((e: Error) => /exceed payment amount/.test(`${e.message} ${(e.cause as Error | undefined)?.message ?? ""}`));
     expect(await db.select().from(refunds).where(eq(refunds.paymentId, payment.id))).toHaveLength(1);
   });
 
