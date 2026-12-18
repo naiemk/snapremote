@@ -11,7 +11,7 @@ test("buyer pays on the fake rail and the recipient can track", async ({ page, r
   test.setTimeout(120_000)
 
   // Catalog must have at least one product, otherwise there is nothing to buy.
-  await page.goto(`${SHOP}/shop?lang=en`)
+  await page.goto(`${SHOP}/?lang=en`)
   await page.waitForLoadState("networkidle")
   const product = page.locator('a[href^="/p/"]').first()
   test.skip((await product.count()) === 0, "demo catalog is empty")
@@ -50,6 +50,10 @@ test("buyer pays on the fake rail and the recipient can track", async ({ page, r
   await expect(page.getByTestId("add-to-cart")).toBeVisible()
   await page.getByTestId("recipient").selectOption(rid)
   await page.getByTestId("add-to-cart-btn").click()
+  // Adding is async; wait for the result so the cart is written before we leave, and show any error.
+  const status = page.getByTestId("add-to-cart").getByRole("status")
+  await expect(status).toBeVisible({ timeout: 15_000 })
+  await expect(status.getByRole("link")).toBeVisible()
   await page.goto(`${SHOP}/cart?lang=en`)
   await expect(page.getByTestId("cart-line").first()).toBeVisible({ timeout: 15_000 })
   await page.getByTestId("go-checkout").click()
