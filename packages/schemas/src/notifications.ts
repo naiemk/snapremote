@@ -11,10 +11,11 @@ export const NOTIFICATION_TEMPLATES = [
   "delivered",
   "refund_issued",
   "recipient_confirm_address",
+  "subscription_policies_required",
 ] as const;
 export const notificationTemplateSchema = z.enum(NOTIFICATION_TEMPLATES);
 /** Emails a buyer cannot switch off: receipts, payment problems, refunds and the recipient's address link. */
-export const ESSENTIAL_EMAIL_TEMPLATES: readonly string[] = ["order_confirmed", "payment_failed", "refund_issued", "recipient_confirm_address"];
+export const ESSENTIAL_EMAIL_TEMPLATES: readonly string[] = ["order_confirmed", "payment_failed", "refund_issued", "recipient_confirm_address", "subscription_policies_required"];
 export const isEssentialEmail = (channel: string, event: string): boolean => channel === "email" && ESSENTIAL_EMAIL_TEMPLATES.includes(event);
 
 export const outboxItemSchema = z.object({

@@ -823,3 +823,123 @@ Siparişi görüntüle: https://shop.example.com/orders/SR-1042
 ",
 }
 `;
+
+exports[`email templates > subscription_policies_required / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your subscription is paused: please review our updated policies</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Action needed, Alex Morgan</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">We updated our terms and policies, and we need you to accept them before we can place your next subscription delivery.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Your subscription is paused. Accept the policies and resume it to continue.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/account/subscriptions" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Review and accept</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Your subscription is paused: please review our updated policies",
+  "text": "Action needed, Alex Morgan
+
+We updated our terms and policies, and we need you to accept them before we can place your next subscription delivery.
+Your subscription is paused. Accept the policies and resume it to continue.
+
+Review and accept: https://shop.example.com/account/subscriptions
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > subscription_policies_required / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>اشتراک شما متوقف شد: لطفاً سیاست‌های به‌روز شده را مرور کنید</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">سارا احمدی عزیز، اقدام لازم است</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">شرایط و سیاست‌های ما به‌روز شده و پیش از ثبت تحویل بعدی اشتراک باید آن‌ها را بپذیرید.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">اشتراک شما متوقف شده است. پس از پذیرش، آن را از سر بگیرید.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/account/subscriptions" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">مرور و پذیرش</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "اشتراک شما متوقف شد: لطفاً سیاست‌های به‌روز شده را مرور کنید",
+  "text": "سارا احمدی عزیز، اقدام لازم است
+
+شرایط و سیاست‌های ما به‌روز شده و پیش از ثبت تحویل بعدی اشتراک باید آن‌ها را بپذیرید.
+اشتراک شما متوقف شده است. پس از پذیرش، آن را از سر بگیرید.
+
+مرور و پذیرش: https://shop.example.com/account/subscriptions
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > subscription_policies_required / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Din prenumeration är pausad: granska våra uppdaterade villkor</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Åtgärd krävs, Erik Lindqvist</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Vi har uppdaterat våra villkor och policyer och du behöver godkänna dem innan vi kan lägga nästa leverans i din prenumeration.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Din prenumeration är pausad. Godkänn villkoren och återuppta den för att fortsätta.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/account/subscriptions" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Granska och godkänn</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Din prenumeration är pausad: granska våra uppdaterade villkor",
+  "text": "Åtgärd krävs, Erik Lindqvist
+
+Vi har uppdaterat våra villkor och policyer och du behöver godkänna dem innan vi kan lägga nästa leverans i din prenumeration.
+Din prenumeration är pausad. Godkänn villkoren och återuppta den för att fortsätta.
+
+Granska och godkänn: https://shop.example.com/account/subscriptions
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > subscription_policies_required / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aboneliğiniz duraklatıldı: güncellenen politikaları inceleyin</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">İşlem gerekli, Elif Yılmaz</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Şartlarımızı ve politikalarımızı güncelledik; bir sonraki abonelik teslimatını verebilmemiz için bunları kabul etmeniz gerekiyor.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Aboneliğiniz duraklatıldı. Politikaları kabul edip yeniden başlatın.</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/account/subscriptions" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">İncele ve kabul et</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Aboneliğiniz duraklatıldı: güncellenen politikaları inceleyin",
+  "text": "İşlem gerekli, Elif Yılmaz
+
+Şartlarımızı ve politikalarımızı güncelledik; bir sonraki abonelik teslimatını verebilmemiz için bunları kabul etmeniz gerekiyor.
+Aboneliğiniz duraklatıldı. Politikaları kabul edip yeniden başlatın.
+
+İncele ve kabul et: https://shop.example.com/account/subscriptions
+
+-- SnapRemote
+",
+}
+`;

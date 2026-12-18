@@ -7,6 +7,7 @@ import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Badge, Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
 import { AuthGate } from "./auth-gate"
+import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, okText } from "./styles"
 
 export function MySubscriptions({ locale }: { locale: Locale }) {
@@ -18,15 +19,28 @@ function Inner({ locale }: { locale: Locale }) {
   const [subs, setSubs] = useState<SubscriptionDto[] | null>(null)
   const [err, setErr] = useState<"generic" | "paused_by_ops" | null>(null)
   // One idempotency key per skip action, kept until it succeeds so a retry replays instead of skipping twice.
+  const pa = usePolicyAccept({ auto: false })
   const skipKeys = useRef(new Map<string, string>())
   useEffect(() => { api.listSubscriptions().then((r) => setSubs(r.subscriptions), () => setErr("generic")) }, [])
+  // A subscription paused because policies changed: the buyer accepts here, then resumes.
+  const needsPolicies = !!subs?.some((s) => s.status === "paused" && s.pauseReason === "policies_required")
+  useEffect(() => { if (needsPolicies) void pa.reload() }, [needsPolicies, pa.reload])
 
   async function act(id: string, fn: () => Promise<unknown>) {
     setErr(null)
     try {
       await fn()
       setSubs((await api.listSubscriptions()).subscriptions)
-    } catch (e) { setErr(e instanceof ApiFail && e.code === "paused_by_ops" ? "paused_by_ops" : "generic") }
+    } catch (e) {
+      if (e instanceof ApiFail && (e.code === "policies_required" || e.code === "attestation_required")) void pa.reload()
+      setErr(e instanceof ApiFail && e.code === "paused_by_ops" ? "paused_by_ops" : "generic")
+    }
+  }
+  async function resume(id: string) {
+    if (pa.groups.length > 0) {
+      try { await pa.accept() } catch { setErr("generic"); return }
+    }
+    await act(id, () => api.resumeSubscription(id))
   }
   const skipKey = (id: string) => {
     let k = skipKeys.current.get(id)
@@ -55,11 +69,17 @@ function Inner({ locale }: { locale: Locale }) {
                 <Link className="font-medium underline" href={`/checkout/pay?order=${c.orderId}`} data-testid="sub-pay">{t("buy.subs.pay")}</Link>
               </p>
             ))}
+            {s.status === "paused" && s.pauseReason === "policies_required" && (
+              <div className="rounded-lg bg-surface-100 p-3">
+                <p className="mb-2 text-xs text-ink-600">{t("compliance.subs.paused")}</p>
+                <PolicyAccept locale={locale} state={pa} card={false} />
+              </div>
+            )}
             {s.status !== "cancelled" && (
               <div className="flex flex-wrap gap-2">
                 {s.status === "active" && <Button variant="outline" className="h-11" onClick={() => void act(s.id, () => api.skipSubscription(s.id, skipKey(s.id)).then((r) => { skipKeys.current.delete(s.id); return r }))} data-testid="sub-skip">{t("buy.subs.skip")}</Button>}
                 {s.status === "active" && <Button variant="outline" className="h-11" onClick={() => void act(s.id, () => api.pauseSubscription(s.id))} data-testid="sub-pause">{t("buy.subs.pause")}</Button>}
-                {s.status === "paused" && <Button className="h-11" onClick={() => void act(s.id, () => api.resumeSubscription(s.id))} data-testid="sub-resume">{t("buy.subs.resume")}</Button>}
+                {s.status === "paused" && <Button className="h-11" disabled={s.pauseReason === "policies_required" && pa.needsAccept} onClick={() => void resume(s.id)} data-testid="sub-resume">{t("buy.subs.resume")}</Button>}
                 <Button variant="outline" className="h-11 text-red-700" onClick={() => void act(s.id, () => api.cancelSubscription(s.id))} data-testid="sub-cancel">{t("buy.subs.cancel")}</Button>
               </div>
             )}

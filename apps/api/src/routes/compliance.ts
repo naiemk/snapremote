@@ -4,6 +4,7 @@ import {
   getLiveModeRoute,
   GATE_CHECKLIST,
   importSanctionsListRoute,
+  listHeldOrdersRoute,
   listMyPolicyAcceptancesRoute,
   listPoliciesRoute,
   listSanctionsListsRoute,
@@ -17,13 +18,13 @@ import {
   type PolicyKind,
   type ScreeningHitDto,
 } from "@snapremote/schemas";
-import { orders, policyAcceptances, policyVersions, products, sanctionsEntries, screeningChecks, settings } from "@snapremote/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { orders, users, policyAcceptances, policyVersions, products, sanctionsEntries, screeningChecks, settings } from "@snapremote/db";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { nameSkeleton, normalizeName } from "../compliance/match.js";
-import { COMPLIANCE_KEY, LIVE_MODE_KEY, currentPolicies, loadComplianceSettings, loadLiveMode, refreshHold, saveComplianceSettings } from "../compliance/service.js";
+import { COMPLIANCE_KEY, LIVE_MODE_KEY, currentPolicies, loadComplianceSettings, requiredKinds, loadLiveMode, refreshHold, saveComplianceSettings } from "../compliance/service.js";
 
 const actorId = (p: Principal | null): string => p?.id ?? "unknown";
 
@@ -50,6 +51,22 @@ function userId(p: Principal | null): string {
 }
 
 export const complianceRouteImpls: RouteImpl[] = [
+  implement(listHeldOrdersRoute, {
+    tags: ["compliance"],
+    handler: async ({ db, input }) => {
+      const open = sql<number>`(select count(*) from ${screeningChecks} sc where sc.order_id = ${orders.id} and sc.status = 'open')::int`;
+      const rows = await db
+        .select({ id: orders.id, ref: orders.ref, userId: orders.userId, email: users.email, total: orders.totalMinor, state: orders.state, currency: orders.currency, createdAt: orders.createdAt, open })
+        .from(orders)
+        .innerJoin(users, eq(users.id, orders.userId))
+        .where(and(eq(orders.complianceHold, true), notInArray(orders.state, ["cancelled", "expired", "refunded"])))
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(input.limit)
+        .offset(input.offset);
+      return { orders: rows.map((r) => ({ orderId: r.id, orderRef: r.ref, buyerId: r.userId, buyerEmail: r.email, totalMinor: r.total === null ? null : Number(r.total), currency: r.currency, state: r.state, createdAt: r.createdAt.toISOString(), openHitCount: r.open })) };
+    },
+  }),
+
   // ---- screening ----
   implement(listScreeningHitsRoute, {
     tags: ["compliance"],
@@ -141,8 +158,9 @@ export const complianceRouteImpls: RouteImpl[] = [
   implement(updateComplianceSettingsRoute, {
     tags: ["compliance"],
     handler: async ({ db, input }) => {
-      const { requireAttestation, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor } = input;
-      const next = { requireAttestation, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor };
+      const { requireAttestation, requiredPolicyKinds, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor } = input;
+      const stored = await loadComplianceSettings(db);
+      const next = { requireAttestation, requiredPolicyKinds: requiredPolicyKinds ?? stored.requiredPolicyKinds, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor };
       await db.insert(settings).values({ key: COMPLIANCE_KEY, value: next }).onConflictDoNothing();
       await db.select().from(settings).where(eq(settings.key, COMPLIANCE_KEY)).for("update");
       await saveComplianceSettings(db, next);
@@ -186,7 +204,10 @@ export const complianceRouteImpls: RouteImpl[] = [
     tags: ["compliance"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      if (input.kinds.includes("attestation") && !input.versions?.attestation) throw new ApiError(400, "version_required", "Send the attestation version you were shown (versions.attestation)");
+      // Kinds that gate checkout must be pinned to the version the buyer was shown.
+      const gating = requiredKinds(await loadComplianceSettings(db));
+      const unpinned = input.kinds.filter((k) => gating.has(k) && !input.versions?.[k]);
+      if (unpinned.length) throw new ApiError(400, "version_required", `Send the version you were shown for: ${unpinned.join(", ")} (versions.<kind>)`);
       const cur = (await currentPolicies(db)).filter((p) => input.kinds.includes(p.kind as PolicyKind));
       for (const p of cur) {
         const claimed = input.versions?.[p.kind as PolicyKind];

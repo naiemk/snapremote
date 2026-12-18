@@ -34,6 +34,8 @@ test("buyer subscribes from the cart and manages it", async ({ browser }) => {
   await expect(page.getByTestId("cart-line").first()).toBeVisible({ timeout: 15_000 })
 
   await page.getByTestId("subscribe-cadence").first().selectOption("weekly")
+  // Any outstanding policies must be accepted before Subscribe enables.
+  for (const box of await page.getByTestId("policy-accept").locator('input[type="checkbox"]').all()) if (!(await box.isChecked())) await box.check()
   await page.getByTestId("subscribe-btn").first().click()
   await expect(page.getByTestId("subscribe-done")).toBeVisible({ timeout: 15_000 })
 

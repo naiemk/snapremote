@@ -129,7 +129,7 @@ describe.skipIf(!available)("web push and preferences", () => {
     const { h } = await buyer();
     const g = (await call("GET", "/v1/notifications/preferences", h)).json();
     expect(g.preferences.every((p: { enabled: boolean }) => p.enabled)).toBe(true);
-    expect(g.preferences).toHaveLength(14);
+    expect(g.preferences).toHaveLength(16);
     const u = await call("PUT", "/v1/notifications/preferences", h, { preferences: [{ channel: "push", event: "delivered", enabled: false }] });
     expect(u.statusCode).toBe(200);
     const off = (u.json().preferences as { channel: string; event: string; enabled: boolean }[]).filter((p) => !p.enabled);

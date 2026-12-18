@@ -20,7 +20,7 @@ import {
   type Db,
   auditLog,
 } from "@snapremote/db";
-import { assertCheckoutCompliance, screenOrder } from "../compliance/service.js";
+import { assertCheckoutCompliance, assertPoliciesAccepted, screenOrder } from "../compliance/service.js";
 import type { CartDto, OrderDto, QuoteDto } from "@snapremote/schemas";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
@@ -247,6 +247,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
   if (quote.expiresAt <= new Date()) throw new ApiError(409, "quote_expired", "This quote has expired; review your cart and check out again");
   const [cart] = await tx.select().from(carts).where(eq(carts.id, quote.cartId)).for("update");
   if (!cart || cart.status !== "open" || cart.version !== quote.cartVersion) throw new ApiError(409, "cart_changed", "Your cart changed after the quote; check out again");
+  await assertPoliciesAccepted(tx, a.uid);
   const { body } = await buildQuote(tx, a.uid, cart.id);
   if (BigInt(body.totalMinor) !== quote.totalMinor) throw new ApiError(409, "price_changed", "Prices changed since the quote; check out again");
 

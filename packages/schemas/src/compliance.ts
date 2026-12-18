@@ -54,6 +54,28 @@ export const listScreeningHitsRoute = defineRoute({
   scope: "compliance:read",
 });
 
+export const heldOrderSchema = z.object({
+  orderId: uuid,
+  orderRef: z.string(),
+  buyerId: uuid,
+  buyerEmail: z.string(),
+  totalMinor: z.number().int().nullable(),
+  state: z.string(),
+  currency: z.string(),
+  createdAt: iso,
+  openHitCount: z.number().int(),
+});
+export type HeldOrderDto = z.infer<typeof heldOrderSchema>;
+
+export const listHeldOrdersRoute = defineRoute({
+  name: "list_held_orders",
+  method: "GET",
+  path: "/v1/admin/compliance/held-orders",
+  input: z.object({ limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0) }),
+  output: z.object({ orders: z.array(heldOrderSchema) }),
+  scope: "compliance:read",
+});
+
 export const resolveScreeningHitRoute = defineRoute({
   name: "resolve_screening_hit",
   method: "POST",
@@ -156,6 +178,8 @@ export const listSanctionsListsRoute = defineRoute({
 export const complianceSettingsSchema = z.object({
   /** Buyers must have accepted the current attestation before checkout. */
   requireAttestation: z.boolean(),
+  /** Policy kinds whose current version a buyer must have accepted before an order is created (default terms, privacy, refunds). A kind with nothing published yet is skipped. The attestation is required iff requireAttestation is on. */
+  requiredPolicyKinds: z.array(z.enum(["terms", "privacy", "refunds"])),
   /** Max order total per currency; a currency without an entry has no limit. */
   perOrderMinor: perCurrency,
   /** Rolling window for the per-period limits. */
@@ -180,7 +204,7 @@ export const updateComplianceSettingsRoute = defineRoute({
   name: "update_compliance_settings",
   method: "PUT",
   path: "/v1/admin/compliance/settings",
-  input: complianceSettingsSchema.extend({ reason: z.string().trim().min(3).max(500) }),
+  input: complianceSettingsSchema.extend({ requiredPolicyKinds: complianceSettingsSchema.shape.requiredPolicyKinds.optional(), reason: z.string().trim().min(3).max(500) }),
   output: complianceSettingsSchema,
   scope: "compliance:admin",
 });

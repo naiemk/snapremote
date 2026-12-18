@@ -72,7 +72,12 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
     const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
-    return { cookie: cookiesOf(ok) };
+    const cookie = cookiesOf(ok);
+    // Checkout needs the current policies accepted.
+    const pols = (await app.inject({ method: "GET", url: "/v1/policies" })).json().policies as { kind: string; version: string }[];
+    const acc = await app.inject({ method: "POST", url: "/v1/policies/accept", headers: { origin: BASE, cookie }, payload: { kinds: pols.map((x) => x.kind), versions: Object.fromEntries(pols.map((x) => [x.kind, x.version])) } });
+    if (acc.statusCode !== 200) throw new Error(`policy accept failed: ${acc.statusCode} ${acc.body}`);
+    return { cookie };
   }
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();

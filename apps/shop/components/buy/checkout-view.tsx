@@ -3,14 +3,14 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { CartDto, PolicyKind, PolicyVersionDto, QuoteDto, WalletDto } from "@snapremote/schemas"
+import type { CartDto, QuoteDto, WalletDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type SubRule } from "../../lib/api"
-import { GROUP_LINKS, acceptBody, outstandingGroups, type AcceptGroup } from "../../lib/compliance"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
 import { AuthGate } from "./auth-gate"
 import { SUB_RULES } from "./cart-view"
+import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, field } from "./styles"
 
 export const PENDING_ORDER_KEY = "sr-pending-order"
@@ -34,9 +34,8 @@ function Checkout({ locale }: { locale: Locale }) {
   const [wallet, setWallet] = useState<WalletDto | null>(null)
   const [useWallet, setUseWallet] = useState(false)
   const [rails, setRails] = useState<string[] | null>(null)
-  const [policies, setPolicies] = useState<PolicyVersionDto[]>([])
-  const [outstanding, setOutstanding] = useState<PolicyKind[]>([])
-  const [ticked, setTicked] = useState<Partial<Record<AcceptGroup, boolean>>>({})
+  const pa = usePolicyAccept()
+  const { groups, needsAccept } = pa
   const key = useRef<{ quoteId: string; value: string } | null>(null)
 
   const load = useCallback(async () => {
@@ -50,16 +49,6 @@ function Checkout({ locale }: { locale: Locale }) {
     }
   }, [])
   useEffect(() => { void load() }, [load])
-  // A failure here is not fatal: the API still enforces acceptance at checkout and its message is shown.
-  const loadPolicies = useCallback(async () => {
-    try {
-      const [p, m] = await Promise.all([api.listPolicies(), api.myPolicies()])
-      setPolicies(p.policies); setOutstanding(m.outstanding)
-    } catch { setPolicies([]); setOutstanding([]) }
-  }, [])
-  useEffect(() => { void loadPolicies() }, [loadPolicies])
-  const groups = outstandingGroups(policies, outstanding)
-  const needsAccept = groups.some((g) => !ticked[g])
   const country = cart?.deliveries.find((d) => d.countryCode)?.countryCode ?? undefined
   useEffect(() => { if (cart) api.paymentRails(country).then((r) => setRails(r.rails), () => setRails(null)) }, [cart, country])
   useEffect(() => { api.getWallet().then((r) => setWallet(r.wallets.find((w) => w.currency === quote?.currency && w.balanceMinor > 0) ?? null), () => setWallet(null)) }, [quote?.currency])
@@ -83,8 +72,7 @@ function Checkout({ locale }: { locale: Locale }) {
     if (key.current?.quoteId !== quote.quoteId) key.current = { quoteId: quote.quoteId, value: crypto.randomUUID() }
     try {
       if (groups.length > 0) {
-        try { await api.acceptPolicies(acceptBody(policies, outstanding)) } catch { setErr(t("compliance.accept.error")); return }
-        setOutstanding([])
+        try { await pa.accept() } catch { setErr(t("compliance.accept.error")); return }
       }
       let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(rail ? { rail } : {}) })
       if (r.order.complianceHold) { router.push(`/orders/${r.order.id}`); return }
@@ -103,7 +91,7 @@ function Checkout({ locale }: { locale: Locale }) {
       await finish(r.order.id)
     } catch (e) {
       if (e instanceof ApiFail && e.status < 500) key.current = null
-      if (e instanceof ApiFail && e.code === "attestation_required") void loadPolicies()
+      if (e instanceof ApiFail && (e.code === "attestation_required" || e.code === "policies_required")) void pa.reload()
       setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.payError"))
     } finally { setBusy(false) }
   }
@@ -190,30 +178,7 @@ function Checkout({ locale }: { locale: Locale }) {
           {t("buy.wallet.use", { amount: money(wallet.balanceMinor) })}
         </label>
       )}
-      {groups.length > 0 && !fakeOrder && (
-        <Card>
-          <CardContent className="space-y-2 py-4" data-testid="policy-accept">
-            <h2 className="font-semibold">{t("compliance.checkout.title")}</h2>
-            <p className="text-xs text-ink-600">{t("compliance.checkout.intro")}</p>
-            {groups.map((g) => (
-              <div key={g} className="space-y-1">
-                <label className="flex min-h-11 items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={!!ticked[g]} disabled={busy} onChange={(e) => setTicked((x) => ({ ...x, [g]: e.target.checked }))} data-testid={`accept-${g}`} />
-                  <span>{t(g === "terms" ? "compliance.accept.terms" : g === "refunds" ? "compliance.accept.refunds" : "compliance.accept.attestation")}</span>
-                </label>
-                {GROUP_LINKS[g].length > 0 && (
-                  <p className="ps-7 text-xs">
-                    {GROUP_LINKS[g].map((l, i) => (
-                      <span key={l.kind}>{i > 0 && " · "}<Link href={l.href} target="_blank" className="underline">{t(l.kind === "terms" ? "nav.terms" : l.kind === "privacy" ? "nav.privacy" : "nav.refunds")}</Link></span>
-                    ))}
-                  </p>
-                )}
-              </div>
-            ))}
-            {needsAccept && <p className="text-xs text-ink-600">{t("compliance.accept.needed")}</p>}
-          </CardContent>
-        </Card>
-      )}
+      {!fakeOrder && <PolicyAccept locale={locale} state={pa} busy={busy} />}
       {err && <p className={errorText} role="alert">{err}</p>}
       {fakeOrder ? (
         <div className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-3">

@@ -14,6 +14,7 @@ export const EMAIL_DATA = {
   out_for_delivery: z.object({ name: z.string(), orderRef: z.string(), recipientName: z.string(), orderUrl: url }),
   delivered: z.object({ name: z.string(), orderRef: z.string(), recipientName: z.string(), podPhotoUrl: url, orderUrl: url }),
   refund_issued: z.object({ name: z.string(), orderRef: z.string(), amount: z.string(), orderUrl: url }),
+  subscription_policies_required: z.object({ name: z.string(), acceptUrl: url }),
   recipient_confirm_address: z.object({ recipientName: z.string(), senderName: z.string(), confirmUrl: url }),
 } as const;
 
@@ -69,6 +70,12 @@ export const COPY: { [T in EmailTemplate]: Record<EmailLocale, Copy> } = {
     sv: { subject: "Återbetalning på {amount} för order {orderRef}", heading: "Återbetalning gjord", body: ["Hej {name}, vi har återbetalat {amount} för order {orderRef} till din ursprungliga betalmetod.", "Det kan ta några dagar innan den syns på ditt kontoutdrag."], cta: { label: "Visa din order", urlKey: "orderUrl" } },
     fa: { subject: "بازپرداخت {amount} برای سفارش {orderRef}", heading: "بازپرداخت انجام شد", body: ["{name} عزیز، مبلغ {amount} برای سفارش {orderRef} به روش پرداخت اولیه شما بازگردانده شد.", "ممکن است چند روز طول بکشد تا در صورتحساب شما دیده شود."], cta: { label: "مشاهده سفارش", urlKey: "orderUrl" } },
     tr: { subject: "{orderRef} siparişi için {amount} iade", heading: "İade yapıldı", body: ["Merhaba {name}, {orderRef} siparişi için {amount} tutarı ilk ödeme yönteminize iade edildi.", "Ekstrenizde görünmesi birkaç gün sürebilir."], cta: { label: "Siparişi görüntüle", urlKey: "orderUrl" } },
+  },
+  subscription_policies_required: {
+    en: { subject: "Your subscription is paused: please review our updated policies", heading: "Action needed, {name}", body: ["We updated our terms and policies, and we need you to accept them before we can place your next subscription delivery.", "Your subscription is paused. Accept the policies and resume it to continue."], cta: { label: "Review and accept", urlKey: "acceptUrl" } },
+    sv: { subject: "Din prenumeration är pausad: granska våra uppdaterade villkor", heading: "Åtgärd krävs, {name}", body: ["Vi har uppdaterat våra villkor och policyer och du behöver godkänna dem innan vi kan lägga nästa leverans i din prenumeration.", "Din prenumeration är pausad. Godkänn villkoren och återuppta den för att fortsätta."], cta: { label: "Granska och godkänn", urlKey: "acceptUrl" } },
+    fa: { subject: "اشتراک شما متوقف شد: لطفاً سیاست‌های به‌روز شده را مرور کنید", heading: "{name} عزیز، اقدام لازم است", body: ["شرایط و سیاست‌های ما به‌روز شده و پیش از ثبت تحویل بعدی اشتراک باید آن‌ها را بپذیرید.", "اشتراک شما متوقف شده است. پس از پذیرش، آن را از سر بگیرید."], cta: { label: "مرور و پذیرش", urlKey: "acceptUrl" } },
+    tr: { subject: "Aboneliğiniz duraklatıldı: güncellenen politikaları inceleyin", heading: "İşlem gerekli, {name}", body: ["Şartlarımızı ve politikalarımızı güncelledik; bir sonraki abonelik teslimatını verebilmemiz için bunları kabul etmeniz gerekiyor.", "Aboneliğiniz duraklatıldı. Politikaları kabul edip yeniden başlatın."], cta: { label: "İncele ve kabul et", urlKey: "acceptUrl" } },
   },
   recipient_confirm_address: {
     en: { subject: "{senderName} is sending you a delivery: confirm your address", heading: "Hello {recipientName}", body: ["{senderName} ordered a delivery for you.", "Please confirm or correct your delivery address so it arrives smoothly."], cta: { label: "Confirm address", urlKey: "confirmUrl" } },

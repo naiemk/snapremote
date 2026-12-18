@@ -8,6 +8,7 @@ import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type DeliveryEdit, type SubRule } from "../../lib/api"
 import { formatMinor } from "../../lib/money"
 import { AuthGate } from "./auth-gate"
+import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, field } from "./styles"
 
 export const SUB_RULES: SubRule[] = ["best_match", "contact_me", "refund"]
@@ -184,6 +185,7 @@ function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"]
   const t = createT(locale)
   const [cadence, setCadence] = useState<Cadence>("weekly")
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle")
+  const pa = usePolicyAccept()
   // One key per subscribe intent: a retry after a network error replays instead of creating a second subscription.
   const key = useRef<string | null>(null)
   // A different cadence or date is a different subscription: it must not replay the earlier key.
@@ -193,13 +195,20 @@ function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"]
   async function go() {
     setState("busy")
     try {
+      if (pa.groups.length > 0) {
+        try { await pa.accept() } catch { setState("error"); return }
+      }
       await api.createSubscription({
         recipientId: d.recipientId!, addressId: d.addressId!, windowId: d.windowId ?? undefined, cadence, firstDeliveryDate: nextDateFor(cadence, d.deliveryDate!),
         items: d.items.map((l) => ({ variantId: l.variantId, qty: l.qty })), giftMessage: d.giftMessage ?? undefined, substitutionRule: d.substitutionRule,
       }, (key.current ??= crypto.randomUUID()))
       key.current = null
       setState("done")
-    } catch { setState("error") }
+    } catch (e) {
+      // Policies changed under us (or were never loaded): show the accept boxes, then the buyer taps again.
+      if (e instanceof ApiFail && (e.code === "policies_required" || e.code === "attestation_required")) { await pa.reload(); setState("idle"); return }
+      setState("error")
+    }
   }
   return (
     <div className="space-y-2 rounded-lg bg-surface-100 p-3 text-sm" data-testid="subscribe-box">
@@ -208,8 +217,9 @@ function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"]
         <select className={field} value={cadence} onChange={(e) => setCadence(e.target.value as Cadence)} aria-label={t("buy.subs.cadence")} data-testid="subscribe-cadence">
           {CADENCES.map((c) => <option key={c} value={c}>{t(`buy.subs.cadence.${c}` as MessageKey)}</option>)}
         </select>
-        <Button variant="outline" className="h-11 shrink-0" disabled={state === "busy" || state === "done"} onClick={() => void go()} data-testid="subscribe-btn">{t("buy.subs.subscribe")}</Button>
+        <Button variant="outline" className="h-11 shrink-0" disabled={state === "busy" || state === "done" || pa.needsAccept} onClick={() => void go()} data-testid="subscribe-btn">{t("buy.subs.subscribe")}</Button>
       </div>
+      {state !== "done" && <PolicyAccept locale={locale} state={pa} busy={state === "busy"} card={false} />}
       {state === "done" && <p className="text-brand-700" data-testid="subscribe-done">{t("buy.subs.done")} <Link className="underline" href="/account/subscriptions">{t("buy.subs.manage")}</Link></p>}
       {state === "error" && <p className="text-red-700" role="alert">{t("buy.subs.error")}</p>}
     </div>

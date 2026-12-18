@@ -19,6 +19,7 @@ export function sampleData<T extends EmailTemplate>(template: T, locale: EmailLo
     out_for_delivery: { name: n.buyer, orderRef, recipientName: n.recipient, orderUrl },
     delivered: { name: n.buyer, orderRef, recipientName: n.recipient, podPhotoUrl: "https://shop.example.com/pod/SR-1042.jpg", orderUrl },
     refund_issued: { name: n.buyer, orderRef, amount: n.total, orderUrl },
+    subscription_policies_required: { name: n.buyer, acceptUrl: "https://shop.example.com/account/subscriptions" },
     recipient_confirm_address: { recipientName: n.recipient, senderName: n.buyer, confirmUrl: "https://shop.example.com/confirm/abc123" },
   };
   return all[template] as EmailData<T>;

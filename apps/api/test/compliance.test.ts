@@ -171,6 +171,8 @@ describe.skipIf(!available)("compliance", () => {
     const done = await call("POST", "/v1/auth/two-factor/verify-totp", { cookie: cookiesOf(second) }, { code: totp(secret) });
     expect(done.statusCode).toBe(200);
     staffCookie = { cookie: cookiesOf(done) };
+    // Fixture buyers do not accept policies; the policy tests turn enforcement on explicitly.
+    expect((await setSettings({})).statusCode).toBe(200);
   }, 180_000);
 
   afterAll(async () => {
@@ -186,7 +188,7 @@ describe.skipIf(!available)("compliance", () => {
 
   const idem = () => `cmp-key-${++seq}-${Date.now()}`;
   const lines = () => [{ variantId: cheap, qty: 1 }];
-  const setSettings = (body: Json) => call("PUT", "/v1/admin/compliance/settings", staffCookie, { requireAttestation: false, perOrderMinor: {}, periodDays: 30, perBuyerPeriodMinor: {}, perRecipientPeriodMinor: {}, reason: "test", ...body });
+  const setSettings = (body: Json) => call("PUT", "/v1/admin/compliance/settings", staffCookie, { requireAttestation: false, requiredPolicyKinds: [], perOrderMinor: {}, periodDays: 30, perBuyerPeriodMinor: {}, perRecipientPeriodMinor: {}, reason: "test", ...body });
   const resetSettings = () => setSettings({});
 
   it("normalises and matches names", () => {
@@ -301,15 +303,23 @@ describe.skipIf(!available)("compliance", () => {
     expect(acts).toContain("compliance.product_restricted");
   });
 
+  /** Quotes (must always succeed: acceptance never blocks the quote), then tries to create the order. */
+  async function quoteThenOrder(h: Record<string, string>) {
+    const q = await call("POST", "/v1/checkout/quote", h, {});
+    expect(q.statusCode).toBe(200);
+    return call("POST", "/v1/orders", h, { quoteId: q.json().quoteId, idempotencyKey: idem() });
+  }
+  const codeOf = (r: { json: () => Json }) => (r.json().code ?? r.json().error?.code) as string;
+
   it("requires the attestation when the setting is on, and records acceptances", async () => {
     const pol = (await call("GET", "/v1/policies", {})).json().policies as Json[];
     expect(pol.map((p) => p.kind).sort()).toEqual(["attestation", "privacy", "refunds", "terms"]);
     await setSettings({ requireAttestation: true });
     const b = await buyerWithCart(lines());
     await fill(b.h, b.cartDeliveryId, lines());
-    const q = await call("POST", "/v1/checkout/quote", b.h, {});
-    expect(q.statusCode).toBe(422);
-    expect(q.json().code ?? q.json().error?.code).toBe("attestation_required");
+    const o0 = await quoteThenOrder(b.h);
+    expect(o0.statusCode).toBe(422);
+    expect(codeOf(o0)).toBe("attestation_required");
     expect((await call("GET", "/v1/policies/mine", b.h)).json().outstanding).toContain("attestation");
     expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"], versions: { attestation: "bogus" } })).statusCode).toBe(409);
     // The attestation version is required: a buyer never accepts text they were not shown.
@@ -319,12 +329,67 @@ describe.skipIf(!available)("compliance", () => {
     expect(acc.statusCode).toBe(200);
     expect(acc.json().accepted.length).toBe(2);
     expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"], versions: { attestation: attV } })).statusCode).toBe(200);
-    expect((await call("POST", "/v1/checkout/quote", b.h, {})).statusCode).toBe(200);
+    expect((await quoteThenOrder(b.h)).statusCode).toBe(200);
     await resetSettings();
     // A new version needs a fresh acceptance.
     const pub = await call("POST", "/v1/admin/policies", staffCookie, { kind: "terms", version: `v-${RUN}`, summary: "New terms", idempotencyKey: idem() });
     expect(pub.statusCode).toBe(200);
     expect((await call("GET", "/v1/policies/mine", b.h)).json().outstanding).toContain("terms");
+  });
+
+  it("requires acceptance of every required policy kind, names the missing ones, and derives the attestation from requireAttestation", async () => {
+    const pol = (await call("GET", "/v1/policies", {})).json().policies as Json[];
+    const ver = Object.fromEntries(pol.map((p) => [p.kind as string, p.version as string]));
+    const kinds = ["terms", "privacy", "refunds"];
+    expect((await setSettings({ requiredPolicyKinds: kinds })).statusCode).toBe(200);
+    // A PUT without the field keeps the stored value.
+    expect((await call("PUT", "/v1/admin/compliance/settings", staffCookie, { requireAttestation: false, perOrderMinor: {}, periodDays: 30, perBuyerPeriodMinor: {}, perRecipientPeriodMinor: {}, reason: "keep it" })).statusCode).toBe(200);
+    expect((await call("GET", "/v1/admin/compliance/settings", staffCookie)).json().requiredPolicyKinds).toEqual(kinds);
+    const b = await buyerWithCart(lines());
+    await fill(b.h, b.cartDeliveryId, lines());
+    // A fresh buyer can still get a quote; the order is what needs the acceptance.
+    expect((await call("POST", "/v1/checkout/quote", b.h, {})).statusCode).toBe(200);
+    const q = await quoteThenOrder(b.h);
+    expect(q.statusCode).toBe(422);
+    expect(codeOf(q)).toBe("policies_required");
+    expect(JSON.stringify(q.json())).toContain("terms");
+    // Kinds that gate checkout must be pinned to a version.
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["terms"] })).statusCode).toBe(400);
+    const accept = (h: Record<string, string>) => call("POST", "/v1/policies/accept", h, { kinds, versions: ver });
+    expect((await accept(b.h)).statusCode).toBe(200);
+    expect((await call("POST", "/v1/checkout/quote", b.h, {})).statusCode).toBe(200);
+    // Publishing a new version of an accepted kind blocks checkout again.
+    const nv = `v-block-${RUN}`;
+    expect((await call("POST", "/v1/admin/policies", staffCookie, { kind: "refunds", version: nv, summary: "Changed refunds", idempotencyKey: idem() })).statusCode).toBe(200);
+    const again = await quoteThenOrder(b.h);
+    expect(again.statusCode).toBe(422);
+    expect(codeOf(again)).toBe("policies_required");
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["refunds"], versions: { refunds: nv } })).statusCode).toBe(200);
+    expect((await quoteThenOrder(b.h)).statusCode).toBe(200);
+    // The attestation is required iff requireAttestation is on.
+    const b2 = await buyerWithCart(lines());
+    await fill(b2.h, b2.cartDeliveryId, lines());
+    await setSettings({ requiredPolicyKinds: [], requireAttestation: true });
+    expect(codeOf(await quoteThenOrder(b2.h))).toBe("attestation_required");
+    await setSettings({ requiredPolicyKinds: [], requireAttestation: false });
+    expect((await quoteThenOrder(b2.h)).statusCode).toBe(200);
+    await resetSettings();
+  });
+
+  it("lists held orders for compliance:read tokens", async () => {
+    const o = await placeOrder(lines(), "Held Person");
+    const oid = (o.res.json().order?.id ?? o.res.json().id) as string;
+    await db.update(orders).set({ complianceHold: true }).where(eq(orders.id, oid));
+    const ops = await tokenHeaders(["compliance:read"]);
+    const r = await call("GET", "/v1/admin/compliance/held-orders", ops);
+    expect(r.statusCode).toBe(200);
+    const row = (r.json().orders as Json[]).find((x) => x.orderId === oid)!;
+    expect(row).toMatchObject({ openHitCount: 0 });
+    expect(row.orderRef).toBeTruthy();
+    expect(row.state).toBeTruthy();
+    expect(row.buyerEmail).toBeTruthy();
+    expect((await call("GET", "/v1/admin/compliance/held-orders", await tokenHeaders(["orders:read"]))).statusCode).toBe(403);
+    await db.update(orders).set({ complianceHold: false }).where(eq(orders.id, oid));
   });
 
   it("only the payments:admin scope flips live mode, with the checklist, audited", async () => {
@@ -451,9 +516,9 @@ describe.skipIf(!available)("compliance", () => {
       await setSettings({ requireAttestation: true });
       const b = await buyerWithCart(lines());
       await fill(b.h, b.cartDeliveryId, lines());
-      const q = await call("POST", "/v1/checkout/quote", b.h, {});
+      const q = await quoteThenOrder(b.h);
       expect(q.statusCode).toBe(422);
-      expect(q.json().code ?? q.json().error?.code).toBe("attestation_required");
+      expect(codeOf(q)).toBe("attestation_required");
     } finally {
       for (const r of saved) await db.insert(policyVersions).values(r);
       await resetSettings();

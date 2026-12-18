@@ -21,6 +21,7 @@ import { recordAudit, type DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { enqueueNotification } from "../notifications/enqueue.js";
 import { serviceCheck } from "../routes/recipients.js";
+import { assertPoliciesAccepted } from "../compliance/service.js";
 import { createOrder, createQuote } from "../orders/service.js";
 import { priceVariants, validateDeliveryTarget } from "../orders/pricing.js";
 import { capturePayment } from "../payments/service.js";
@@ -173,6 +174,7 @@ export interface CreateArgs {
 export async function createSubscription(db: Db, uid: string, a: CreateArgs): Promise<{ id: string; replayed: boolean }> {
   const [existing] = await db.select().from(subscriptions).where(and(eq(subscriptions.userId, uid), eq(subscriptions.idempotencyKey, a.idempotencyKey))).limit(1);
   if (existing) return { id: existing.id, replayed: true };
+  await assertPoliciesAccepted(db, uid);
   // Roll the requested date forward to a day (and window) the area delivers, as every later cycle is; then the same rules as checkout.
   const first = await settle(db, { addressId: a.addressId, windowId: a.windowId ?? null } as Sub, a.firstDeliveryDate);
   const firstDate = first.date;
@@ -282,6 +284,7 @@ export async function resumeSubscription(db: Db, uid: string, id: string, today 
     if (s.status === "active") return;
     if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
     if (s.pausedBy === "ops") throw new ApiError(409, "paused_by_ops", "This subscription was paused by our team. Please contact support to resume it.");
+    await assertPoliciesAccepted(tx, uid);
     await resumeLocked(tx, s, today);
   });
 }
@@ -382,6 +385,26 @@ async function autoPauseOnFailures(tx: Tx, sub: Sub) {
   if (p) await recordAudit(tx, { actor: null, system: true, action: "subscription.auto_pause", entityType: "subscription", entityId: sub.id, after: { pausedBy: "system", reason: "failures", failedCycles: MAX_FAILED_CYCLES } });
 }
 
+/** The buyer has not accepted the current policies, so the cycle cannot be ordered: pause now (no retry storm) and email a link to accept. They resume once accepted. */
+async function pauseForPolicies(tx: Tx, sub: Sub) {
+  const [p] = await tx
+    .update(subscriptions)
+    .set({ status: "paused", pausedAt: new Date(), pausedBy: "system", pauseReason: "policies_required", updatedAt: new Date() })
+    .where(and(eq(subscriptions.id, sub.id), eq(subscriptions.status, "active")))
+    .returning({ id: subscriptions.id });
+  if (!p) return;
+  await recordAudit(tx, { actor: null, system: true, action: "subscription.auto_pause", entityType: "subscription", entityId: sub.id, after: { pausedBy: "system", reason: "policies_required" } });
+  const [u] = await tx.select({ email: users.email, name: users.name, locale: users.locale }).from(users).where(eq(users.id, sub.userId)).limit(1);
+  if (!u) return;
+  await enqueueNotification(tx, {
+    type: "subscription_policies_required",
+    to: u.email,
+    locale: (["en", "sv", "fa", "tr"].includes(u.locale) ? u.locale : "en") as EmailLocale,
+    data: { name: u.name ?? u.email.split("@")[0]!, acceptUrl: `${shopBase()}/account/subscriptions` },
+    dedupeKey: `sub-policies-required:${sub.id}:${new Date().toISOString().slice(0, 10)}`,
+  });
+}
+
 const shopBase = () => (process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "");
 
 /** Tells the buyer an order is waiting for payment, with a link to pay it. Same transaction as closing the cycle. */
@@ -450,6 +473,11 @@ async function processClaimed(db: Db, rails: Rails, sub: Sub, cycle0: Cycle, log
     if (existing) {
       log?.warn({ subscriptionId: sub.id, orderId: existing.id, err: e instanceof Error ? e.message : String(e) }, "subscription cycle recovered with its existing order");
       return closeOrdered(db, sub, cycle, existing.id, existing.state === "awaiting_payment" || existing.state === "draft" ? "awaiting_payment" : "captured");
+    }
+    if (e instanceof ApiError && (e.code === "policies_required" || e.code === "attestation_required")) {
+      log?.warn({ subscriptionId: sub.id, cycleDate: cycle.cycleDate, code: e.code }, "subscription paused: policies not accepted");
+      const done = await closeCycle(db, sub, cycle, { status: "failed", errorCode: e.code, errorMessage: e.message.slice(0, 300) }, true, (tx) => pauseForPolicies(tx, sub));
+      return done ? "failed" : "stale";
     }
     if (e instanceof ApiError && e.status < 500) {
       const blocked = e.code === "country_disabled";
