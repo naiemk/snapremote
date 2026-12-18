@@ -28,6 +28,7 @@ import { ApiError } from "../errors.js";
 import { getRails } from "../payments/rails.js";
 import { refundPayment } from "../payments/service.js";
 import { implement, type RouteImpl } from "../registry.js";
+import { walletCreditedOnOrder } from "../wallet/core.js";
 import { num, toRefundDto } from "./payments.js";
 
 /** The cap in minor units for a currency, or null when none is configured (the caller must refuse, not guess). */
@@ -384,7 +385,7 @@ export const careRoutes: RouteImpl[] = [
                     .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
                     .from(refunds)
                     .where(and(eq(refunds.orderId, row.orderId), sql`(${refunds.careIssueId} is not null or ${refunds.proposalId} is not null)`, ne(refunds.state, "failed"), ne(refunds.id, refund.id)));
-                  if (BigInt(s!.s) + amount > BigInt(cap)) throw new ApiError(403, "refund_limit_exceeded", `Support credits on this order are capped at ${cap} minor units in total; ask an admin for more`);
+                  if (BigInt(s!.s) + (await walletCreditedOnOrder(tx as never, row.orderId)) + amount > BigInt(cap)) throw new ApiError(403, "refund_limit_exceeded", `Support credits on this order are capped at ${cap} minor units in total; ask an admin for more`);
                 }
                 await recordAudit(tx, { actor: principal, action: "payment.refund", entityType: "payment", entityId: target.payment.id, after: toRefundDto(refund) });
               },

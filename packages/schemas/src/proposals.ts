@@ -20,7 +20,7 @@ export const refundProposalPayloadSchema = z.object({
 
 export const proposalSchema = z.object({
   id: uuid,
-  kind: z.literal("refund"),
+  kind: z.enum(PROPOSAL_KINDS),
   payload: refundProposalPayloadSchema.extend({ currency: currencySchema }),
   status: proposalStatusSchema,
   proposedByType: z.string(),
@@ -34,7 +34,7 @@ export const proposalSchema = z.object({
 });
 export type Proposal = z.infer<typeof proposalSchema>;
 
-/** Never moves money: it queues a pending proposal for a human. kind "credit" waits for the wallet story and is rejected with 400. */
+/** Never moves money: it queues a pending proposal for a human. kind "credit" proposes a wallet credit to the order's buyer; approving it issues the credit exactly once. */
 export const proposeResolutionRoute = defineRoute({
   name: "propose_resolution",
   method: "POST",

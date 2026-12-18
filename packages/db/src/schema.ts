@@ -1212,7 +1212,107 @@ export const proposals = pgTable(
   (t) => [
     uniqueIndex("proposals_proposer_idem_uq").on(t.proposedById, t.idempotencyKey),
     index("proposals_status_idx").on(t.status, t.createdAt),
-    check("proposals_kind_chk", sql`${t.kind} in ('refund')`),
+    check("proposals_kind_chk", sql`${t.kind} in ('refund','credit')`),
     check("proposals_status_chk", sql`${t.status} in ('pending','approved','rejected','executed','failed')`),
+  ],
+);
+
+// ---- wallet (per buyer per currency; liability account 2000; balance kept in sync under a row lock) ----
+export const wallets = pgTable(
+  "wallets",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    currency: currency(),
+    balanceMinor: money("balance_minor").default(sql`0`),
+    /** The part of the balance that is unexpired promotional credit (spent first, expires). */
+    promoMinor: money("promo_minor").default(sql`0`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("wallets_user_currency_uq").on(t.userId, t.currency),
+    currencyChk("wallets", t.currency),
+    check("wallets_balance_chk", sql`${t.balanceMinor} >= 0`),
+    check("wallets_promo_chk", sql`${t.promoMinor} >= 0 and ${t.promoMinor} <= ${t.balanceMinor}`),
+  ],
+);
+
+/** Append-only (trigger). `amountMinor` is signed; `promoPartMinor` is the signed promo share of it. */
+export const walletTransactions = pgTable(
+  "wallet_transactions",
+  {
+    id: id(),
+    walletId: uuid("wallet_id").notNull().references(() => wallets.id),
+    kind: text("kind").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    promoPartMinor: bigint("promo_part_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    balanceAfterMinor: money("balance_after_minor"),
+    orderId: uuid("order_id").references(() => orders.id),
+    careIssueId: uuid("care_issue_id"),
+    proposalId: uuid("proposal_id"),
+    topupId: uuid("topup_id"),
+    refundId: uuid("refund_id"),
+    createdBy: uuid("created_by").references(() => users.id),
+    reason: text("reason"),
+    /** Idempotency: one transaction per posting key. */
+    postingKey: text("posting_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("wallet_tx_posting_uq").on(t.postingKey),
+    uniqueIndex("wallet_tx_proposal_uq").on(t.proposalId).where(sql`${t.proposalId} is not null`),
+    index("wallet_tx_wallet_idx").on(t.walletId, t.createdAt),
+    index("wallet_tx_order_idx").on(t.orderId),
+    check(
+      "wallet_tx_kind_chk",
+      sql`${t.kind} in ('topup','spend','refund','credit','promo_credit','promo_expiry')`,
+    ),
+    check("wallet_tx_amount_chk", sql`${t.amountMinor} <> 0`),
+  ],
+);
+
+export const walletPromoLots = pgTable(
+  "wallet_promo_lots",
+  {
+    id: id(),
+    walletId: uuid("wallet_id").notNull().references(() => wallets.id),
+    amountMinor: money("amount_minor"),
+    remainingMinor: money("remaining_minor"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    expired: boolean("expired").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("wallet_lots_due_idx").on(t.expiresAt).where(sql`not ${t.expired}`),
+    index("wallet_lots_wallet_idx").on(t.walletId),
+    check("wallet_lots_chk", sql`${t.amountMinor} > 0 and ${t.remainingMinor} >= 0 and ${t.remainingMinor} <= ${t.amountMinor}`),
+  ],
+);
+
+/** A buyer's wallet top-up through a payment rail; credited once, when the provider reports the capture. */
+export const walletTopups = pgTable(
+  "wallet_topups",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    currency: currency(),
+    amountMinor: money("amount_minor"),
+    rail: paymentRail("rail").notNull(),
+    state: text("state").notNull().default("created"),
+    providerId: text("provider_id"),
+    providerPaymentId: text("provider_payment_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("wallet_topups_idem_uq").on(t.userId, t.idempotencyKey),
+    uniqueIndex("wallet_topups_provider_uq").on(t.rail, t.providerId).where(sql`${t.providerId} is not null`),
+    uniqueIndex("wallet_topups_pay_uq").on(t.rail, t.providerPaymentId).where(sql`${t.providerPaymentId} is not null`),
+    index("wallet_topups_user_idx").on(t.userId, t.createdAt),
+    currencyChk("wallet_topups", t.currency),
+    check("wallet_topups_amount_chk", sql`${t.amountMinor} > 0`),
+    check("wallet_topups_state_chk", sql`${t.state} in ('created','credited','failed')`),
   ],
 );

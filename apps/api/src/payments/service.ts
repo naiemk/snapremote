@@ -9,6 +9,8 @@ import { captureEntry, feeEntry, recognitionEntry, refundEntry } from "../ledger
 import type { FastifyBaseLogger } from "fastify";
 import type { Principal } from "../auth/principal.js";
 import { releaseToFulfilment } from "../orders/machine.js";
+import { applyWalletMove } from "../wallet/core.js";
+import { creditTopup, findTopupByProviderId } from "../wallet/topup.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
 import type { Rails } from "./rails.js";
 
@@ -51,23 +53,28 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     if (!order) throw new ApiError(404, "not_found", "Order not found");
     if (order.state !== "draft" && order.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${order.state}`);
     if (order.totalMinor <= 0n) throw new ApiError(409, "order_not_payable", "Order total must be positive");
+    // Part of the order may already be paid from the wallet: the intent covers only what is left.
+    const [paidRow] = await tx.select({ s: sql<string>`coalesce(sum(${payments.amountMinor}), 0)::text` }).from(payments).where(eq(payments.orderId, order.id));
+    const due = order.totalMinor - BigInt(paidRow!.s);
+    if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
 
     const urlFor = (i: IntentRow) => (i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
 
     if (args.idempotencyKey) {
       const [byKey] = await tx.select().from(paymentIntents).where(eq(paymentIntents.idempotencyKey, args.idempotencyKey)).limit(1);
       if (byKey) {
-        if (byKey.orderId !== order.id || byKey.rail !== railName || byKey.amountMinor !== order.totalMinor) {
+        if (byKey.orderId !== order.id || byKey.rail !== railName) {
           throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
         }
         // An expired or failed intent must not be handed back: fall through to a reusable one or a fresh intent (new key).
-        if (!isDeadIntent(byKey)) return { intent: byKey, approvalUrl: urlFor(byKey) };
+        // An intent sized for an earlier amount due (before a wallet payment) is not reused either.
+        if (!isDeadIntent(byKey) && byKey.amountMinor === due) return { intent: byKey, approvalUrl: urlFor(byKey) };
       }
     }
     const open = await tx
       .select()
       .from(paymentIntents)
-      .where(and(eq(paymentIntents.orderId, order.id), eq(paymentIntents.rail, railName), eq(paymentIntents.amountMinor, order.totalMinor)))
+      .where(and(eq(paymentIntents.orderId, order.id), eq(paymentIntents.rail, railName), eq(paymentIntents.amountMinor, due)))
       .orderBy(desc(paymentIntents.createdAt));
     const reusable = open.find((i) => (i.state === "created" || i.state === "pending") && (!i.expiresAt || i.expiresAt > new Date()) && i.providerId);
     if (reusable) return { intent: reusable, approvalUrl: urlFor(reusable) };
@@ -76,7 +83,7 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     const key = args.idempotencyKey ? (baseTaken ? `${args.idempotencyKey}:${randomUUID().slice(0, 8)}` : args.idempotencyKey) : `intent:${order.id}:${randomUUID()}`;
     let res;
     try {
-      res = await rail.createIntent({ amount: money(order.totalMinor, order.currency), reference: order.ref, requestId: key });
+      res = await rail.createIntent({ amount: money(due, order.currency), reference: order.ref, requestId: key });
     } catch (e) {
       railError(e);
     }
@@ -86,7 +93,7 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
         orderId: order.id,
         rail: railName,
         state: "pending",
-        amountMinor: order.totalMinor,
+        amountMinor: due,
         currency: order.currency,
         providerId: res.providerId,
         idempotencyKey: key,
@@ -224,9 +231,16 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
   const [order] = await tx.select().from(orders).where(eq(orders.id, intent.orderId)).for("update");
   let toState = order!.state;
   const payable = order!.state === "draft" || order!.state === "awaiting_payment";
-  if (cmp >= 0 && payable) {
+  // Paid once every payment on the order (wallet part plus other rails) covers the total.
+  const [paidRow] = await tx.select({ s: sql<string>`coalesce(sum(${payments.amountMinor}), 0)::text` }).from(payments).where(eq(payments.orderId, order!.id));
+  const covered = BigInt(paidRow!.s) >= order!.totalMinor;
+  if (covered && payable) {
     toState = "paid";
     await tx.update(orders).set({ state: "paid", paidAt: new Date(), version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, order!.id));
+  }
+  if (!covered && order!.state === "draft") {
+    toState = "awaiting_payment";
+    await tx.update(orders).set({ state: "awaiting_payment", version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, order!.id));
   }
   await tx.insert(orderEvents).values({
     orderId: order!.id,
@@ -237,7 +251,7 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
   });
 
   if (toState === "paid" && order!.state !== "paid") await releaseToFulfilment(tx, order!.id);
-  await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount }));
+  await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount, rail: a.rail }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });
   if (fee) await postJournal(tx, fee);
   if (!payable) {
@@ -378,6 +392,8 @@ async function settleWith(db: Db, refund: RefundRow, to: "succeeded" | "pending"
 export async function settleRefund(db: Db, rails: Rails, refund: RefundRow, log?: Logger): Promise<RefundRow> {
   const [payment] = await db.select().from(payments).where(eq(payments.id, refund.paymentId)).limit(1);
   if (!payment) throw new ApiError(404, "not_found", "Payment not found");
+  // A wallet-paid portion goes back to the wallet inside finalizeRefund: no provider to call.
+  if (payment.rail === "wallet") return settleWith(db, refund, "succeeded", `wallet:${refund.id}`);
   if (refund.providerRefundId) {
     let st;
     try {
@@ -498,7 +514,11 @@ export async function finalizeRefund(tx: Tx, refund: RefundRow, to: "succeeded" 
   const orphan = refund.idempotencyKey === `${refund.paymentId}:orphan:${refund.paymentId}`;
   // An orphan capture was never recognised as revenue: its refund returns deferred revenue (2010), not 4200.
   const afterDelivery = orphan ? false : await isRevenueRecognised(tx, refund.orderId, refund.deliveryId);
-  await postJournal(tx, refundEntry({ refundId: refund.id, amount: money(refund.amountMinor, refund.currency), afterDelivery }));
+  await postJournal(tx, refundEntry({ refundId: refund.id, amount: money(refund.amountMinor, refund.currency), afterDelivery, rail: refund.rail }));
+  if (refund.rail === "wallet") {
+    const [buyer] = await tx.select({ userId: orders.userId }).from(orders).where(eq(orders.id, refund.orderId)).limit(1);
+    await applyWalletMove(tx, { userId: buyer!.userId, currency: refund.currency, kind: "refund", amountMinor: refund.amountMinor, postingKey: `refund:${refund.id}:wallet`, orderId: refund.orderId, refundId: refund.id, reason: refund.reason });
+  }
 
   const [paid] = await tx.select({ s: sql<string>`coalesce(sum(${payments.amountMinor}), 0)::text` }).from(payments).where(eq(payments.orderId, refund.orderId));
   const [done] = await tx
@@ -633,7 +653,15 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
   if (ev.kind === "capture_completed") {
     if (!ev.providerId) return flag(db, log, rail, ev, "capture without provider order id", { providerPaymentId: ev.providerPaymentId });
     const [intent] = await db.select().from(paymentIntents).where(and(eq(paymentIntents.rail, rail), eq(paymentIntents.providerId, ev.providerId))).limit(1);
-    if (!intent) return flag(db, log, rail, ev, "unknown payment intent", { providerId: ev.providerId, providerPaymentId: ev.providerPaymentId });
+    if (!intent) {
+      // Not an order payment: a wallet top-up is credited once, here or by the buyer's capture call, whichever comes first.
+      const topup = await findTopupByProviderId(db, rail, ev.providerId);
+      if (topup) {
+        const r = await db.transaction((tx) => creditTopup(tx, { topupId: topup.id, providerPaymentId: ev.providerPaymentId, amount: ev.amount, fee: ev.fee }));
+        return r.credited ? "captured" : "replayed";
+      }
+      return flag(db, log, rail, ev, "unknown payment intent", { providerId: ev.providerId, providerPaymentId: ev.providerPaymentId });
+    }
     let orphanOut: CaptureOutcome | null = null;
     const res = await db.transaction(async (tx): Promise<WebhookResult> => {
       const [order] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, intent.orderId)).limit(1);

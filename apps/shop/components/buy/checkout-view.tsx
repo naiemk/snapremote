@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { CartDto, QuoteDto } from "@snapremote/schemas"
+import type { CartDto, QuoteDto, WalletDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type SubRule } from "../../lib/api"
@@ -30,6 +30,8 @@ function Checkout({ locale }: { locale: Locale }) {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [fakeOrder, setFakeOrder] = useState<string | null>(null)
+  const [wallet, setWallet] = useState<WalletDto | null>(null)
+  const [useWallet, setUseWallet] = useState(false)
   const key = useRef<{ quoteId: string; value: string } | null>(null)
 
   const load = useCallback(async () => {
@@ -43,6 +45,7 @@ function Checkout({ locale }: { locale: Locale }) {
     }
   }, [])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { api.getWallet().then((r) => setWallet(r.wallets.find((w) => w.currency === quote?.currency && w.balanceMinor > 0) ?? null), () => setWallet(null)) }, [quote?.currency])
 
   const rules = new Set(cart?.deliveries.map((d) => d.substitutionRule))
   const currentRule: SubRule | "" = rules.size === 1 ? ([...rules][0] as SubRule) : ""
@@ -62,7 +65,13 @@ function Checkout({ locale }: { locale: Locale }) {
     // One idempotency key per attempt on this quote: a double tap or network retry replays the same order.
     if (key.current?.quoteId !== quote.quoteId) key.current = { quoteId: quote.quoteId, value: crypto.randomUUID() }
     try {
-      const r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value })
+      if (useWallet && wallet) {
+        // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.
+        const w = await api.payWithWallet(r.order.id, `${key.current.value}:wallet`)
+        if (w.orderState === "paid" || w.remainingMinor === 0) { router.push(`/orders/${r.order.id}?placed=1`); return }
+        r = { ...r, payment: (await api.payOrder(r.order.id)).payment }
+      }
       if (r.payment.rail === "fake") { setFakeOrder(r.order.id); return }
       if (r.payment.approvalUrl) {
         sessionStorage.setItem(PENDING_ORDER_KEY, r.order.id)
@@ -152,6 +161,12 @@ function Checkout({ locale }: { locale: Locale }) {
           <p className="text-xs"><Link href="/policies/refunds" className="underline">{t("nav.refunds")}</Link></p>
         </CardContent>
       </Card>
+      {wallet && !fakeOrder && (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" className="size-5" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} data-testid="use-wallet" />
+          {t("buy.wallet.use", { amount: money(wallet.balanceMinor) })}
+        </label>
+      )}
       {err && <p className={errorText} role="alert">{err}</p>}
       {fakeOrder ? (
         <div className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-3">

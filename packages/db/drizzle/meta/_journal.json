@@ -85,6 +85,13 @@
       "when": 1797576622034,
       "tag": "0011_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797578558845,
+      "tag": "0012_wallet",
+      "breakpoints": true
     }
   ]
 }

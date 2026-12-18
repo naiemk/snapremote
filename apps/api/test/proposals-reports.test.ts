@@ -264,7 +264,7 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
   it("proposal flow: token proposes, cannot approve; human approves once; replays are idempotent; caps hold", async () => {
     const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
     const agent = await tokenHeaders(["orders:read", "orders:write"]);
-    expect((await propose(agent, { orderId: p.order.id, amountMinor: 100, kind: "credit" })).statusCode).toBe(400);
+    expect((await propose(agent, { orderId: p.order.id, amountMinor: 100, kind: "bogus" })).statusCode).toBe(400);
     const key = idem();
     const r1 = await propose(agent, { orderId: p.order.id, amountMinor: 2500 }, key);
     expect(r1.statusCode).toBe(200);
