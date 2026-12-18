@@ -240,7 +240,7 @@ export const payOrderRoute = defineRoute({
   name: "pay_order",
   method: "POST",
   path: "/v1/orders/:id/pay",
-  input: z.object({ id: uuid, idempotencyKey: z.string().min(8).max(100).optional() }),
+  input: z.object({ id: uuid, idempotencyKey: z.string().min(8).max(100).optional(), rail: paymentRailSchema.optional() }),
   output: z.object({ order: orderDtoSchema, payment: paymentStartSchema }),
   scope: "self",
 });

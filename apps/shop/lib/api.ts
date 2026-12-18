@@ -45,14 +45,17 @@ export const api = {
   updateItem: (id: string, b: { qty?: number; note?: string | null }) => call<CartDto>("PATCH", `/v1/cart/items/${id}`, b),
   removeItem: (id: string) => call<CartDto>("DELETE", `/v1/cart/items/${id}`),
   quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
-  createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" }) =>
+  createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" | "crypto" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
-  payOrder: (id: string) => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}` }),
+  payOrder: (id: string, rail?: "crypto") => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}`, ...(rail ? { rail } : {}) }),
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
   createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
   createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }, idempotencyKey: string) =>
     call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey }),
+  paymentRails: (country?: string) => call<{ rails: string[]; cardRailsHidden: boolean }>("GET", `/v1/payment-rails${country ? `?country=${country}` : ""}`),
+  cryptoInvoice: (providerId: string) => call<CryptoInvoice>("GET", `/v1/crypto-invoices/${encodeURIComponent(providerId)}`),
+  simulateCrypto: (providerId: string, scenario: string) => call<CryptoInvoice>("POST", `/v1/crypto-invoices/${encodeURIComponent(providerId)}/simulate`, { scenario }),
   getWallet: () => call<{ wallets: WalletDto[] }>("GET", "/v1/wallet"),
   listWalletTransactions: () => call<{ transactions: WalletTransactionDto[] }>("GET", "/v1/wallet/transactions"),
   startWalletTopup: (b: { amountMinor: number; currency: string; idempotencyKey: string }) => call<{ topup: { id: string; rail: string }; approvalUrl: string | null }>("POST", "/v1/wallet/topups", b),
@@ -84,4 +87,11 @@ export const api = {
   confirmLink: (id: string) => call<{ token: string; path: string; expiresAt: string }>("POST", `/v1/addresses/${id}/confirm-link`),
   getConfirm: (token: string) => call<{ recipientName: string; countryCode: string; fields: Record<string, string>; lat: number | null; lng: number | null; mapPin: "none" | "recommended" | "required"; expiresAt: string }>("POST", "/v1/confirm/lookup", { token }),
   submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", "/v1/confirm", { ...b, token }),
+}
+
+export type CryptoInvoice = {
+  providerId: string; orderId: string | null; topupId: string | null
+  state: "open" | "paid" | "underpaid" | "overpaid" | "expired"
+  currency: string; amountMinor: number; receivedMinor: number
+  asset: "USDC" | "USDT"; assetAmount: string; network: string; address: string; expiresAt: string; simulatable: boolean
 }

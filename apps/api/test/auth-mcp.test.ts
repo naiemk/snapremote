@@ -368,8 +368,10 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "create_subscription", "list_subscriptions", "get_subscription", "update_subscription", "skip_next_subscription_cycle",
           "pause_subscription", "resume_subscription", "cancel_subscription",
           "get_wallet", "list_wallet_transactions", "start_wallet_topup", "capture_wallet_topup", "pay_order_with_wallet",
+          "get_crypto_invoice", "get_payment_rails",
         ].sort(),
       );
+      for (const hidden of ["set_card_rail_kill_switch", "set_country_payment_rails", "get_payment_rail_settings", "simulate_crypto_payment"]) expect(names).not.toContain(hidden);
       const created = (await call("tools/call", { name: "create_recipient", arguments: { name: "Mom", countryCode: "US" } })).json().result;
       expect(created.isError).toBeUndefined();
       const listed = (await call("tools/call", { name: "list_recipients", arguments: {} })).json().result;

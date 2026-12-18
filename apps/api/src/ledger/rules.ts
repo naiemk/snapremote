@@ -3,6 +3,7 @@ import type { Money } from "@snapremote/money";
 /** Chart of accounts codes used by payment postings (seeded in migration 0004). */
 export const ACCOUNT = {
   processorBalance: "1005", // Processor balance - PayPal (asset)
+  cryptoClearing: "1007", // Crypto clearing - stablecoin invoices (asset)
   customerWallet: "2000", // Customer wallet balances (liability)
   deferredRevenue: "2010", // Customer prepayments / deferred revenue (liability)
   productRevenue: "4000",
@@ -29,7 +30,7 @@ export interface Posting {
 /** Card/PayPal capture: Dr 1005 processor balance / Cr 2010 deferred revenue. */
 export function captureEntry(p: { paymentId: string; amount: Money; rail?: string }): Posting {
   // Paid from the wallet: the stored-value liability (2000) converts into deferred revenue (2010); no processor involved.
-  const from = p.rail === "wallet" ? ACCOUNT.customerWallet : ACCOUNT.processorBalance;
+  const from = p.rail === "wallet" ? ACCOUNT.customerWallet : p.rail === "crypto" ? ACCOUNT.cryptoClearing : ACCOUNT.processorBalance;
   return {
     postingKey: `payment:${p.paymentId}:capture`,
     sourceType: "payment",
@@ -44,7 +45,7 @@ export function captureEntry(p: { paymentId: string; amount: Money; rail?: strin
 }
 
 /** Wallet top-up captured: Dr 1005 processor balance / Cr 2000 customer wallet balances. */
-export function topupEntry(p: { topupId: string; amount: Money }): Posting {
+export function topupEntry(p: { topupId: string; amount: Money; rail?: string }): Posting {
   return {
     postingKey: `topup:${p.topupId}:capture`,
     sourceType: "wallet_topup",
@@ -52,7 +53,22 @@ export function topupEntry(p: { topupId: string; amount: Money }): Posting {
     memo: "Wallet top-up captured",
     currency: p.amount.currency,
     lines: [
-      { account: ACCOUNT.processorBalance, debit: p.amount.amountMinor },
+      { account: p.rail === "crypto" ? ACCOUNT.cryptoClearing : ACCOUNT.processorBalance, debit: p.amount.amountMinor },
+      { account: ACCOUNT.customerWallet, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Stablecoin received that does not settle an order (under, over, late): Dr 1007 crypto clearing / Cr 2000 customer wallet. */
+export function cryptoWalletCreditEntry(p: { invoiceId: string; seq: number; amount: Money; reason: string }): Posting {
+  return {
+    postingKey: `crypto:${p.invoiceId}:wallet:${p.seq}`,
+    sourceType: "crypto_invoice",
+    sourceId: p.invoiceId,
+    memo: `Crypto received credited to wallet (${p.reason})`,
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.cryptoClearing, debit: p.amount.amountMinor },
       { account: ACCOUNT.customerWallet, credit: p.amount.amountMinor },
     ],
   };
@@ -126,7 +142,8 @@ export function feeEntry(p: { paymentId: string; fee: Money | null }): Posting |
  */
 export function refundEntry(p: { refundId: string; amount: Money; afterDelivery: boolean; rail?: string }): Posting {
   // A wallet-paid portion goes back to the wallet (Cr 2000) instead of out through the processor (Cr 1005).
-  const to = p.rail === "wallet" ? ACCOUNT.customerWallet : ACCOUNT.processorBalance;
+  // Crypto payments are refunded to the wallet only (no on-chain refunds).
+  const to = p.rail === "wallet" || p.rail === "crypto" ? ACCOUNT.customerWallet : ACCOUNT.processorBalance;
   return {
     postingKey: `refund:${p.refundId}:payout`,
     sourceType: "refund",

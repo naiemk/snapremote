@@ -528,10 +528,10 @@ export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { older
 }
 
 /** The buyer's own unpaid order: reuses its open payment intent or starts one, and returns where to approve it. */
-export async function payOrder(db: Db, rails: Rails, uid: string, id: string): Promise<PaymentStart> {
+export async function payOrder(db: Db, rails: Rails, uid: string, id: string, rail?: RailName): Promise<PaymentStart> {
   const o = await ownOrder(db, uid, id);
   if (o.state !== "draft" && o.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${o.state}`);
-  return startPayment(db, rails, o);
+  return startPayment(db, rails, o, rail);
 }
 
 /** Total of refunds that were not declined for an order. */

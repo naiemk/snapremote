@@ -32,7 +32,7 @@ import type { DbExec } from "../audit.js";
 import { num } from "./payments.js";
 
 function railOf(r: string | undefined): RailName | undefined {
-  if (r === undefined || r === "fake" || r === "paypal") return r;
+  if (r === undefined || r === "fake" || r === "paypal" || r === "crypto") return r;
   throw new ApiError(409, "rail_unavailable", `Payment method ${r} is not available yet`);
 }
 
@@ -126,7 +126,7 @@ export const orderRoutes: RouteImpl[] = [
     tags: ["orders"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id);
+      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id, railOf(input.rail));
       // The fake rail has no provider page: its "approval" is the shop's own return flow, which captures.
       if (payment.rail === "fake") payment.approvalUrl = `${(process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "")}/checkout/return?order=${input.id}`;
       await recordAudit(db, { actor: principal, action: "order.pay_start", entityType: "order", entityId: input.id, after: { intentId: payment.intentId, rail: payment.rail } });
