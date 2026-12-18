@@ -7,6 +7,7 @@ import { getRails } from "./payments/rails.js";
 import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
 import { evaluateAlerts } from "./alerts/engine.js";
 import { reconcileCancelRefunds } from "./orders/service.js";
+import { expirePromoCredits } from "./wallet/service.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
@@ -14,6 +15,7 @@ export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
 export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
 export const SUBSCRIPTIONS_CYCLE_QUEUE = "subscriptions-cycle";
 export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
+export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
   databaseUrl: string;
@@ -66,5 +68,12 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.created || r.autoResolved) log.info({ created: r.created, updated: r.updated, autoResolved: r.autoResolved }, "alerts evaluated");
   });
   await boss.schedule(ALERTS_EVALUATE_QUEUE, "*/5 * * * *");
+  // Promotional wallet credit past its expiry: each lot expires once (posting key per lot), so overlapping runs are safe.
+  await boss.createQueue(WALLET_EXPIRY_QUEUE);
+  await boss.work(WALLET_EXPIRY_QUEUE, async () => {
+    const r = await expirePromoCredits(db);
+    if (r.lots) log.info({ lots: r.lots, expiredMinor: r.expiredMinor.toString() }, "promo wallet credit expired");
+  });
+  await boss.schedule(WALLET_EXPIRY_QUEUE, "*/15 * * * *");
   return boss;
 }

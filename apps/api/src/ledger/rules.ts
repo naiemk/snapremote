@@ -3,6 +3,7 @@ import type { Money } from "@snapremote/money";
 /** Chart of accounts codes used by payment postings (seeded in migration 0004). */
 export const ACCOUNT = {
   processorBalance: "1005", // Processor balance - PayPal (asset)
+  customerWallet: "2000", // Customer wallet balances (liability)
   deferredRevenue: "2010", // Customer prepayments / deferred revenue (liability)
   productRevenue: "4000",
   deliveryRevenue: "4010",
@@ -26,7 +27,9 @@ export interface Posting {
 }
 
 /** Card/PayPal capture: Dr 1005 processor balance / Cr 2010 deferred revenue. */
-export function captureEntry(p: { paymentId: string; amount: Money }): Posting {
+export function captureEntry(p: { paymentId: string; amount: Money; rail?: string }): Posting {
+  // Paid from the wallet: the stored-value liability (2000) converts into deferred revenue (2010); no processor involved.
+  const from = p.rail === "wallet" ? ACCOUNT.customerWallet : ACCOUNT.processorBalance;
   return {
     postingKey: `payment:${p.paymentId}:capture`,
     sourceType: "payment",
@@ -34,8 +37,69 @@ export function captureEntry(p: { paymentId: string; amount: Money }): Posting {
     memo: "Payment captured",
     currency: p.amount.currency,
     lines: [
-      { account: ACCOUNT.processorBalance, debit: p.amount.amountMinor },
+      { account: from, debit: p.amount.amountMinor },
       { account: ACCOUNT.deferredRevenue, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Wallet top-up captured: Dr 1005 processor balance / Cr 2000 customer wallet balances. */
+export function topupEntry(p: { topupId: string; amount: Money }): Posting {
+  return {
+    postingKey: `topup:${p.topupId}:capture`,
+    sourceType: "wallet_topup",
+    sourceId: p.topupId,
+    memo: "Wallet top-up captured",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.processorBalance, debit: p.amount.amountMinor },
+      { account: ACCOUNT.customerWallet, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Processor fee on a top-up: Dr 6010 / Cr 1005. */
+export function topupFeeEntry(p: { topupId: string; fee: Money | null }): Posting | null {
+  if (!p.fee || p.fee.amountMinor <= 0n) return null;
+  return {
+    postingKey: `topup:${p.topupId}:fee`,
+    sourceType: "wallet_topup",
+    sourceId: p.topupId,
+    memo: "Processor fee on wallet top-up",
+    currency: p.fee.currency,
+    lines: [
+      { account: ACCOUNT.paymentFees, debit: p.fee.amountMinor },
+      { account: ACCOUNT.processorBalance, credit: p.fee.amountMinor },
+    ],
+  };
+}
+
+/** Care or promotional credit issued to a wallet: Dr 4200 refunds & credits / Cr 2000. */
+export function walletCreditEntry(p: { walletTxId: string; amount: Money; promo: boolean }): Posting {
+  return {
+    postingKey: `wallet_tx:${p.walletTxId}:credit`,
+    sourceType: "wallet_transaction",
+    sourceId: p.walletTxId,
+    memo: p.promo ? "Promotional wallet credit" : "Wallet credit",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.refundsAndCredits, debit: p.amount.amountMinor },
+      { account: ACCOUNT.customerWallet, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Unspent promotional credit expired: Dr 2000 / Cr 4200 (the credit is reversed). */
+export function walletExpiryEntry(p: { lotId: string; amount: Money }): Posting {
+  return {
+    postingKey: `promo_lot:${p.lotId}:expire`,
+    sourceType: "wallet_promo_lot",
+    sourceId: p.lotId,
+    memo: "Promotional wallet credit expired",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.customerWallet, debit: p.amount.amountMinor },
+      { account: ACCOUNT.refundsAndCredits, credit: p.amount.amountMinor },
     ],
   };
 }
@@ -60,7 +124,9 @@ export function feeEntry(p: { paymentId: string; fee: Money | null }): Posting |
  * Refund paid out: Dr 2010 (before delivery, the prepayment is released) or Dr 4200 (after delivery, revenue
  * was already recognised, so the refund is contra revenue) / Cr 1005.
  */
-export function refundEntry(p: { refundId: string; amount: Money; afterDelivery: boolean }): Posting {
+export function refundEntry(p: { refundId: string; amount: Money; afterDelivery: boolean; rail?: string }): Posting {
+  // A wallet-paid portion goes back to the wallet (Cr 2000) instead of out through the processor (Cr 1005).
+  const to = p.rail === "wallet" ? ACCOUNT.customerWallet : ACCOUNT.processorBalance;
   return {
     postingKey: `refund:${p.refundId}:payout`,
     sourceType: "refund",
@@ -69,7 +135,7 @@ export function refundEntry(p: { refundId: string; amount: Money; afterDelivery:
     currency: p.amount.currency,
     lines: [
       { account: p.afterDelivery ? ACCOUNT.refundsAndCredits : ACCOUNT.deferredRevenue, debit: p.amount.amountMinor },
-      { account: ACCOUNT.processorBalance, credit: p.amount.amountMinor },
+      { account: to, credit: p.amount.amountMinor },
     ],
   };
 }

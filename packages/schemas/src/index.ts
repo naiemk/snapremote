@@ -229,3 +229,4 @@ export * from "./proposals.js";
 export * from "./reports.js";
 export * from "./content.js";
 export * from "./subscriptions.js";
+export * from "./wallet.js";

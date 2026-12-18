@@ -1,4 +1,4 @@
-import type { SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -53,6 +53,11 @@ export const api = {
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
   createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }, idempotencyKey: string) =>
     call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey }),
+  getWallet: () => call<{ wallets: WalletDto[] }>("GET", "/v1/wallet"),
+  listWalletTransactions: () => call<{ transactions: WalletTransactionDto[] }>("GET", "/v1/wallet/transactions"),
+  startWalletTopup: (b: { amountMinor: number; currency: string; idempotencyKey: string }) => call<{ topup: { id: string; rail: string }; approvalUrl: string | null }>("POST", "/v1/wallet/topups", b),
+  captureWalletTopup: (id: string) => call<unknown>("POST", `/v1/wallet/topups/${id}/capture`, {}),
+  payWithWallet: (id: string, idempotencyKey: string) => call<{ orderState: string; remainingMinor: number }>("POST", `/v1/orders/${id}/pay-with-wallet`, { idempotencyKey }),
   listSubscriptions: () => call<{ subscriptions: SubscriptionDto[] }>("GET", "/v1/subscriptions"),
   skipSubscription: (id: string, idempotencyKey: string) => call<{ subscription: SubscriptionDto }>("POST", `/v1/subscriptions/${id}/skip`, { idempotencyKey }),
   pauseSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/pause`, {}),

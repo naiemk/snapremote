@@ -6,6 +6,8 @@ import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { getRails } from "../payments/rails.js";
 import { refundPayment } from "../payments/service.js";
+import { issueWalletCredit } from "../wallet/service.js";
+import { walletCreditedOnOrder } from "../wallet/core.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { careRefundCapMinor } from "./care.js";
 import { toRefundDto } from "./payments.js";
@@ -16,7 +18,7 @@ type Payload = { orderId: string; amountMinor: number; reason: string; deliveryI
 
 export const toProposalDto = (r: Row): Proposal => ({
   id: r.id,
-  kind: r.kind as "refund",
+  kind: r.kind as Proposal["kind"],
   payload: r.payload as Payload as Proposal["payload"],
   status: r.status as Proposal["status"],
   proposedByType: r.proposedByType,
@@ -53,7 +55,7 @@ async function creditedOnOrder(db: DbExec, orderId: string, excludeRefundId?: st
   const conds = [eq(refunds.orderId, orderId), or(isNotNull(refunds.careIssueId), isNotNull(refunds.proposalId)), ne(refunds.state, "failed")];
   if (excludeRefundId) conds.push(ne(refunds.id, excludeRefundId));
   const [s] = await pool(db).select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(...conds));
-  return BigInt(s!.s);
+  return BigInt(s!.s) + (await walletCreditedOnOrder(pool(db) as never, orderId));
 }
 
 const capMessage = (cap: bigint) => `Refunds and credits by your role on this order are capped at ${cap} minor units in total; ask an admin for more`;
@@ -119,11 +121,57 @@ async function executeRefund(db: DbExec, row: Row, principal: Principal): Promis
   return r ?? (await load(db, row.id));
 }
 
+/** Issues the wallet credit of an approved credit proposal. Once-only: the posting key and the unique proposal_id index are the proposal's. */
+async function executeCredit(db: DbExec, row: Row, principal: Principal): Promise<Row> {
+  const pl = row.payload as Payload;
+  const isAdmin = principal.roles.includes("admin");
+  try {
+    const [o] = await pool(db).select({ userId: orders.userId }).from(orders).where(eq(orders.id, pl.orderId)).limit(1);
+    if (!o) throw new ApiError(404, "not_found", "Order not found");
+    let capMinor: bigint | null = null;
+    if (!isAdmin) {
+      const cap = careRefundCapMinor(pl.currency);
+      if (cap === null) throw new ApiError(422, "refund_cap_unconfigured", `No support credit limit is configured for ${pl.currency}; ask an admin`);
+      capMinor = BigInt(cap);
+    }
+    const out = await issueWalletCredit(pool(db), {
+      userId: o.userId,
+      currency: pl.currency,
+      amountMinor: BigInt(pl.amountMinor),
+      reason: pl.reason,
+      kind: "care",
+      idempotencyKey: `proposal:${row.id}`,
+      orderId: pl.orderId,
+      proposalId: row.id,
+      actor: principal,
+      capMinor,
+      refundsOnOrder: async (tx, orderId) => {
+        const [s] = await (tx as unknown as Db)
+          .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+          .from(refunds)
+          .where(and(eq(refunds.orderId, orderId), or(isNotNull(refunds.careIssueId), isNotNull(refunds.proposalId)), ne(refunds.state, "failed")));
+        return BigInt(s!.s);
+      },
+    });
+    const [r] = await pool(db)
+      .update(proposals)
+      .set({ status: "executed", result: { walletTransactionId: out.transaction.id }, updatedAt: new Date() })
+      .where(and(eq(proposals.id, row.id), eq(proposals.status, "approved")))
+      .returning();
+    return r ?? (await load(db, row.id));
+  } catch (e) {
+    if (e instanceof ApiError && e.status < 500) {
+      await pool(db).update(proposals).set({ status: "failed", result: { error: e.code, message: e.message }, updatedAt: new Date() }).where(and(eq(proposals.id, row.id), eq(proposals.status, "approved")));
+      await recordAudit(pool(db), { actor: principal, action: "proposal.fail", entityType: "proposal", entityId: row.id, after: { error: e.code } });
+    }
+    throw e;
+  }
+}
+
 export const proposalRoutes: RouteImpl[] = [
   implement(proposeResolutionRoute, {
     tags: ["proposals"],
     handler: async ({ db, principal, input }) => {
-      if (input.kind !== "refund") throw new ApiError(400, "unsupported_kind", "Only refund proposals are supported until credits ship with the wallet");
       const p = principal!;
       const [existing] = await pool(db).select().from(proposals).where(and(eq(proposals.proposedById, p.id), eq(proposals.idempotencyKey, input.idempotencyKey))).limit(1);
       const [o] = await pool(db).select({ id: orders.id, currency: orders.currency }).from(orders).where(eq(orders.id, input.orderId)).limit(1);
@@ -135,15 +183,15 @@ export const proposalRoutes: RouteImpl[] = [
       const payload: Payload = { orderId: o.id, amountMinor: input.amountMinor, reason: input.reason, ...(input.deliveryId ? { deliveryId: input.deliveryId } : {}), currency: o.currency };
       if (existing) {
         const prior = existing.payload as Payload;
-        if (prior.orderId !== payload.orderId || prior.amountMinor !== payload.amountMinor || prior.reason !== payload.reason || prior.deliveryId !== payload.deliveryId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
+        if (existing.kind !== input.kind || prior.orderId !== payload.orderId || prior.amountMinor !== payload.amountMinor || prior.reason !== payload.reason || prior.deliveryId !== payload.deliveryId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
         return toProposalDto(existing);
       }
-      const [row] = await pool(db).insert(proposals).values({ kind: "refund", payload, proposedByType: p.type, proposedById: p.id, idempotencyKey: input.idempotencyKey }).onConflictDoNothing().returning();
+      const [row] = await pool(db).insert(proposals).values({ kind: input.kind, payload, proposedByType: p.type, proposedById: p.id, idempotencyKey: input.idempotencyKey }).onConflictDoNothing().returning();
       if (row) return toProposalDto(row);
       // A concurrent propose with the same key won: return its row (or a conflict if the parameters differ).
       const [won] = await pool(db).select().from(proposals).where(and(eq(proposals.proposedById, p.id), eq(proposals.idempotencyKey, input.idempotencyKey))).limit(1);
       const wp = won!.payload as Payload;
-      if (wp.orderId !== payload.orderId || wp.amountMinor !== payload.amountMinor || wp.reason !== payload.reason || wp.deliveryId !== payload.deliveryId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
+      if (won!.kind !== input.kind || wp.orderId !== payload.orderId || wp.amountMinor !== payload.amountMinor || wp.reason !== payload.reason || wp.deliveryId !== payload.deliveryId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
       return toProposalDto(won!);
     },
     audit: {
@@ -185,7 +233,7 @@ export const proposalRoutes: RouteImpl[] = [
           // Early refusal; the authoritative cumulative check runs under the order lock when the refund row is created.
           if ((await creditedOnOrder(db, pl.orderId)) + BigInt(pl.amountMinor) > BigInt(cap)) throw new ApiError(403, "refund_limit_exceeded", capMessage(BigInt(cap)));
         }
-        if (!(await refundTarget(db, pl.orderId, BigInt(pl.amountMinor)))) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
+        if (row.kind === "refund" && !(await refundTarget(db, pl.orderId, BigInt(pl.amountMinor)))) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
         const [claimed] = await pool(db)
           .update(proposals)
           .set({ status: "approved", decidedBy: staff.id, decidedAt: sql`now()`, decisionNote: input.note ?? null, updatedAt: new Date() })
@@ -199,7 +247,7 @@ export const proposalRoutes: RouteImpl[] = [
       if (row.status === "rejected") throw new ApiError(409, "proposal_rejected", "This proposal was rejected");
       if (row.status !== "approved") return toProposalDto(row);
       // Approved but not yet executed (first call, a concurrent call, or a crash): the refund key makes execution once-only.
-      return toProposalDto(await executeRefund(db, row, staff));
+      return toProposalDto(await (row.kind === "credit" ? executeCredit(db, row, staff) : executeRefund(db, row, staff)));
     },
     audit: { manual: true, action: "proposal.approve", entityType: "proposal", entityId: (i) => i.id },
   }),

@@ -367,6 +367,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "create_care_issue", "list_my_care_issues", "get_my_care_issue", "reply_my_care_issue",
           "create_subscription", "list_subscriptions", "get_subscription", "update_subscription", "skip_next_subscription_cycle",
           "pause_subscription", "resume_subscription", "cancel_subscription",
+          "get_wallet", "list_wallet_transactions", "start_wallet_topup", "capture_wallet_topup", "pay_order_with_wallet",
         ].sort(),
       );
       const created = (await call("tools/call", { name: "create_recipient", arguments: { name: "Mom", countryCode: "US" } })).json().result;
