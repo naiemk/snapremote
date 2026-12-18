@@ -246,3 +246,5 @@ export * from "./fincontrols.js";
 export * from "./disputes.js";
 export * from "./reviews.js";
 export * from "./referrals.js";
+export * from "./search.js";
+export * from "./search-normalize.js";
