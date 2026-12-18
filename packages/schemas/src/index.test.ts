@@ -47,3 +47,13 @@ describe("commerce schemas", () => {
     expect(moneySchema.safeParse({ amountMinor: 1.5, currency: "USD" }).success).toBe(false);
   });
 });
+
+import { createStaffRoute } from "./index.js";
+describe("staff routes", () => {
+  it("accept exactly the STAFF_ROLES and are human-only", () => {
+    for (const r of STAFF_ROLES) expect(createStaffRoute.input.safeParse({ email: "a@b.co", roles: [r], password: "x".repeat(12) }).success).toBe(true);
+    expect(createStaffRoute.input.safeParse({ email: "a@b.co", roles: ["root"], password: "x".repeat(12) }).success).toBe(false);
+    expect(createStaffRoute.input.safeParse({ email: "a@b.co", roles: ["ops"], password: "short" }).success).toBe(false);
+    expect(HUMAN_ONLY_SCOPES).toContain(createStaffRoute.scope);
+  });
+});
