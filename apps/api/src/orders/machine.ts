@@ -9,6 +9,9 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DeliveryRow = typeof deliveries.$inferSelect;
 type DState = DeliveryRow["state"];
 
+/** Order states in which deliveries may move through fulfilment (partially_refunded: some deliveries were cancelled and refunded). */
+const FULFILLABLE_ORDER_STATES = new Set(["paid", "in_progress", "partially_refunded"]);
+
 /** Fulfilment starts this long before the delivery day. */
 const TASK_LEAD_MS = 12 * 3600 * 1000;
 
@@ -42,6 +45,12 @@ export async function transitionDelivery(tx: Tx, a: TransitionArgs): Promise<{ d
   if (!d) throw new ApiError(404, "not_found", "Delivery not found");
   const from = d.state;
   if (!canTransition(from, a.to)) throw new ApiError(409, "illegal_transition", `A delivery cannot go from ${from} to ${a.to}`);
+  if (a.to !== "cancelled") {
+    // Nothing ships unless the order is paid. scheduled -> to_place is the payment hook only (system actor).
+    if (from === "scheduled" && a.actor) throw new ApiError(409, "illegal_transition", "A delivery enters the fulfilment queue only when its order is paid");
+    const [o] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, d.orderId)).limit(1);
+    if (!o || !FULFILLABLE_ORDER_STATES.has(o.state)) throw new ApiError(409, "order_not_paid", `Order is ${o?.state ?? "missing"}; fulfilment needs a paid order`);
+  }
 
   const task = await latestTask(tx, d.id);
   if (a.to === "placed_with_vendor") {
@@ -88,18 +97,20 @@ export async function transitionDelivery(tx: Tx, a: TransitionArgs): Promise<{ d
 }
 
 /**
- * Derives the order state from its deliveries. Only paid / in_progress orders move here; refunded,
- * partially_refunded and the pre-payment states belong to the payment code.
+ * Derives the order state from its deliveries. Only paid / in_progress / partially_refunded orders move here (a
+ * partial cancel must not stop the rest from reaching in_progress / completed); refunded and the pre-payment
+ * states belong to the payment code.
  */
 export async function syncOrderState(tx: Tx, orderId: string, actor: Principal | null): Promise<string> {
   const [o] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
   if (!o) throw new ApiError(404, "not_found", "Order not found");
-  if (o.state !== "paid" && o.state !== "in_progress") return o.state;
+  if (o.state !== "paid" && o.state !== "in_progress" && o.state !== "partially_refunded") return o.state;
   const ds = await tx.select({ state: deliveries.state }).from(deliveries).where(eq(deliveries.orderId, orderId));
   const states = ds.map((d) => d.state);
   const allTerminal = states.every((s) => s === "delivered" || s === "cancelled");
   let next: (typeof orders.$inferSelect)["state"] = o.state;
-  if (states.length && states.every((s) => s === "cancelled")) next = "cancelled";
+  // Fulfilment progress is derived independent of refund state; a refund-state order is never moved to cancelled here.
+  if (states.length && states.every((s) => s === "cancelled")) next = o.state === "partially_refunded" ? o.state : "cancelled";
   else if (allTerminal && states.some((s) => s === "delivered")) next = "completed";
   else if (states.some((s) => s !== "scheduled" && s !== "to_place" && s !== "cancelled")) next = "in_progress";
   if (next === o.state) return o.state;

@@ -15,8 +15,9 @@ export const DEFAULT_DELIVERY_PRICING: DeliveryPricing = { feeMinor: 900, freeAb
 export const DELIVERY_PRICING_KEY = "delivery_pricing";
 type PricingMap = Record<string, DeliveryPricing>;
 
-export async function loadPricingMap(db: DbExec): Promise<PricingMap> {
-  const [row] = await db.select().from(settings).where(eq(settings.key, DELIVERY_PRICING_KEY)).limit(1);
+export async function loadPricingMap(db: DbExec, opts: { lock?: boolean } = {}): Promise<PricingMap> {
+  const q = db.select().from(settings).where(eq(settings.key, DELIVERY_PRICING_KEY)).limit(1);
+  const [row] = await (opts.lock ? q.for("update") : q);
   return (row?.value ?? {}) as PricingMap;
 }
 

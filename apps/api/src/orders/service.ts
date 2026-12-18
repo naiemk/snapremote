@@ -181,9 +181,12 @@ export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Pro
     try {
       order = await db.transaction((tx) => insertOrder(tx, a));
     } catch (e) {
-      if ((e as { code?: string }).code !== "23505") throw e;
+      // A concurrent request with the same key either hit the unique index or waited on the quote lock and found it consumed.
+      const raced = (e as { code?: string }).code === "23505" || (e instanceof ApiError && e.code === "quote_consumed");
+      if (!raced) throw e;
       order = await orderByKey(db, a.uid, a.idempotencyKey);
-      if (!order || order.quoteId !== a.quoteId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with a different quote");
+      if (!order) throw e;
+      if (order.quoteId !== a.quoteId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with a different quote");
       replayed = true;
     }
   }
@@ -243,7 +246,8 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
         currency: body.currency,
         giftMessage: cd.giftMessage,
         substitutionRule: cd.substitutionRule,
-        trackingTokenHash: hashTrackingToken(newTrackingToken()),
+        // NOT NULL + unique column: an unguessable placeholder, no token exists until one is issued (rotateTrackingToken).
+        trackingTokenHash: `unissued:${randomBytes(16).toString("hex")}`,
       })
       .returning();
     const priced = await priceVariants(tx, target.countryCode, qd.lines.map((l) => l.variantId));
@@ -370,7 +374,15 @@ async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ ord
   const all = rows.reduce((s, r) => s + BigInt(r.s), 0n);
   let disc = all > 0n ? ((o!.discountMinor ?? 0n) * items) / all : 0n;
   if (disc > items) disc = items;
-  return { orderId: d.orderId, amount: items - disc + (d.deliveryFeeMinor ?? 0n) };
+  const gross = items - disc + (d.deliveryFeeMinor ?? 0n);
+  // A replay must ask for exactly what the first attempt did: reuse its amount.
+  const own = sql`${refunds.idempotencyKey} like ${"%:cancel:" + d.id}`;
+  const [mine] = await db.select({ a: refunds.amountMinor }).from(refunds).where(and(eq(refunds.deliveryId, d.id), own, ne(refunds.state, "failed"))).limit(1);
+  if (mine) return { orderId: d.orderId, amount: mine.a };
+  // Anything already refunded for this delivery (e.g. a substitution refund) is not refunded again.
+  const [prior] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.deliveryId, d.id), ne(refunds.state, "failed"), sql`not (${own})`));
+  const left = gross - BigInt(prior!.s);
+  return { orderId: d.orderId, amount: left > 0n ? left : 0n };
 }
 
 /** Refunds a cancelled delivery to the original payment. No payment (never paid) means nothing to refund. */
@@ -410,9 +422,7 @@ export async function cancelOrder(db: Db, rails: Rails, a: { orderId: string; ac
   const ids = await db.transaction(async (tx) => {
     const [o] = await tx.select().from(orders).where(eq(orders.id, a.orderId)).for("update");
     if (!o) throw new ApiError(404, "not_found", "Order not found");
-    if (["cancelled", "refunded", "expired"].includes(o.state)) {
-      return (await tx.select({ id: deliveries.id }).from(deliveries).where(and(eq(deliveries.orderId, o.id), eq(deliveries.state, "cancelled")))).map((d) => d.id);
-    }
+    if (["cancelled", "refunded", "expired"].includes(o.state)) return [];
     const ds = await tx.select().from(deliveries).where(and(eq(deliveries.orderId, o.id), ne(deliveries.state, "cancelled"))).orderBy(asc(deliveries.ref));
     if (a.buyer) {
       const late = ds.find((d) => !BUYER_CANCELLABLE.has(d.state));
@@ -425,6 +435,8 @@ export async function cancelOrder(db: Db, rails: Rails, a: { orderId: string; ac
       cancelled.push(d.id);
     }
     if (o.state === "draft" || o.state === "awaiting_payment") {
+      // Close open payment intents: a later capture on this order must not keep the buyer's money.
+      await tx.update(paymentIntents).set({ state: "expired", updatedAt: new Date() }).where(and(eq(paymentIntents.orderId, o.id), inArray(paymentIntents.state, ["created", "pending"])));
       await tx.update(orders).set({ state: "cancelled", version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, o.id));
       await tx.insert(orderEvents).values({ orderId: o.id, type: "order_state_changed", fromState: o.state, toState: "cancelled", actorId: a.actor.id, actorType: a.actor.type, data: { note: a.reason } });
       await recordAudit(tx, { actor: a.actor, action: "order.transition", entityType: "order", entityId: o.id, before: { state: o.state }, after: { state: "cancelled", reason: a.reason } });
@@ -433,9 +445,45 @@ export async function cancelOrder(db: Db, rails: Rails, a: { orderId: string; ac
     }
     return cancelled;
   });
+  // Idempotent retry: also pick up deliveries cancelled earlier whose refund never completed (e.g. the provider call threw).
+  const owed = new Set([...ids, ...(await unrefundedCancelled(db, a.orderId, 0))]);
   let refunded = 0n;
-  for (const id of ids) refunded += await refundCancelled(db, rails, id, a.actor, a.reason);
+  for (const id of owed) refunded += await refundCancelled(db, rails, id, a.actor, a.reason);
   return { refundedMinor: refunded };
+}
+
+/** Cancelled deliveries of paid orders that have no non-failed `cancel:<deliveryId>` refund. */
+async function unrefundedCancelled(db: DbExec, orderId: string | null, olderThanMs: number, limit = 50): Promise<string[]> {
+  const rows = await db
+    .select({ id: deliveries.id })
+    .from(deliveries)
+    .where(
+      and(
+        eq(deliveries.state, "cancelled"),
+        orderId ? eq(deliveries.orderId, orderId) : undefined,
+        olderThanMs > 0 ? sql`${deliveries.updatedAt} < ${new Date(Date.now() - olderThanMs)}` : undefined,
+        sql`exists (select 1 from payments p where p.order_id = ${deliveries.orderId})`,
+        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.state <> 'failed' and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`,
+      ),
+    )
+    .limit(limit);
+  return rows.map((r) => r.id);
+}
+
+/** Cron sweep: refund cancelled deliveries of paid orders that never got their refund row. */
+export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { olderThanMs?: number; log?: { warn: (o: object, m: string) => void } } = {}): Promise<{ checked: number; refunded: number; needsReview: number }> {
+  const ids = await unrefundedCancelled(db, null, opts.olderThanMs ?? 10 * 60 * 1000);
+  let refunded = 0;
+  let needsReview = 0;
+  for (const id of ids) {
+    try {
+      if ((await refundCancelled(db, rails, id, null, "delivery cancelled")) > 0n) refunded++;
+    } catch (e) {
+      needsReview++;
+      opts.log?.warn({ deliveryId: id, err: (e as Error).message }, "orders: cancel refund still failing");
+    }
+  }
+  return { checked: ids.length, refunded, needsReview };
 }
 
 /** Total of refunds that were not declined for an order. */

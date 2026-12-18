@@ -15,7 +15,7 @@ import {
   type TRACKING_STATUSES,
 } from "@snapremote/schemas";
 import { countries, deliveries, orderEvents, orders, settings, type Db } from "@snapremote/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -160,12 +160,16 @@ export const orderRoutes: RouteImpl[] = [
   implement(setDeliveryPricingRoute, {
     tags: ["admin"],
     handler: async ({ db, input }) => {
-      const map = await loadPricingMap(db);
-      const next: Record<string, DeliveryPricing> = { default: DEFAULT_DELIVERY_PRICING, ...map, [input.countryCode]: { feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor } };
-      await db
-        .insert(settings)
-        .values({ key: DELIVERY_PRICING_KEY, value: next })
-        .onConflictDoUpdate({ target: settings.key, set: { value: next, updatedAt: new Date() } });
+      // Read-modify-write of one JSON row: lock it so concurrent edits for different countries do not lose each other.
+      await (db as unknown as Db).transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${DELIVERY_PRICING_KEY}))`);
+        const map = await loadPricingMap(tx, { lock: true });
+        const next: Record<string, DeliveryPricing> = { default: DEFAULT_DELIVERY_PRICING, ...map, [input.countryCode]: { feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor } };
+        await tx
+          .insert(settings)
+          .values({ key: DELIVERY_PRICING_KEY, value: next })
+          .onConflictDoUpdate({ target: settings.key, set: { value: next, updatedAt: new Date() } });
+      });
       return { countryCode: input.countryCode, feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor, isDefault: false };
     },
     audit: { action: "delivery_pricing.set", entityType: "delivery_pricing", entityId: (i) => i.countryCode },

@@ -327,8 +327,10 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     expect(c.json().order.deliveries[0].state).toBe("cancelled");
     const t = await tokenHeaders(["ledger:read"]);
     for (const x of (await call("GET", "/v1/ledger/trial-balance", t)).json().totals) expect(x.balanced).toBe(true);
-    // cancelling twice is not allowed
-    expect((await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {})).statusCode).toBe(409);
+    // cancelling again is an idempotent retry: nothing more is refunded
+    const again = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {});
+    expect(again.statusCode).toBe(200);
+    expect(again.json().refundedMinor).toBe(0);
   });
 
   it("an unpaid order cancels without a refund; a buyer cannot cancel once placed with the vendor", async () => {
@@ -368,6 +370,106 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     const link2 = await call("POST", `/v1/deliveries/${p.deliveryId}/tracking-link`, p.h, {});
     expect((await app.inject({ url: `/v1/tracking/${tok}` })).statusCode).toBe(404);
     expect((await app.inject({ url: `/v1/tracking/${link2.json().token}` })).statusCode).toBe(200);
+  });
+
+  it("kill switch off after the cart is built refuses the quote for IR (create re-checks the same gate)", async () => {
+    const b = await buyerWithCart([], "IR");
+    await db.update(countries).set({ enabled: false }).where(eq(countries.code, "IR"));
+    try {
+      const q = await call("POST", "/v1/checkout/quote", b.h, {});
+      expect(q.statusCode).toBe(409);
+    } finally {
+      await db.update(countries).set({ enabled: true }).where(eq(countries.code, "IR"));
+    }
+  });
+
+  it("a capture after cancel is refused, and a stray capture on a cancelled order is refunded in full", async () => {
+    const u = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    expect((await call("POST", `/v1/orders/${u.order.id}/cancel`, u.h, {})).statusCode).toBe(200);
+    const cap = await call("POST", `/v1/orders/${u.order.id}/capture`, u.h, {});
+    expect(cap.statusCode).toBe(409);
+    const paid = await db.execute(sql`select count(*)::int as n from payments where order_id = ${u.order.id}`);
+    expect((paid.rows[0] as Json).n).toBe(0);
+  });
+
+  it("manual to_place on an unpaid order is refused", async () => {
+    const u = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const [d] = await db.execute(sql`select id from deliveries where order_id = ${u.order.id}`).then((r) => r.rows as Json[]);
+    const res = await advance(d.id, "to_place");
+    expect(res.statusCode).toBe(409);
+    const st = await db.execute(sql`select state from deliveries where id = ${d.id}`);
+    expect((st.rows[0] as Json).state).toBe("scheduled");
+  });
+
+  it("double cancel retry refunds once; a prior partial refund reduces the cancel refund", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]); // 3400
+    const pay = (await db.execute(sql`select id from payments where order_id = ${p.order.id}`)).rows[0] as Json;
+    const part = await call("POST", `/v1/payments/${pay.id}/refunds`, { ...staffCookie, "idempotency-key": `gw-${seq}-${Date.now()}` }, { amountMinor: 400, reason: "goodwill", deliveryId: p.deliveryId });
+    expect(part.statusCode).toBe(200);
+    const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {});
+    expect(c.statusCode).toBe(200);
+    expect(c.json().refundedMinor).toBe(3000);
+    await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {});
+    const sum = await db.execute(sql`select coalesce(sum(amount_minor),0)::int as s from refunds where payment_id = ${pay.id} and state <> 'failed'`);
+    expect((sum.rows[0] as Json).s).toBe(3400);
+    const t = await tokenHeaders(["ledger:read"]);
+    for (const x of (await call("GET", "/v1/ledger/trial-balance", t)).json().totals) expect(x.balanced).toBe(true);
+  });
+
+  it("concurrent create_order with one key yields one order, both callers succeed", async () => {
+    const lines = [{ variantId: cheap, qty: 1 }];
+    const b = await buyerWithCart(lines);
+    await fill(b.h, b.cartDeliveryId, lines);
+    const q = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+    const key = `idem-conc-${++seq}-${Date.now()}`;
+    const rs = await Promise.all([1, 2, 3].map(() => call("POST", "/v1/orders", b.h, { quoteId: q.quoteId, idempotencyKey: key })));
+    expect(rs.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    expect(new Set(rs.map((r) => r.json().order.id)).size).toBe(1);
+  });
+
+  it("a cancel after one delivery is delivered refunds only the rest; the order still completes", async () => {
+    const lines = [{ variantId: cheap, qty: 1 }];
+    const b = await buyerWithCart(lines);
+    const first = b.cartDeliveryId;
+    const cart = (await call("GET", "/v1/cart", b.h)).json() as Json;
+    const d0 = cart.deliveries[0];
+    const second = await call("POST", "/v1/cart/deliveries", b.h, { recipientId: b.rid, addressId: d0.addressId, deliveryDate: futureDate(11), windowId: usWindow });
+    expect(second.statusCode).toBe(200);
+    const secondId = (second.json().deliveries as Json[]).find((d) => d.id !== first)!.id as string;
+    await fill(b.h, first, lines);
+    await fill(b.h, secondId, lines);
+    const q = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+    const o = await call("POST", "/v1/orders", b.h, { quoteId: q.quoteId, idempotencyKey: `idem-part-${++seq}-${Date.now()}` });
+    expect(o.statusCode).toBe(200);
+    const oid = o.json().order.id as string;
+    expect((await call("POST", `/v1/orders/${oid}/capture`, b.h, {})).statusCode).toBe(200);
+    const order = (await call("GET", `/v1/orders/${oid}`, b.h)).json() as Json;
+    const did = order.deliveries[0].id as string;
+    expect((await call("POST", `/v1/fulfillment/deliveries/${did}/claim`, staffCookie)).statusCode).toBe(200);
+    for (const to of ["placed_with_vendor", "out_for_delivery"]) expect((await advance(did, to)).statusCode).toBe(200);
+    expect((await call("POST", `/v1/fulfillment/deliveries/${did}/pod`, staffCookie, { photoMediaId: mediaId, recipientName: "M" })).statusCode).toBe(200);
+    expect((await advance(did, "delivered")).statusCode).toBe(200);
+    const c = await call("POST", `/v1/ops/orders/${oid}/cancel`, staffCookie, { reason: "ops" });
+    expect(c.statusCode).toBe(200);
+    expect(c.json().refundedMinor).toBe(3400);
+    const after = (await call("GET", `/v1/orders/${oid}`, b.h)).json() as Json;
+    expect(["completed", "partially_refunded"]).toContain(after.state);
+    const t = await tokenHeaders(["ledger:read"]);
+    for (const x of (await call("GET", "/v1/ledger/trial-balance", t)).json().totals) expect(x.balanced).toBe(true);
+  });
+
+  it("a cheaper applied substitution refunds the difference once, however often it is re-recorded", async () => {
+    const p = await paidOrder([{ variantId: pricey, qty: 1 }]);
+    const item = (await db.execute(sql`select id from order_items where order_id = ${p.order.id}`)).rows[0] as Json;
+    const body = { substituteVariantId: cheap, rule: "best_match" };
+    const url = `/v1/fulfillment/order-items/${item.id}/substitution`;
+    const r1 = await call("POST", url, staffCookie, body);
+    const r2 = await call("POST", url, staffCookie, body);
+    expect([r1.statusCode, r2.statusCode]).toEqual([200, 200]);
+    const rf = await db.execute(sql`select count(*)::int as n, coalesce(sum(amount_minor),0)::int as s from refunds where idempotency_key like ${"%:sub:" + item.id}`);
+    expect(rf.rows[0]).toMatchObject({ n: 1, s: 4500 });
+    const subs = await db.execute(sql`select count(*)::int as n from substitutions where order_item_id = ${item.id}`);
+    expect((subs.rows[0] as Json).n).toBe(1);
   });
 
   it("MCP exposes the buyer cart tools", async () => {

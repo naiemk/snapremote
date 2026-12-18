@@ -4,7 +4,8 @@ import type { Db } from "@snapremote/db";
 import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
 import { getRails } from "./payments/rails.js";
-import { reconcilePendingRefunds } from "./payments/service.js";
+import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
+import { reconcileCancelRefunds } from "./orders/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
 export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
@@ -36,8 +37,14 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
   // Refunds stuck pending at the provider are re-polled every 5 minutes (idempotent per refund).
   await boss.createQueue(REFUND_RECONCILE_QUEUE);
   await boss.work(REFUND_RECONCILE_QUEUE, async () => {
-    const r = await reconcilePendingRefunds(db, getRails(), { log });
-    log.info(r, "refunds reconciled");
+    const rails = getRails();
+    const r = await reconcilePendingRefunds(db, rails, { log });
+    // Cancelled deliveries whose refund was lost, and captures that landed on a closed order.
+    const c = await reconcileCancelRefunds(db, rails, { log });
+    const o = await reconcileOrphanCaptures(db, rails, { log });
+    if (r.checked || c.checked || o.checked) log.info({ pending: r, cancelled: c, orphans: o }, "refunds reconciled");
+    const review = r.needsReview + c.needsReview + (o.checked - o.refunded);
+    if (review > 0) log.warn({ needsReview: review, pendingRefunds: r.needsReview, cancelRefunds: c.needsReview, orphanCaptures: o.checked - o.refunded }, "refund reconcile: rows need manual review");
   });
   await boss.schedule(REFUND_RECONCILE_QUEUE, "*/5 * * * *");
   return boss;

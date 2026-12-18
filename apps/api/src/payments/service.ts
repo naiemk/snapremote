@@ -23,6 +23,8 @@ export type IntentRow = typeof paymentIntents.$inferSelect;
 
 const INTENT_TTL_MS = 3 * 60 * 60 * 1000;
 
+const isDeadIntent = (i: IntentRow) => i.state === "expired" || i.state === "failed" || ((i.state === "created" || i.state === "pending") && Boolean(i.expiresAt) && i.expiresAt! <= new Date());
+
 function railError(e: unknown): never {
   if (e instanceof RailError) {
     if (e.kind === "declined") throw new ApiError(402, "payment_declined", e.message);
@@ -58,7 +60,8 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
         if (byKey.orderId !== order.id || byKey.rail !== railName || byKey.amountMinor !== order.totalMinor) {
           throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
         }
-        return { intent: byKey, approvalUrl: urlFor(byKey) };
+        // An expired or failed intent must not be handed back: fall through to a reusable one or a fresh intent (new key).
+        if (!isDeadIntent(byKey)) return { intent: byKey, approvalUrl: urlFor(byKey) };
       }
     }
     const open = await tx
@@ -69,7 +72,8 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     const reusable = open.find((i) => (i.state === "created" || i.state === "pending") && (!i.expiresAt || i.expiresAt > new Date()) && i.providerId);
     if (reusable) return { intent: reusable, approvalUrl: urlFor(reusable) };
 
-    const key = args.idempotencyKey ?? `intent:${order.id}:${randomUUID()}`;
+    const baseTaken = args.idempotencyKey ? (await tx.select({ id: paymentIntents.id }).from(paymentIntents).where(eq(paymentIntents.idempotencyKey, args.idempotencyKey)).limit(1)).length > 0 : false;
+    const key = args.idempotencyKey ? (baseTaken ? `${args.idempotencyKey}:${randomUUID().slice(0, 8)}` : args.idempotencyKey) : `intent:${order.id}:${randomUUID()}`;
     let res;
     try {
       res = await rail.createIntent({ amount: money(order.totalMinor, order.currency), reference: order.ref, requestId: key });
@@ -104,6 +108,8 @@ export interface CaptureOutcome {
   payment: PaymentRow | null;
   pending: boolean;
   replayed: boolean;
+  /** The order could not take this payment (cancelled, expired, already paid): recorded for the books, to be refunded in full. */
+  orphan?: boolean;
 }
 
 /** Captures an approved intent. Idempotent: a second call (or a webhook) for the same capture changes nothing. */
@@ -114,6 +120,8 @@ export async function capturePayment(db: Db, rails: Rails, args: { intentId: str
   if (existing) return { payment: existing, pending: false, replayed: true };
   if (!intent.providerId) throw new ApiError(409, "intent_not_ready", "Intent has no provider id");
   if (intent.state === "failed" || intent.state === "expired") throw new ApiError(409, "intent_closed", `Intent is ${intent.state}`);
+  const [ord] = await db.select({ state: orders.state }).from(orders).where(eq(orders.id, intent.orderId)).limit(1);
+  if (!ord || (ord.state !== "draft" && ord.state !== "awaiting_payment")) throw new ApiError(409, "order_not_payable", `Order is ${ord?.state ?? "missing"}; nothing was captured`);
 
   const rail = rails.get(intent.rail);
   let res;
@@ -123,9 +131,37 @@ export async function capturePayment(db: Db, rails: Rails, args: { intentId: str
     railError(e);
   }
   if (res.status === "pending") return { payment: null, pending: true, replayed: false };
-  return db.transaction((tx) =>
+  const out = await db.transaction((tx) =>
     recordCapture(tx, { rail: intent.rail, intentId: intent.id, providerPaymentId: res.providerPaymentId, amount: res.amount, fee: res.fee, raw: res.raw }),
   );
+  await refundOrphanCapture(db, rails, out);
+  return out;
+}
+
+/** Money that arrived for an order that can no longer take it (cancelled, expired, already paid) goes straight back. */
+export async function refundOrphanCapture(db: Db, rails: Rails, out: CaptureOutcome): Promise<void> {
+  if (!out.orphan || !out.payment) return;
+  await refundPayment(db, rails, { paymentId: out.payment.id, amountMinor: out.payment.amountMinor, reason: "Payment received for an order that can no longer be paid", idempotencyKey: `orphan:${out.payment.id}` });
+}
+
+/** Re-drives refunds of orphan captures whose refund call failed after the capture committed. Run from the reconcile cron. */
+export async function reconcileOrphanCaptures(db: Db, rails: Rails, opts: { log?: Logger; limit?: number } = {}): Promise<{ checked: number; refunded: number }> {
+  const rows = await db
+    .select({ p: payments })
+    .from(auditLog)
+    .innerJoin(payments, eq(payments.id, auditLog.entityId))
+    .where(and(eq(auditLog.action, "payment.orphan_capture"), sql`not exists (select 1 from refunds r where r.payment_id = ${payments.id} and r.idempotency_key = ${payments.id}::text || ':orphan:' || ${payments.id}::text and r.state <> 'failed')`))
+    .limit(opts.limit ?? 50);
+  let refunded = 0;
+  for (const { p } of rows) {
+    try {
+      await refundOrphanCapture(db, rails, { payment: p, pending: false, replayed: false, orphan: true });
+      refunded++;
+    } catch (e) {
+      opts.log?.warn({ paymentId: p.id, err: (e as Error).message }, "payments: orphan capture refund still failing");
+    }
+  }
+  return { checked: rows.length, refunded };
 }
 
 export interface RecordCaptureArgs {
@@ -176,7 +212,8 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
 
   const [order] = await tx.select().from(orders).where(eq(orders.id, intent.orderId)).for("update");
   let toState = order!.state;
-  if (cmp >= 0 && (order!.state === "draft" || order!.state === "awaiting_payment")) {
+  const payable = order!.state === "draft" || order!.state === "awaiting_payment";
+  if (cmp >= 0 && payable) {
     toState = "paid";
     await tx.update(orders).set({ state: "paid", paidAt: new Date(), version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, order!.id));
   }
@@ -192,6 +229,11 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
   await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });
   if (fee) await postJournal(tx, fee);
+  if (!payable) {
+    // Never silently keep it: flag it for finance and let the caller refund it in full once this transaction commits.
+    await recordAudit(tx, { actor: null, action: "payment.orphan_capture", entityType: "payment", entityId: payment.id, after: { orderId: order!.id, orderState: order!.state, intentId: intent.id, amountMinor: a.amount.amountMinor.toString() } });
+    return { payment, pending: false, replayed: false, orphan: true };
+  }
   return { payment, pending: false, replayed: false };
 }
 
@@ -366,7 +408,7 @@ export async function reconcilePendingRefunds(
   db: Db,
   rails: Rails,
   opts: { olderThanMs?: number; limit?: number; log?: Logger } = {},
-): Promise<{ checked: number; succeeded: number; failed: number; stillPending: number }> {
+): Promise<{ checked: number; succeeded: number; failed: number; stillPending: number; needsReview: number }> {
   const cutoff = new Date(Date.now() - (opts.olderThanMs ?? 10 * 60 * 1000));
   const stale = await db
     .select()
@@ -383,7 +425,7 @@ export async function reconcilePendingRefunds(
     )
     .orderBy(refunds.createdAt)
     .limit(opts.limit ?? 50);
-  const out = { checked: stale.length, succeeded: 0, failed: 0, stillPending: 0 };
+  const out = { checked: stale.length, succeeded: 0, failed: 0, stillPending: 0, needsReview: 0 };
   for (const r of stale) {
     try {
       if (!(await acquireRefundLease(db, r.id))) {
@@ -407,6 +449,11 @@ export async function reconcilePendingRefunds(
       }
     }
   }
+  const [nr] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(refunds)
+    .where(and(eq(refunds.state, "pending"), sql`${refunds.providerRefundId} is null`, sql`${refunds.createdAt} <= now() - interval '24 hours'`, sql`${refunds.idempotencyKey} not like 'webhook:%'`));
+  out.needsReview = nr?.n ?? 0;
   return out;
 }
 
@@ -433,7 +480,8 @@ export async function finalizeRefund(tx: Tx, refund: RefundRow, to: "succeeded" 
     .from(refunds)
     .where(and(eq(refunds.orderId, refund.orderId), eq(refunds.state, "succeeded")));
   const full = BigInt(done!.s) >= BigInt(paid!.s);
-  const movable = ["paid", "in_progress", "completed", "partially_refunded"].includes(order!.state);
+  const orphan = refund.idempotencyKey === `${refund.paymentId}:orphan:${refund.paymentId}`;
+  const movable = !orphan && ["paid", "in_progress", "completed", "partially_refunded"].includes(order!.state);
   const next = movable ? (full ? "refunded" : "partially_refunded") : order!.state;
   if (next !== order!.state) {
     await tx.update(orders).set({ state: next, version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, order!.id));
@@ -548,7 +596,7 @@ async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: Web
 }
 
 /** Applies a verified provider event. Idempotent: replays are acknowledged without effect; nothing is dropped silently. */
-export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger): Promise<WebhookResult> {
+export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger, rails?: Rails): Promise<WebhookResult> {
   if (ev.kind === "ignored") return "ignored";
   if (ev.kind === "unparsed") return flag(db, log, rail, ev, ev.reason, { type: ev.type });
   if (ev.kind === "capture_reversed") {
@@ -561,7 +609,8 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
     if (!ev.providerId) return flag(db, log, rail, ev, "capture without provider order id", { providerPaymentId: ev.providerPaymentId });
     const [intent] = await db.select().from(paymentIntents).where(and(eq(paymentIntents.rail, rail), eq(paymentIntents.providerId, ev.providerId))).limit(1);
     if (!intent) return flag(db, log, rail, ev, "unknown payment intent", { providerId: ev.providerId, providerPaymentId: ev.providerPaymentId });
-    return db.transaction(async (tx): Promise<WebhookResult> => {
+    let orphanOut: CaptureOutcome | null = null;
+    const res = await db.transaction(async (tx): Promise<WebhookResult> => {
       const [order] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, intent.orderId)).limit(1);
       const [already] = await tx.select({ id: payments.id }).from(payments).where(and(eq(payments.rail, rail), eq(payments.providerPaymentId, ev.providerPaymentId))).limit(1);
       if (!already && order && (order.state === "cancelled" || intent.state === "expired" || intent.state === "failed")) {
@@ -569,8 +618,18 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
         await flag(tx, log, rail, ev, `capture on ${order.state === "cancelled" ? "cancelled order" : `${intent.state} intent`}`, { orderId: intent.orderId, providerPaymentId: ev.providerPaymentId });
       }
       const out = await recordCapture(tx, { rail, intentId: intent.id, providerPaymentId: ev.providerPaymentId, amount: ev.amount, fee: ev.fee, raw: ev.raw });
+      if (out.orphan) orphanOut = out;
       return out.replayed ? "replayed" : "captured";
     });
+    // Auto-refund after commit; if it fails the reconcile cron (reconcileOrphanCaptures) retries it.
+    if (orphanOut && rails) {
+      try {
+        await refundOrphanCapture(db, rails, orphanOut);
+      } catch (e) {
+        log?.warn({ err: (e as Error).message }, "payments: orphan capture refund failed; reconcile will retry");
+      }
+    }
+    return res;
   }
   // refund events
   return db.transaction(async (tx): Promise<WebhookResult> => {

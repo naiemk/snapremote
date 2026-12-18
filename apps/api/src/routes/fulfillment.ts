@@ -7,7 +7,7 @@ import {
   recordSubstitutionRoute,
   releaseDeliveryRoute,
 } from "@snapremote/schemas";
-import { deliveries, fulfillmentClaims, fulfillmentTasks, media, orderItems, orders, proofsOfDelivery, substitutions, type Db } from "@snapremote/db";
+import { deliveries, fulfillmentClaims, fulfillmentTasks, media, orderItems, orders, payments, proofsOfDelivery, substitutions, type Db } from "@snapremote/db";
 import { and, asc, desc, eq, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -15,6 +15,7 @@ import { ApiError } from "../errors.js";
 import { priceVariants } from "../orders/pricing.js";
 import { advanceDelivery, orderDto } from "../orders/service.js";
 import { getRails } from "../payments/rails.js";
+import { refundPayment } from "../payments/service.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { num } from "./payments.js";
 import { rotateTrackingToken } from "./orders.js";
@@ -34,6 +35,17 @@ async function deliveryView(db: DbExec, deliveryId: string) {
   const o = await db.select({ orderId: deliveries.orderId }).from(deliveries).where(eq(deliveries.id, deliveryId)).limit(1);
   const dto = await orderDto(db, o[0]!.orderId);
   return dto.deliveries.find((d) => d.id === deliveryId)!;
+}
+
+/** A claimed delivery is advanced only by the operator who claimed it (or an admin). Cancelling stays open to ops. */
+async function assertClaimHolder(db: DbExec, deliveryId: string, p: Principal | null): Promise<void> {
+  const [active] = await db
+    .select({ userId: fulfillmentClaims.userId })
+    .from(fulfillmentClaims)
+    .innerJoin(fulfillmentTasks, eq(fulfillmentTasks.id, fulfillmentClaims.taskId))
+    .where(and(eq(fulfillmentTasks.deliveryId, deliveryId), isNull(fulfillmentClaims.releasedAt)))
+    .limit(1);
+  if (active && active.userId !== p?.id && !p?.roles.includes("admin")) throw new ApiError(403, "forbidden", "This delivery is claimed by another operator");
 }
 
 /** One queue row: delivery + its latest task + active claim. */
@@ -89,18 +101,25 @@ export const fulfillmentRoutes: RouteImpl[] = [
     tags: ["fulfillment"],
     handler: async ({ db, principal, input }) => {
       const uid = staffId(principal);
-      const d = await getDelivery(db, input.id);
-      if (d.state !== "to_place") throw new ApiError(409, "not_claimable", `Delivery is ${d.state}`);
-      const [task] = await db.select().from(fulfillmentTasks).where(eq(fulfillmentTasks.deliveryId, d.id)).orderBy(desc(fulfillmentTasks.attempt)).limit(1).for("update");
-      if (!task) throw new ApiError(409, "not_claimable", "Delivery has no fulfilment task");
-      const [active] = await db.select().from(fulfillmentClaims).where(and(eq(fulfillmentClaims.taskId, task.id), isNull(fulfillmentClaims.releasedAt))).limit(1);
-      if (active) {
-        if (active.userId !== uid) throw new ApiError(409, "already_claimed", "Another operator has claimed this delivery");
-        return oneQueueRow(db, d.id);
+      try {
+        await (db as unknown as Db).transaction(async (tx) => {
+          const d = await getDelivery(tx, input.id);
+          if (d.state !== "to_place") throw new ApiError(409, "not_claimable", `Delivery is ${d.state}`);
+          const [task] = await tx.select().from(fulfillmentTasks).where(eq(fulfillmentTasks.deliveryId, d.id)).orderBy(desc(fulfillmentTasks.attempt)).limit(1).for("update");
+          if (!task) throw new ApiError(409, "not_claimable", "Delivery has no fulfilment task");
+          const [active] = await tx.select().from(fulfillmentClaims).where(and(eq(fulfillmentClaims.taskId, task.id), isNull(fulfillmentClaims.releasedAt))).limit(1);
+          if (active) {
+            if (active.userId !== uid) throw new ApiError(409, "already_claimed", "Another operator has claimed this delivery");
+            return;
+          }
+          await tx.insert(fulfillmentClaims).values({ taskId: task.id, userId: uid });
+          await tx.update(fulfillmentTasks).set({ state: "claimed", updatedAt: new Date() }).where(eq(fulfillmentTasks.id, task.id));
+        });
+      } catch (e) {
+        if ((e as { code?: string }).code === "23505") throw new ApiError(409, "already_claimed", "Another operator has claimed this delivery");
+        throw e;
       }
-      await db.insert(fulfillmentClaims).values({ taskId: task.id, userId: uid });
-      await db.update(fulfillmentTasks).set({ state: "claimed", updatedAt: new Date() }).where(eq(fulfillmentTasks.id, task.id));
-      return oneQueueRow(db, d.id);
+      return oneQueueRow(db, input.id);
     },
     audit: { action: "fulfillment.claim", entityType: "delivery", entityId: (i) => i.id },
   }),
@@ -125,6 +144,7 @@ export const fulfillmentRoutes: RouteImpl[] = [
   implement(advanceDeliveryRoute, {
     tags: ["fulfillment"],
     handler: async ({ db, principal, input }) => {
+      if (input.to !== "cancelled") await assertClaimHolder(db, input.id, principal);
       const out = await advanceDelivery(db as unknown as Db, getRails(), { deliveryId: input.id, to: input.to, actor: principal, note: input.note });
       const order = await orderDto(db, out.orderId);
       return { delivery: order.deliveries.find((d) => d.id === input.id)!, orderState: order.state, refundedMinor: num(out.refundedMinor) };
@@ -155,7 +175,7 @@ export const fulfillmentRoutes: RouteImpl[] = [
 
   implement(recordSubstitutionRoute, {
     tags: ["fulfillment"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, principal, input }) => {
       const [item] = await db.select().from(orderItems).where(eq(orderItems.id, input.id)).limit(1);
       if (!item) throw new ApiError(404, "not_found", "Order item not found");
       const d = await getDelivery(db, item.deliveryId);
@@ -166,10 +186,26 @@ export const fulfillmentRoutes: RouteImpl[] = [
       const sub = priced.get(input.substituteVariantId);
       if (!sub) throw new ApiError(409, "item_unavailable", "The substitute is not purchasable in this country");
       const diff = sub.amountMinor - item.unitPriceMinor;
-      const [row] = await db
-        .insert(substitutions)
-        .values({ orderItemId: item.id, substituteVariantId: sub.variantId, rule, state: rule === "best_match" ? "applied" : "proposed", originalPriceMinor: item.unitPriceMinor, substitutePriceMinor: sub.amountMinor, diffMinor: diff, currency: item.currency })
-        .returning();
+      const state = rule === "best_match" ? "applied" : "proposed";
+      // A cheaper substitute that is applied returns the difference (per unit x qty) once: key sub:<itemId>.
+      // A dearer one is absorbed (never charged without consent): recorded only, see STATUS.md.
+      if (diff < 0n && state === "applied") {
+        const rails = getRails();
+        const [pay] = await db.select().from(payments).where(eq(payments.orderId, item.orderId)).orderBy(asc(payments.createdAt)).limit(1);
+        if (pay) {
+          await refundPayment(db as unknown as Db, rails, {
+            paymentId: pay.id,
+            amountMinor: -diff * BigInt(item.qty),
+            reason: "Substitute item is cheaper",
+            deliveryId: item.deliveryId,
+            idempotencyKey: `sub:${item.id}`,
+            actor: principal,
+          });
+        }
+      }
+      const values = { orderItemId: item.id, substituteVariantId: sub.variantId, rule, state, originalPriceMinor: item.unitPriceMinor, substitutePriceMinor: sub.amountMinor, diffMinor: diff, currency: item.currency } as const;
+      const [prior] = await db.select({ id: substitutions.id }).from(substitutions).where(eq(substitutions.orderItemId, item.id)).orderBy(asc(substitutions.createdAt)).limit(1);
+      const [row] = prior ? await db.update(substitutions).set(values).where(eq(substitutions.id, prior.id)).returning() : await db.insert(substitutions).values(values).returning();
       return {
         id: row!.id,
         orderItemId: row!.orderItemId,
