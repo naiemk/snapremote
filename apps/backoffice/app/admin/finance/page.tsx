@@ -21,6 +21,7 @@ export default async function Page() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t("bo.fin.title")}</h1>
+      <Link data-testid="cfo-daily-link" className="text-sm text-brand-700 underline" href="/admin/finance/daily">{t("bo.fin.daily.link")}</Link>
       <p className="text-sm text-ink-600">{t("bo.fin.asOf")} {when(tb.asOf)}</p>
       {currencies.length === 0 && <p className="text-sm text-ink-600">{t("bo.fin.empty")}</p>}
       {currencies.map((cur) => {

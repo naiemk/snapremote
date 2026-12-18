@@ -585,7 +585,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
       expect(x.balanced).toBe(true);
       expect(x.debitMinor).toBe(x.creditMinor);
     }
-    const acct = (c: string) => body.accounts.find((a: { code: string }) => a.code === c);
+    const acct = (c: string) => body.accounts.find((a: { code: string; currency: string }) => a.code === c && a.currency === "USD");
     expect(acct("1005").debitMinor).toBeGreaterThan(acct("1005").creditMinor);
 
     const st = await app.inject({ url: "/v1/ledger/accounts/1005/statement?limit=500", headers: bearer(t) });
