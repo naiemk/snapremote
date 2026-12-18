@@ -45,6 +45,10 @@ const envSchema = z.object({
   PAYPAL_CANCEL_URL: z.string().url().optional(),
   /** Where uploaded images and their renditions are stored. Read from the environment at use (see media.ts). */
   UPLOAD_DIR: z.string().default("/data/uploads"),
+  /** Web Push (VAPID). All three must be set to enable push; otherwise it is disabled. Read at use (see notifications/push.ts). */
+  VAPID_PUBLIC_KEY: z.string().min(1).optional(),
+  VAPID_PRIVATE_KEY: z.string().min(1).optional(),
+  VAPID_SUBJECT: z.string().min(1).optional(),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
 });

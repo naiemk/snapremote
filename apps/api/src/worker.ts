@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "@snapremote/db";
 import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
+import { webPushSenderFromEnv } from "./notifications/push.js";
 import { getRails } from "./payments/rails.js";
 import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
 import { runReconciliation } from "./finance/reconcile.js";
@@ -30,6 +31,9 @@ export interface WorkerDeps {
 
 export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): Promise<PgBoss> {
   const boss = new PgBoss(databaseUrl);
+  // Web Push is on only when VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are all set.
+  const push = webPushSenderFromEnv();
+  if (!push) log.info("web push disabled (VAPID keys not set)");
   boss.on("error", (err) => log.error({ err }, "pg-boss error"));
   await boss.start();
   await boss.createQueue(HEARTBEAT_QUEUE);
@@ -40,7 +44,7 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
   // Outbox drain: every minute from pg-boss cron. Rows are locked per row, so overlapping runs are safe.
   await boss.createQueue(NOTIFICATIONS_DRAIN_QUEUE);
   await boss.work(NOTIFICATIONS_DRAIN_QUEUE, async () => {
-    const r = await drainOutbox(db, mail, { log });
+    const r = await drainOutbox(db, mail, { log, push });
     if (r.sent || r.retried || r.failed) log.info(r, "notifications drained");
   });
   await boss.schedule(NOTIFICATIONS_DRAIN_QUEUE, "* * * * *");

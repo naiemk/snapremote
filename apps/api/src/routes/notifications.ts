@@ -1,9 +1,32 @@
-import { listNotificationsRoute, previewNotificationRoute, resendNotificationRoute, type OutboxItem } from "@snapremote/schemas";
+import {
+  getNotificationPreferencesRoute,
+  getPushConfigRoute,
+  listNotificationsRoute,
+  previewNotificationRoute,
+  resendNotificationRoute,
+  subscribePushRoute,
+  unsubscribePushRoute,
+  updateNotificationPreferencesRoute,
+  type NotificationPreferences,
+  type OutboxItem,
+} from "@snapremote/schemas";
 import { isEmailTemplate, renderEmail, sampleData } from "@snapremote/emails";
-import { notificationsOutbox } from "@snapremote/db";
+import { notificationPreferences, notificationsOutbox, pushSubscriptions, type Db } from "@snapremote/db";
 import { and, count, desc, eq, ilike, sql } from "drizzle-orm";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
+import type { Principal } from "../auth/principal.js";
+import { loadPreferences, vapidPublicKey } from "../notifications/push.js";
+
+function userId(p: Principal | null): string {
+  if (!p || p.type !== "user") throw new ApiError(403, "forbidden", "Only buyer accounts have notification preferences");
+  return p.id;
+}
+const pool = (db: unknown) => db as Db;
+const countSubs = async (db: Db, uid: string) => (await db.select({ n: count() }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, uid)))[0]?.n ?? 0;
+async function prefsDto(db: Db, uid: string): Promise<NotificationPreferences> {
+  return { preferences: await loadPreferences(db, uid), pushSubscriptions: await countSubs(db, uid), pushEnabled: vapidPublicKey() !== null };
+}
 
 type Row = typeof notificationsOutbox.$inferSelect;
 export const toOutboxItem = (r: Row): OutboxItem => ({
@@ -64,6 +87,67 @@ export const notificationRoutes: RouteImpl[] = [
     handler: async ({ input }) => {
       if (!isEmailTemplate(input.template)) throw new ApiError(400, "unknown_template", "Unknown template");
       return renderEmail(input.template, input.locale, sampleData(input.template, input.locale) as never);
+    },
+  }),
+
+  implement(getPushConfigRoute, {
+    tags: ["notifications"],
+    handler: async () => {
+      const publicKey = vapidPublicKey();
+      return { enabled: publicKey !== null, publicKey };
+    },
+  }),
+
+  implement(subscribePushRoute, {
+    tags: ["notifications"],
+    handler: async ({ db, principal, input }) => {
+      const uid = userId(principal);
+      if (!vapidPublicKey()) throw new ApiError(409, "push_disabled", "Web push is not enabled on this server");
+      // Upsert by endpoint: replaying the same request (or re-subscribing a browser) is a no-op; a shared browser moves to the latest user.
+      const [row] = await pool(db)
+        .insert(pushSubscriptions)
+        .values({ userId: uid, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, userAgent: input.userAgent ?? null })
+        .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId: uid, p256dh: input.keys.p256dh, auth: input.keys.auth, userAgent: input.userAgent ?? null } })
+        .returning({ id: pushSubscriptions.id });
+      return { id: row!.id, subscriptions: await countSubs(pool(db), uid) };
+    },
+    audit: { action: "push.subscribe", entityType: "push_subscription", entityId: (_i, o) => o.id, after: (o) => ({ subscriptions: o.subscriptions }) },
+  }),
+
+  implement(unsubscribePushRoute, {
+    tags: ["notifications"],
+    handler: async ({ db, principal, input }) => {
+      const uid = userId(principal);
+      const gone = await pool(db).delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, uid), eq(pushSubscriptions.endpoint, input.endpoint))).returning({ id: pushSubscriptions.id });
+      return { removed: gone.length > 0, subscriptions: await countSubs(pool(db), uid) };
+    },
+    audit: { action: "push.unsubscribe", entityType: "push_subscription", entityId: (i) => i.endpoint.slice(0, 80), after: (o) => ({ removed: o.removed }), skip: (_b, o) => !o.removed },
+  }),
+
+  implement(getNotificationPreferencesRoute, {
+    tags: ["notifications"],
+    handler: async ({ db, principal }) => prefsDto(pool(db), userId(principal)),
+  }),
+
+  implement(updateNotificationPreferencesRoute, {
+    tags: ["notifications"],
+    handler: async ({ db, principal, input }) => {
+      const uid = userId(principal);
+      // Last write wins per (channel, event) within one request.
+      const dedup = new Map(input.preferences.map((p) => [`${p.channel}:${p.event}`, p]));
+      for (const p of dedup.values()) {
+        await pool(db)
+          .insert(notificationPreferences)
+          .values({ userId: uid, channel: p.channel, event: p.event, enabled: p.enabled })
+          .onConflictDoUpdate({ target: [notificationPreferences.userId, notificationPreferences.channel, notificationPreferences.event], set: { enabled: p.enabled, updatedAt: sql`now()` } });
+      }
+      return prefsDto(pool(db), uid);
+    },
+    audit: {
+      action: "notification_preferences.update",
+      entityType: "notification_preferences",
+      entityId: (_i, _o) => null,
+      after: (o) => ({ disabled: o.preferences.filter((p) => !p.enabled).map((p) => `${p.channel}:${p.event}`) }),
     },
   }),
 ];
