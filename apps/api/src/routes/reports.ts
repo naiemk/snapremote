@@ -1,6 +1,6 @@
 import { dailyOpsReportRoute, pnlReportRoute, queryMetricRoute, type REPORT_METRICS } from "@snapremote/schemas";
 import { alerts, careIssues, deliveries, orderEvents, orders, refunds, users, type Db } from "@snapremote/db";
-import { and, eq, gte, lt, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, lt, ne, notInArray, sql } from "drizzle-orm";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { Conn } from "../payments/service.js";

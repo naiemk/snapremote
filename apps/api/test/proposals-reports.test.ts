@@ -7,15 +7,12 @@ import { createHmac } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 
 process.env.CARE_EVIDENCE_HOSTS = "api.example.test";
-const EVIDENCE = "https://api.example.test/v1/media/0b0f6a7e-1c1d-4f6e-9d57-2f6d0b8a1c11/800";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { careRefundCapMinor } from "../src/routes/care.js";
-import { refundPayment } from "../src/payments/service.js";
-import { RailError } from "../src/payments/rail.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 
@@ -62,7 +59,6 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
   let usArea: string;
   let usWindow: string;
   let cheap: string; // 2500
-  let pricey: string; // 7000
   let seq = 0;
   const RUN = Date.now().toString(36);
   let rails: Rails;
@@ -171,7 +167,6 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     expect(w.statusCode).toBe(200);
     usWindow = (await db.select().from(deliveryWindows).where(eq(deliveryWindows.serviceAreaId, usArea)))[0]!.id;
     cheap = await addProduct(`roses-${RUN}`, 2500, "US");
-    pricey = await addProduct(`orchid-${RUN}`, 7000, "US");
 
     // A staff (TOTP) session: claiming needs a user principal.
     expect(await seedBootstrapAdmin(db, `ops-${RUN}@example.com`, "correct-horse-battery")).toBe("created");
