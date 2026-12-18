@@ -67,6 +67,7 @@ export async function buildApp({
   // The fake rail accepts a public webhook secret: it may only exist in devMode/tests.
   rails ??= railsFromEnv(process.env, { allowFake: devMode });
   if (!devMode && (rails.has("fake") || rails.defaultRail === "fake")) throw new Error("the fake payment rail is only allowed in devMode");
+  if (!devMode && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider is only allowed in devMode");
   configureRails(rails);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
   app.setValidatorCompiler(validatorCompiler);

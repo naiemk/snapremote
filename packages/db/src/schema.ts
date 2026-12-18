@@ -1318,3 +1318,44 @@ export const walletTopups = pgTable(
     check("wallet_topups_state_chk", sql`${t.state} in ('created','credited','failed')`),
   ],
 );
+
+/**
+ * A stablecoin hosted invoice (crypto rail). One per payment intent or wallet top-up. `received_minor` is the
+ * provider-reported total received (cumulative, in the fiat currency's minor units); `credited_minor` is how much of it
+ * we have already booked (capture or wallet credit), so a repeated observation never books twice.
+ */
+export const cryptoInvoices = pgTable(
+  "crypto_invoices",
+  {
+    id: id(),
+    providerId: text("provider_id").notNull(),
+    intentId: uuid("intent_id").references(() => paymentIntents.id),
+    topupId: uuid("topup_id").references(() => walletTopups.id),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    currency: currency(),
+    amountMinor: money("amount_minor"),
+    asset: text("asset").notNull(),
+    network: text("network").notNull(),
+    address: text("address").notNull(),
+    hostedUrl: text("hosted_url").notNull(),
+    assetAmount: text("asset_amount").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    state: text("state").notNull().default("open"),
+    receivedMinor: bigint("received_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    creditedMinor: bigint("credited_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    /** Money that arrived outside the happy path (under, over, late): drives the alert rules. */
+    anomaly: text("anomaly"),
+    anomalyMinor: bigint("anomaly_minor", { mode: "bigint" }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("crypto_invoices_provider_uq").on(t.providerId),
+    index("crypto_invoices_open_idx").on(t.state, t.expiresAt),
+    currencyChk("crypto_invoices", t.currency),
+    check("crypto_invoices_state_chk", sql`${t.state} in ('open','paid','underpaid','overpaid','expired')`),
+    check("crypto_invoices_link_chk", sql`(${t.intentId} is not null) <> (${t.topupId} is not null)`),
+    check("crypto_invoices_amount_chk", sql`${t.amountMinor} > 0 and ${t.receivedMinor} >= 0 and ${t.creditedMinor} >= 0`),
+  ],
+);

@@ -92,6 +92,13 @@
       "when": 1797578558845,
       "tag": "0012_wallet",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797582732602,
+      "tag": "0013_crypto",
+      "breakpoints": true
     }
   ]
 }

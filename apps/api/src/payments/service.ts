@@ -12,6 +12,8 @@ import { releaseToFulfilment } from "../orders/machine.js";
 import { applyWalletMove } from "../wallet/core.js";
 import { creditTopup, findTopupByProviderId } from "../wallet/topup.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
+import { applyObservation, hostedUrlOf, insertInvoice } from "./crypto-settle.js";
+import { assertRailAllowed } from "./rail-settings.js";
 import type { Rails } from "./rails.js";
 
 type Logger = Pick<FastifyBaseLogger, "warn">;
@@ -25,7 +27,7 @@ export type IntentRow = typeof paymentIntents.$inferSelect;
 
 const INTENT_TTL_MS = 3 * 60 * 60 * 1000;
 
-const isDeadIntent = (i: IntentRow) => i.state === "expired" || i.state === "failed" || ((i.state === "created" || i.state === "pending") && Boolean(i.expiresAt) && i.expiresAt! <= new Date());
+const isDeadIntent = (i: IntentRow) => i.state === "expired" || i.state === "failed" || i.state === "underpaid" || ((i.state === "created" || i.state === "pending") && Boolean(i.expiresAt) && i.expiresAt! <= new Date());
 
 function railError(e: unknown): never {
   if (e instanceof RailError) {
@@ -64,7 +66,8 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     const due = order.totalMinor - (await netPaidMinor(tx, order.id));
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
 
-    const urlFor = (i: IntentRow) => (i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
+    await assertRailAllowed(tx, railName);
+    const urlFor = async (i: IntentRow) => (railName === "crypto" ? hostedUrlOf(tx, { intentId: i.id }) : i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
 
     if (args.idempotencyKey) {
       const [byKey] = await tx.select().from(paymentIntents).where(eq(paymentIntents.idempotencyKey, args.idempotencyKey)).limit(1);
@@ -74,7 +77,7 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
         }
         // An expired or failed intent must not be handed back: fall through to a reusable one or a fresh intent (new key).
         // An intent sized for an earlier amount due (before a wallet payment) is not reused either.
-        if (!isDeadIntent(byKey) && byKey.amountMinor === due) return { intent: byKey, approvalUrl: urlFor(byKey) };
+        if (!isDeadIntent(byKey) && byKey.amountMinor === due) return { intent: byKey, approvalUrl: await urlFor(byKey) };
       }
     }
     const open = await tx
@@ -83,13 +86,14 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
       .where(and(eq(paymentIntents.orderId, order.id), eq(paymentIntents.rail, railName), eq(paymentIntents.amountMinor, due)))
       .orderBy(desc(paymentIntents.createdAt));
     const reusable = open.find((i) => (i.state === "created" || i.state === "pending") && (!i.expiresAt || i.expiresAt > new Date()) && i.providerId);
-    if (reusable) return { intent: reusable, approvalUrl: urlFor(reusable) };
+    if (reusable) return { intent: reusable, approvalUrl: await urlFor(reusable) };
 
     const baseTaken = args.idempotencyKey ? (await tx.select({ id: paymentIntents.id }).from(paymentIntents).where(eq(paymentIntents.idempotencyKey, args.idempotencyKey)).limit(1)).length > 0 : false;
     const key = args.idempotencyKey ? (baseTaken ? `${args.idempotencyKey}:${randomUUID().slice(0, 8)}` : args.idempotencyKey) : `intent:${order.id}:${randomUUID()}`;
     let res;
+    const expiresAt = new Date(Date.now() + INTENT_TTL_MS);
     try {
-      res = await rail.createIntent({ amount: money(due, order.currency), reference: order.ref, requestId: key });
+      res = await rail.createIntent({ amount: money(due, order.currency), reference: order.ref, requestId: key, expiresAt });
     } catch (e) {
       railError(e);
     }
@@ -103,9 +107,10 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
         currency: order.currency,
         providerId: res.providerId,
         idempotencyKey: key,
-        expiresAt: new Date(Date.now() + INTENT_TTL_MS),
+        expiresAt,
       })
       .returning();
+    if (res.invoice) await insertInvoice(tx, { invoice: res.invoice, userId: order.userId, intentId: intent!.id });
     if (order.state === "draft") {
       await tx.update(orders).set({ state: "awaiting_payment", version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, order.id));
       await tx.insert(orderEvents).values({ orderId: order.id, type: "payment_intent_created", fromState: "draft", toState: "awaiting_payment", data: { intentId: intent!.id, rail: railName } });
@@ -503,7 +508,8 @@ export async function settleRefund(db: Db, rails: Rails, refund: RefundRow, log?
   const [payment] = await db.select().from(payments).where(eq(payments.id, refund.paymentId)).limit(1);
   if (!payment) throw new ApiError(404, "not_found", "Payment not found");
   // A wallet-paid portion goes back to the wallet inside finalizeRefund: no provider to call.
-  if (payment.rail === "wallet") return settleWith(db, refund, "succeeded", `wallet:${refund.id}`);
+  // Crypto is refunded to the wallet only (no on-chain refunds), so it settles locally too.
+  if (payment.rail === "wallet" || payment.rail === "crypto") return settleWith(db, refund, "succeeded", `wallet:${refund.id}`);
   if (refund.providerRefundId) {
     let st;
     try {
@@ -625,6 +631,10 @@ export async function finalizeRefund(tx: Tx, refund: RefundRow, to: "succeeded" 
   // An orphan capture was never recognised as revenue: its refund returns deferred revenue (2010), not 4200.
   const afterDelivery = orphan ? false : await isRevenueRecognised(tx, refund.orderId, refund.deliveryId);
   await postJournal(tx, refundEntry({ refundId: refund.id, amount: money(refund.amountMinor, refund.currency), afterDelivery, rail: refund.rail }));
+  if (refund.rail === "crypto") {
+    const [buyer] = await tx.select({ userId: orders.userId }).from(orders).where(eq(orders.id, refund.orderId)).limit(1);
+    await applyWalletMove(tx, { userId: buyer!.userId, currency: refund.currency, kind: "refund", amountMinor: refund.amountMinor, postingKey: `refund:${refund.id}:wallet`, orderId: refund.orderId, refundId: refund.id, reason: refund.reason });
+  }
   if (refund.rail === "wallet") {
     const [buyer] = await tx.select({ userId: orders.userId }).from(orders).where(eq(orders.id, refund.orderId)).limit(1);
     const promoRestore = await promoShareOfRefund(tx, refund);
@@ -754,6 +764,11 @@ async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: Web
 /** Applies a verified provider event. Idempotent: replays are acknowledged without effect; nothing is dropped silently. */
 export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger, rails?: Rails): Promise<WebhookResult> {
   if (ev.kind === "ignored") return "ignored";
+  if (ev.kind === "invoice_update") {
+    const { result } = await applyObservation(db, rails, { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status });
+    if (result === "unknown") return flag(db, log, rail, ev, "unknown crypto invoice", { providerId: ev.providerId });
+    return result === "captured" || result === "credited" ? "captured" : "replayed";
+  }
   if (ev.kind === "unparsed") return flag(db, log, rail, ev, ev.reason, { type: ev.type });
   if (ev.kind === "capture_reversed") {
     // payments rows are immutable and have no state column (no migration in this change): record it for finance.

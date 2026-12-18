@@ -216,8 +216,29 @@ async function careOpenTooLong(db: Conn, now: string, t: AlertThresholds): Promi
   }));
 }
 
+/** Crypto money that arrived outside the happy path (under, over, late): it was credited to the wallet and ops should know. */
+async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; provider_id: string; anomaly: string; anomaly_minor: string | null; amount: string; currency: string; ref: string | null }>(
+    db,
+    sql`select c.id, c.provider_id, c.anomaly, c.anomaly_minor::text as anomaly_minor, c.amount_minor::text as amount, c.currency::text as currency,
+        (select o.ref from payment_intents i join orders o on o.id = i.order_id where i.id = c.intent_id) as ref
+      from crypto_invoices c
+      where c.anomaly is not null and c.updated_at > ${now}::timestamptz - interval '14 days'`,
+  );
+  return rows.map((r) => ({
+    rule: "crypto_payment_anomaly",
+    severity: "warn",
+    dedupKey: `crypto_payment_anomaly:${r.id}:${r.anomaly}`,
+    entityType: "crypto_invoice",
+    entityId: r.id,
+    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), credited to the wallet`,
+    fingerprint: `${r.anomaly}:${r.anomaly_minor ?? ""}`,
+    detail: { providerId: r.provider_id, anomaly: r.anomaly, anomalyMinor: r.anomaly_minor, amountMinor: r.amount, currency: r.currency, orderRef: r.ref },
+  }));
+}
+
 export const EVALUATED_RULES: readonly AlertRule[] = [
-  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "trial_balance", "care_open_too_long",
+  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long",
 ];
 
 type RuleFn = (db: Conn, now: string, t: AlertThresholds) => Promise<Finding[]>;
@@ -227,6 +248,7 @@ const RULE_FNS: Record<AlertRule, RuleFn> = {
   care_refund_failed: (db) => careRefundFailed(db),
   payment_orphan: paymentOrphan,
   payment_underpaid: paymentUnderpaid,
+  crypto_payment_anomaly: (db, n) => cryptoPaymentAnomaly(db, n),
   trial_balance: (db, _n, t) => trialBalance(db, t),
   care_open_too_long: careOpenTooLong,
 };

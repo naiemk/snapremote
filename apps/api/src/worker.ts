@@ -8,6 +8,7 @@ import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/ser
 import { evaluateAlerts } from "./alerts/engine.js";
 import { reconcileCancelRefunds } from "./orders/service.js";
 import { expirePromoCredits } from "./wallet/service.js";
+import { pollOpenInvoices } from "./payments/crypto-settle.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
@@ -15,6 +16,7 @@ export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
 export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
 export const SUBSCRIPTIONS_CYCLE_QUEUE = "subscriptions-cycle";
 export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
+export const CRYPTO_POLL_QUEUE = "crypto-invoice-poll";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
@@ -75,5 +77,14 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.lots) log.info({ lots: r.lots, expiredMinor: r.expiredMinor.toString() }, "promo wallet credit expired");
   });
   await boss.schedule(WALLET_EXPIRY_QUEUE, "*/15 * * * *");
+  // Fallback for a missed crypto webhook: re-reads every open invoice at the provider. Idempotent with the webhook.
+  await boss.createQueue(CRYPTO_POLL_QUEUE);
+  await boss.work(CRYPTO_POLL_QUEUE, async () => {
+    const rails = getRails();
+    if (!rails.has("crypto")) return;
+    const r = await pollOpenInvoices(db, rails, { log });
+    if (r.changed || r.failed) log.info(r, "crypto invoices polled");
+  });
+  await boss.schedule(CRYPTO_POLL_QUEUE, "* * * * *");
   return boss;
 }

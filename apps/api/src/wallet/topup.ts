@@ -8,6 +8,8 @@ import { topupEntry, topupFeeEntry } from "../ledger/rules.js";
 import { RailError, type RailName } from "../payments/rail.js";
 import type { Rails } from "../payments/rails.js";
 import { applyWalletMove } from "./core.js";
+import { hostedUrlOf, insertInvoice } from "../payments/crypto-settle.js";
+import { assertRailAllowed } from "../payments/rail-settings.js";
 
 export type TopupRow = typeof walletTopups.$inferSelect;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -25,13 +27,14 @@ export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promi
   if (a.amountMinor <= 0n) throw new ApiError(400, "invalid_amount", "Top-up amount must be positive");
   const railName = a.rail ?? rails.defaultRail;
   const rail = rails.get(railName);
+  await assertRailAllowed(db, railName);
   const find = async () => (await db.select().from(walletTopups).where(and(eq(walletTopups.userId, a.userId), eq(walletTopups.idempotencyKey, a.idempotencyKey))).limit(1))[0];
   const same = (t: TopupRow) => t.amountMinor === a.amountMinor && t.currency === a.currency && t.rail === railName;
-  const urlFor = (t: TopupRow) => (t.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(t.providerId) : null);
+  const urlFor = async (t: TopupRow) => (railName === "crypto" ? hostedUrlOf(db, { topupId: t.id }) : t.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(t.providerId) : null);
   const prior = await find();
   if (prior) {
     if (!same(prior)) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
-    return { topup: prior, approvalUrl: urlFor(prior), replayed: true };
+    return { topup: prior, approvalUrl: await urlFor(prior), replayed: true };
   }
   const [row] = await db
     .insert(walletTopups)
@@ -41,17 +44,18 @@ export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promi
   if (!row) {
     const won = (await find())!;
     if (!same(won)) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
-    return { topup: won, approvalUrl: urlFor(won), replayed: true };
+    return { topup: won, approvalUrl: await urlFor(won), replayed: true };
   }
   let res;
   try {
-    res = await rail.createIntent({ amount: money(a.amountMinor, a.currency), reference: `topup:${row.id}`, requestId: `topup:${row.id}` });
+    res = await rail.createIntent({ amount: money(a.amountMinor, a.currency), reference: `topup:${row.id}`, requestId: `topup:${row.id}`, expiresAt: new Date(Date.now() + 3 * 60 * 60 * 1000) });
   } catch (e) {
     await db.update(walletTopups).set({ state: "failed", updatedAt: new Date() }).where(eq(walletTopups.id, row.id));
     if (e instanceof RailError) throw new ApiError(e.kind === "declined" ? 402 : 502, e.kind === "declined" ? "payment_declined" : "rail_unavailable", e.message);
     throw e;
   }
   const [topup] = await db.update(walletTopups).set({ providerId: res.providerId, updatedAt: new Date() }).where(eq(walletTopups.id, row.id)).returning();
+  if (res.invoice) await insertInvoice(db, { invoice: res.invoice, userId: a.userId, topupId: row.id });
   return { topup: topup!, approvalUrl: res.approvalUrl, replayed: false };
 }
 
@@ -64,7 +68,7 @@ export async function creditTopup(tx: Tx, a: { topupId: string; providerPaymentI
   if (a.amount.amountMinor <= 0n) throw new ApiError(409, "invalid_amount", "Captured amount must be positive");
   if (a.fee && a.fee.currency !== a.amount.currency) throw new ApiError(409, "currency_mismatch", "Fee currency differs from the capture");
   // The wallet gets what the processor actually received, so the ledger and the wallet cannot disagree.
-  await postJournal(tx, topupEntry({ topupId: t.id, amount: a.amount }));
+  await postJournal(tx, topupEntry({ topupId: t.id, amount: a.amount, rail: t.rail }));
   const fee = topupFeeEntry({ topupId: t.id, fee: a.fee });
   if (fee) await postJournal(tx, fee);
   await applyWalletMove(tx, { userId: t.userId, currency: t.currency, kind: "topup", amountMinor: a.amount.amountMinor, postingKey: `topup:${t.id}:credit`, topupId: t.id, reason: "Wallet top-up" });

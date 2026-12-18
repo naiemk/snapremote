@@ -1,6 +1,7 @@
 import type { Money } from "@snapremote/money";
+import type { CryptoAsset, ProviderInvoice } from "./crypto-client.js";
 
-export type RailName = "fake" | "paypal";
+export type RailName = "fake" | "paypal" | "crypto";
 
 export type RailErrorKind =
   /** The provider refused the payment or refund (card declined, over-refund, ...). Do not retry as is. */
@@ -28,11 +29,18 @@ export interface CreateIntentInput {
   reference: string;
   /** Idempotency key for the provider call. */
   requestId: string;
+  /** When the intent stops being payable (crypto invoices expire on chain). */
+  expiresAt?: Date;
+  /** Crypto rail only. */
+  asset?: CryptoAsset;
+  network?: string;
 }
 export interface CreateIntentResult {
   providerId: string;
   /** Where the buyer approves the payment. Null when the rail needs no redirect. */
   approvalUrl: string | null;
+  /** Crypto rail only: the hosted invoice we store for the status page and the poller. */
+  invoice?: ProviderInvoice;
 }
 
 export interface CaptureInput {
@@ -105,6 +113,15 @@ export type WebhookEvent =
       type: string;
       reason: string;
       raw: unknown;
+    }
+  | {
+      /** Crypto rail: the invoice's received total changed (or it expired). Cumulative, so replays are harmless. */
+      kind: "invoice_update";
+      eventId: string;
+      providerId: string;
+      receivedMinor: bigint;
+      lastPaymentAt: Date | null;
+      status: "open" | "expired";
     }
   | { kind: "ignored"; eventId: string; type: string };
 

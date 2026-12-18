@@ -68,7 +68,7 @@ export const startWalletTopupRoute = defineRoute({
   name: "start_wallet_topup",
   method: "POST",
   path: "/v1/wallet/topups",
-  input: z.object({ amountMinor: positiveMinor, currency: currencySchema, rail: z.enum(["fake", "paypal"]).optional(), idempotencyKey }),
+  input: z.object({ amountMinor: positiveMinor, currency: currencySchema, rail: z.enum(["fake", "paypal", "crypto"]).optional(), idempotencyKey }),
   output: z.object({ topup: topupSchema, approvalUrl: z.string().nullable() }),
   scope: "self",
 });
