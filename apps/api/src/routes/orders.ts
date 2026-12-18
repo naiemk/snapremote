@@ -171,8 +171,9 @@ export const orderRoutes: RouteImpl[] = [
   // ---- ops view of orders ---------------------------------------------------------------------------------
   implement(listOpsOrdersRoute, {
     tags: ["ops"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, principal }) => {
       const conds: SQL[] = [];
+      if (input.buyer && !principal?.scopes.includes("customers:read")) throw new ApiError(403, "forbidden", "Missing scope: customers:read (needed to search by buyer)");
       if (input.state) conds.push(eq(orders.state, input.state));
       if (input.userId) conds.push(eq(orders.userId, input.userId));
       if (input.buyer) {
@@ -197,7 +198,14 @@ export const orderRoutes: RouteImpl[] = [
       const dto = await orderDto(db, input.id);
       const full = Boolean(principal?.scopes.includes("customers:read"));
       const notes = await (db as unknown as Db).select().from(orderNotes).where(eq(orderNotes.orderId, input.id)).orderBy(orderNotes.createdAt);
-      return { ...dto, contact: await orderContact(db, input.id, dto.userId, full), notes: notes.map(noteDto) };
+      // Recipient names and the gift message are PII too: mask them like the contact block.
+      const masked = full
+        ? dto
+        : {
+            ...dto,
+            deliveries: dto.deliveries.map((d) => ({ ...d, recipientName: maskName(d.recipientName), giftMessage: d.giftMessage ? "***" : null, pod: d.pod ? { ...d.pod, recipientName: maskName(d.pod.recipientName) } : d.pod })),
+          };
+      return { ...masked, contact: await orderContact(db, input.id, dto.userId, full), notes: notes.map(noteDto) };
     },
   }),
   implement(addOrderNoteRoute, {

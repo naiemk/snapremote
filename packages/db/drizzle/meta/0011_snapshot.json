@@ -1,5 +1,5 @@
 {
-  "id": "8f68ede4-bb61-4db5-9e27-5ea9810b4636",
+  "id": "5909d844-0fbf-418f-a54f-f3d2dab86d2b",
   "prevId": "f50b2206-4cc8-462f-b644-30731964388b",
   "version": "7",
   "dialect": "postgresql",
@@ -5768,6 +5768,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "proposal_id": {
+          "name": "proposal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -5840,6 +5846,21 @@
           "columns": [
             {
               "expression": "care_issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "refunds_proposal_idx": {
+          "name": "refunds_proposal_idx",
+          "columns": [
+            {
+              "expression": "proposal_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

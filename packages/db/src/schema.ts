@@ -771,6 +771,8 @@ export const refunds = pgTable(
     attemptAt: timestamp("attempt_at", { withTimezone: true }),
     /** Set when the refund is a support credit (care_issues.id). Plain column: care_issues.refund_id already points the other way. */
     careIssueId: uuid("care_issue_id"),
+    /** Set when the refund executes an approved proposal (proposals.id): one live refund per proposal. */
+    proposalId: uuid("proposal_id"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -780,6 +782,7 @@ export const refunds = pgTable(
     index("refunds_order_idx").on(t.orderId),
     index("refunds_payment_idx").on(t.paymentId),
     index("refunds_care_issue_idx").on(t.careIssueId),
+    index("refunds_proposal_idx").on(t.proposalId),
     index("refunds_unsettled_idx").on(t.state).where(sql`${t.state} <> 'succeeded'`),
     uniqueIndex("refunds_provider_uq").on(t.rail, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
     currencyChk("refunds", t.currency),

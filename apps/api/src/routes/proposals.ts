@@ -1,6 +1,6 @@
 import { approveProposalRoute, listProposalsRoute, proposeResolutionRoute, rejectProposalRoute, type Proposal } from "@snapremote/schemas";
 import { deliveries, orders, payments, proposals, refunds, type Db } from "@snapremote/db";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -48,22 +48,60 @@ const decider = (p: Principal | null) => {
   return p;
 };
 
+/** Care credits plus proposal refunds already on the order (the per-order cap for non-admin staff counts both). */
+async function creditedOnOrder(db: DbExec, orderId: string, excludeRefundId?: string): Promise<bigint> {
+  const conds = [eq(refunds.orderId, orderId), or(isNotNull(refunds.careIssueId), isNotNull(refunds.proposalId)), ne(refunds.state, "failed")];
+  if (excludeRefundId) conds.push(ne(refunds.id, excludeRefundId));
+  const [s] = await pool(db).select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(...conds));
+  return BigInt(s!.s);
+}
+
+const capMessage = (cap: bigint) => `Refunds and credits by your role on this order are capped at ${cap} minor units in total; ask an admin for more`;
+
 async function executeRefund(db: DbExec, row: Row, principal: Principal): Promise<Row> {
   const pl = row.payload as Payload;
   const amount = BigInt(pl.amountMinor);
-  const target = await refundTarget(db, pl.orderId, amount);
-  if (!target) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
-  let out;
-  try {
-    out = await refundPayment(pool(db), getRails(), {
-      paymentId: target.id,
+  const isAdmin = principal.roles.includes("admin");
+  const attempt = async () => {
+    // A refund already made for this proposal (retry after a 502, or a racing approve) is resumed, never repeated on another payment.
+    const [existing] = await pool(db).select().from(refunds).where(and(eq(refunds.proposalId, row.id), ne(refunds.state, "failed"))).limit(1);
+    let paymentId = existing?.paymentId;
+    if (!paymentId) {
+      const target = await refundTarget(db, pl.orderId, amount);
+      if (!target) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
+      paymentId = target.id;
+    }
+    return refundPayment(pool(db), getRails(), {
+      paymentId,
       amountMinor: amount,
       reason: pl.reason,
       deliveryId: pl.deliveryId ?? null,
       idempotencyKey: `proposal:${row.id}`,
+      proposalId: row.id,
       actor: principal,
-      onCreated: (tx, refund) => recordAudit(tx, { actor: principal, action: "payment.refund", entityType: "payment", entityId: target.id, after: { ...toRefundDto(refund), proposalId: row.id } }),
+      onCreated: async (tx, refund) => {
+        // Serialise creation per proposal: only one live refund, whichever payment each racer picked.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`proposal:${row.id}`}))`);
+        const [other] = await tx.select({ id: refunds.id }).from(refunds).where(and(eq(refunds.proposalId, row.id), ne(refunds.state, "failed"), ne(refunds.id, refund.id))).limit(1);
+        if (other) throw new ApiError(409, "proposal_refund_exists", "This proposal already has a refund");
+        if (!isAdmin) {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`care-cap:${pl.orderId}`}))`);
+          const cap = careRefundCapMinor(refund.currency);
+          if (cap === null) throw new ApiError(422, "refund_cap_unconfigured", `No refund limit is configured for ${refund.currency}; ask an admin`);
+          if ((await creditedOnOrder(tx, pl.orderId, refund.id)) + amount > BigInt(cap)) throw new ApiError(403, "refund_limit_exceeded", capMessage(BigInt(cap)));
+        }
+        await recordAudit(tx, { actor: principal, action: "payment.refund", entityType: "payment", entityId: refund.paymentId, after: { ...toRefundDto(refund), proposalId: row.id } });
+      },
     });
+  };
+  let out;
+  try {
+    try {
+      out = await attempt();
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "proposal_refund_exists")) throw e;
+      out = await attempt(); // lost the race: resume the winner's refund
+    }
   } catch (e) {
     if (e instanceof ApiError && e.status < 500) {
       await pool(db).update(proposals).set({ status: "failed", result: { error: e.code, message: e.message }, updatedAt: new Date() }).where(and(eq(proposals.id, row.id), eq(proposals.status, "approved"))).returning();
@@ -72,9 +110,10 @@ async function executeRefund(db: DbExec, row: Row, principal: Principal): Promis
     throw e;
   }
   const state = out.refund.state;
+  // A still-pending refund keeps the proposal approved: finalizeRefund settles it when the refund settles.
   const [r] = await pool(db)
     .update(proposals)
-    .set({ status: state === "failed" ? "failed" : "executed", result: { refundId: out.refund.id, refundState: state }, updatedAt: new Date() })
+    .set({ ...(state === "pending" ? {} : { status: state === "failed" ? "failed" : "executed" }), result: { refundId: out.refund.id, refundState: state }, updatedAt: new Date() })
     .where(and(eq(proposals.id, row.id), eq(proposals.status, "approved")))
     .returning();
   return r ?? (await load(db, row.id));
@@ -99,8 +138,13 @@ export const proposalRoutes: RouteImpl[] = [
         if (prior.orderId !== payload.orderId || prior.amountMinor !== payload.amountMinor || prior.reason !== payload.reason || prior.deliveryId !== payload.deliveryId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
         return toProposalDto(existing);
       }
-      const [row] = await pool(db).insert(proposals).values({ kind: "refund", payload, proposedByType: p.type, proposedById: p.id, idempotencyKey: input.idempotencyKey }).returning();
-      return toProposalDto(row!);
+      const [row] = await pool(db).insert(proposals).values({ kind: "refund", payload, proposedByType: p.type, proposedById: p.id, idempotencyKey: input.idempotencyKey }).onConflictDoNothing().returning();
+      if (row) return toProposalDto(row);
+      // A concurrent propose with the same key won: return its row (or a conflict if the parameters differ).
+      const [won] = await pool(db).select().from(proposals).where(and(eq(proposals.proposedById, p.id), eq(proposals.idempotencyKey, input.idempotencyKey))).limit(1);
+      const wp = won!.payload as Payload;
+      if (wp.orderId !== payload.orderId || wp.amountMinor !== payload.amountMinor || wp.reason !== payload.reason || wp.deliveryId !== payload.deliveryId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
+      return toProposalDto(won!);
     },
     audit: {
       action: "proposal.create",
@@ -130,6 +174,7 @@ export const proposalRoutes: RouteImpl[] = [
       let row = await load(db, input.id);
       if (row.status === "rejected") throw new ApiError(409, "proposal_rejected", "This proposal was rejected");
       if (row.status === "executed" || row.status === "failed") return toProposalDto(row);
+      if (row.proposedByType === "staff" && row.proposedById === staff.id) throw new ApiError(403, "self_approval", "You cannot approve a proposal you made yourself");
       if (row.status === "pending") {
         const pl = row.payload as Payload;
         // Refuse before changing state: an over-cap or over-payment proposal stays pending for an admin or a reject.
@@ -137,6 +182,8 @@ export const proposalRoutes: RouteImpl[] = [
           const cap = careRefundCapMinor(pl.currency);
           if (cap === null) throw new ApiError(422, "refund_cap_unconfigured", `No refund limit is configured for ${pl.currency}; ask an admin`);
           if (pl.amountMinor > cap) throw new ApiError(403, "refund_limit_exceeded", `Your role can approve up to ${cap} minor units per refund; ask an admin for more`);
+          // Early refusal; the authoritative cumulative check runs under the order lock when the refund row is created.
+          if ((await creditedOnOrder(db, pl.orderId)) + BigInt(pl.amountMinor) > BigInt(cap)) throw new ApiError(403, "refund_limit_exceeded", capMessage(BigInt(cap)));
         }
         if (!(await refundTarget(db, pl.orderId, BigInt(pl.amountMinor)))) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
         const [claimed] = await pool(db)

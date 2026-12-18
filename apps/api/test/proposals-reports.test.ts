@@ -13,6 +13,7 @@ import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { careRefundCapMinor } from "../src/routes/care.js";
+import { RailError } from "../src/payments/rail.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 
@@ -220,10 +221,14 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     expect(m.json().contact.buyer.email).toMatch(/\*/);
     expect(m.json().contact.deliveries[0].street).toBeNull();
     expect(JSON.stringify(m.json().contact)).not.toContain("Maryam Rezaei");
+    expect(JSON.stringify(m.json())).not.toContain("Maryam Rezaei");
+    expect(JSON.stringify(m.json())).not.toContain("Happy birthday");
     const full = await tokenHeaders(["orders:read", "customers:read"]);
     const f = await call("GET", `/v1/ops/orders/${p.order.id}`, full);
     expect(f.json().contact.masked).toBe(false);
     expect(f.json().contact.deliveries[0].recipientName).toBe("Maryam Rezaei");
+    expect(f.json().deliveries[0].recipientName).toBe("Maryam Rezaei");
+    expect(f.json().deliveries[0].giftMessage).toBe("Happy birthday");
     expect(f.json().contact.buyer.email).not.toMatch(/\*/);
     // notes
     const key = idem();
@@ -251,7 +256,9 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     const rep = await call("POST", "/v1/care/issues", p.h, { orderId: p.order.id, category: "other", message: "hello there", idempotencyKey: idem() });
     expect(rep.statusCode).toBe(200);
     expect(await ids(`issue=open`)).toContain(p.order.id);
-    expect(await ids(`buyer=nobody-matches-zzz`)).toHaveLength(0);
+    expect((await call("GET", `/v1/ops/orders?buyer=nobody`, h)).statusCode).toBe(403);
+    const hc = await tokenHeaders(["orders:read", "customers:read"]);
+    expect(((await call("GET", `/v1/ops/orders?buyer=nobody-matches-zzz`, hc)).json().orders as Json[])).toHaveLength(0);
   });
 
   it("proposal flow: token proposes, cannot approve; human approves once; replays are idempotent; caps hold", async () => {
@@ -304,6 +311,88 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     // audit rows
     const [au] = (await db.execute(sql`select count(*)::int as n from audit_log where action in ('proposal.create','proposal.approve','proposal.reject')`)).rows as { n: number }[];
     expect(au!.n).toBeGreaterThanOrEqual(4);
+  });
+
+  /** A paid order plus a second payment of the same amount (captured later), so a refund can land on either. */
+  async function orderWithTwoPayments() {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    await db.execute(sql`insert into payments (intent_id, order_id, rail, provider_payment_id, amount_minor, currency, captured_at)
+      select intent_id, order_id, rail, provider_payment_id || '-second', amount_minor, currency, now() + interval '1 second' from payments where order_id = ${p.order.id}`);
+    const rows = (await db.execute(sql`select id, amount_minor::text as amt from payments where order_id = ${p.order.id} order by captured_at`)).rows as { id: string; amt: string }[];
+    expect(rows).toHaveLength(2);
+    return { p, amount: Number(rows[0]!.amt) };
+  }
+
+  it("a retried approve after a provider 502 resumes the same refund (never a second payment) and settles the proposal", async () => {
+    const { p, amount } = await orderWithTwoPayments();
+    const agent = await tokenHeaders(["orders:read", "orders:write"]);
+    const prop = (await propose(agent, { orderId: p.order.id, amountMinor: amount })).json();
+    fake.failNext("refund", new RailError("transient", "timeout"));
+    const first = await call("POST", `/v1/ops/proposals/${prop.id}/approve`, staffCookie, { idempotencyKey: idem() });
+    expect(first.statusCode).toBe(502);
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+    const retry = await call("POST", `/v1/ops/proposals/${prop.id}/approve`, staffCookie, { idempotencyKey: idem() });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toMatchObject({ status: "executed", result: { refundState: "succeeded" } });
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+  });
+
+  it("a pending refund that settles later (reconciler/webhook path) makes the proposal executed", async () => {
+    const { p, amount } = await orderWithTwoPayments();
+    const agent = await tokenHeaders(["orders:read", "orders:write"]);
+    const prop = (await propose(agent, { orderId: p.order.id, amountMinor: amount })).json();
+    fake.nextRefundPending = true;
+    const first = await call("POST", `/v1/ops/proposals/${prop.id}/approve`, staffCookie, { idempotencyKey: idem() });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().status).toBe("approved");
+    const [r] = await refundRows(p.order.id);
+    expect(r!.state).toBe("pending");
+    const retry = await call("POST", `/v1/ops/proposals/${prop.id}/approve`, staffCookie, { idempotencyKey: idem() });
+    expect(retry.json().status).toBe("executed");
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+  });
+
+  it("concurrent double approve makes exactly one refund", async () => {
+    const { p, amount } = await orderWithTwoPayments();
+    const agent = await tokenHeaders(["orders:read", "orders:write"]);
+    const prop = (await propose(agent, { orderId: p.order.id, amountMinor: amount })).json();
+    const rs = await Promise.all([1, 2, 3].map(() => call("POST", `/v1/ops/proposals/${prop.id}/approve`, staffCookie, { idempotencyKey: idem() })));
+    for (const r of rs) expect([200, 409, 502]).toContain(r.statusCode);
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+    const final = await call("POST", `/v1/ops/proposals/${prop.id}/approve`, staffCookie, { idempotencyKey: idem() });
+    expect(final.json().status).toBe("executed");
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+  });
+
+  it("cumulative cap: two proposals under the cap but over it together; second approve by ops is rejected", async () => {
+    const cap = Number(careRefundCapMinor("USD"));
+    const p = await paidOrder([{ variantId: cheap, qty: Math.ceil((cap * 1.5) / 2500) }]); // payment comfortably above 2 x 0.6 cap
+    const agent = await tokenHeaders(["orders:read", "orders:write"]);
+    const opsStaff = await staffSession(`opscap-${RUN}@example.com`, ["ops"]);
+    const each = Math.floor(cap * 0.6);
+    const a = (await propose(agent, { orderId: p.order.id, amountMinor: each })).json();
+    const b = (await propose(agent, { orderId: p.order.id, amountMinor: each })).json();
+    expect((await call("POST", `/v1/ops/proposals/${a.id}/approve`, opsStaff, { idempotencyKey: idem() })).statusCode).toBe(200);
+    const second = await call("POST", `/v1/ops/proposals/${b.id}/approve`, opsStaff, { idempotencyKey: idem() });
+    expect(second.statusCode).toBe(403);
+    expect(second.json().code).toBe("refund_limit_exceeded");
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+  });
+
+  it("staff cannot approve their own proposal; concurrent propose with one key yields one proposal", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const me = await staffSession(`selfprop-${RUN}@example.com`, ["admin"]);
+    const mine = await propose(me, { orderId: p.order.id, amountMinor: 100 });
+    expect(mine.statusCode).toBe(200);
+    const denied = await call("POST", `/v1/ops/proposals/${mine.json().id}/approve`, me, { idempotencyKey: idem() });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().code).toBe("self_approval");
+    expect((await call("POST", `/v1/ops/proposals/${mine.json().id}/approve`, staffCookie, { idempotencyKey: idem() })).statusCode).toBe(200);
+    const agent = await tokenHeaders(["orders:read", "orders:write"]);
+    const key = idem();
+    const rs = await Promise.all([1, 2, 3].map(() => propose(agent, { orderId: p.order.id, amountMinor: 50 }, key)));
+    for (const r of rs) expect(r.statusCode).toBe(200);
+    expect(new Set(rs.map((r) => r.json().id)).size).toBe(1);
   });
 
   it("reports: daily ops shape and sums, pnl per currency, whitelisted metrics", async () => {

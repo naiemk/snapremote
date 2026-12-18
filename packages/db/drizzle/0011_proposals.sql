@@ -26,9 +26,11 @@ CREATE TABLE "proposals" (
 	CONSTRAINT "proposals_status_chk" CHECK ("proposals"."status" in ('pending','approved','rejected','executed','failed'))
 );
 --> statement-breakpoint
+ALTER TABLE "refunds" ADD COLUMN "proposal_id" uuid;--> statement-breakpoint
 ALTER TABLE "order_notes" ADD CONSTRAINT "order_notes_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "proposals" ADD CONSTRAINT "proposals_decided_by_users_id_fk" FOREIGN KEY ("decided_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "order_notes_order_idx" ON "order_notes" USING btree ("order_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "order_notes_idem_uq" ON "order_notes" USING btree ("order_id","author_id","idempotency_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "proposals_proposer_idem_uq" ON "proposals" USING btree ("proposed_by_id","idempotency_key");--> statement-breakpoint
-CREATE INDEX "proposals_status_idx" ON "proposals" USING btree ("status","created_at");
+CREATE INDEX "proposals_status_idx" ON "proposals" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "refunds_proposal_idx" ON "refunds" USING btree ("proposal_id");

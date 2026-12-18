@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
-import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, refunds, type Db } from "@snapremote/db";
+import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, proposals, refunds, type Db } from "@snapremote/db";
 import { money, type Money } from "@snapremote/money";
 import { recordAudit, type DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -259,6 +259,8 @@ export interface RefundArgs {
   actor?: Principal | null;
   /** Marks the refund as a support credit for this care issue. */
   careIssueId?: string | null;
+  /** Marks the refund as the execution of this approved proposal. */
+  proposalId?: string | null;
   /** Runs inside the transaction that creates the pending refund row (the audit row is written here). Not called on replays. */
   onCreated?: (tx: Tx, refund: RefundRow) => Promise<void>;
 }
@@ -321,6 +323,7 @@ export async function refundPayment(db: Db, rails: Rails, a: RefundArgs): Promis
         reason,
         idempotencyKey: key,
         careIssueId: a.careIssueId ?? null,
+        proposalId: a.proposalId ?? null,
         attemptAt: sql`now()`, // the creator holds the lease
         createdBy: a.actor?.type === "staff" ? a.actor.id : null,
       })
@@ -482,6 +485,13 @@ export async function finalizeRefund(tx: Tx, refund: RefundRow, to: "succeeded" 
     .set({ state: to, providerRefundId: providerRefundId ?? refund.providerRefundId, updatedAt: new Date() })
     .where(eq(refunds.id, refund.id))
     .returning();
+  // A refund that executes an approved proposal settles it (also when the reconciler or a webhook settles it later).
+  if (updated!.proposalId && to !== "pending") {
+    await tx
+      .update(proposals)
+      .set({ status: to === "succeeded" ? "executed" : "failed", result: { refundId: refund.id, refundState: to }, updatedAt: new Date() })
+      .where(and(eq(proposals.id, updated!.proposalId), eq(proposals.status, "approved")));
+  }
   if (to !== "succeeded") return updated!;
 
   const [order] = await tx.select().from(orders).where(eq(orders.id, refund.orderId)).for("update");
