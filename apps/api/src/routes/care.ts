@@ -342,7 +342,9 @@ export const careRoutes: RouteImpl[] = [
         .returning({ id: careIssues.id });
       if (claimed.length === 0) throw new ApiError(409, "issue_resolved", "Issue is already resolved or being resolved by someone else");
       const release = () =>
-        pool.update(careIssues).set({ resolutionKey: null }).where(and(eq(careIssues.id, row.id), ne(careIssues.status, "resolved"), eq(careIssues.resolutionKey, input.idempotencyKey)));
+        pool.update(careIssues).set({ resolutionKey: null }).where(and(eq(careIssues.id, row.id), ne(careIssues.status, "resolved"), eq(careIssues.resolutionKey, input.idempotencyKey),
+          // Keep the claim while any non-failed refund exists for this issue (e.g. 502 refund_pending: money may be out).
+          sql`not exists (select 1 from ${refunds} where ${refunds.careIssueId} = ${row.id} and ${refunds.state} <> 'failed')`));
 
       try {
         if (input.resolution === "refund") {
