@@ -122,17 +122,18 @@ export function scoreName(subjectTokens: readonly string[], entryTokens: readonl
  */
 export function scoreBoth(subjectTokens: readonly string[], entryTokens: readonly string[]): number {
   const fwd = scoreName(subjectTokens, entryTokens);
-  const rev = subjectTokens.length >= 2 ? scoreName(entryTokens, subjectTokens) : 0;
+  // ...and must cover more than half of the entry's tokens ("Ali Mohammadi" is not a hit on a four-token entry that contains both).
+  const rev = subjectTokens.length >= 2 && subjectTokens.length * 2 > entryTokens.length ? scoreName(entryTokens, subjectTokens) : 0;
   return Math.max(fwd, rev);
 }
 
-/** The best entry at or above the threshold, or null. Run it on candidates only (see the SQL prefilter in the service). */
+/** The best entry at or above the threshold (entry tokens are derived from `entry.name` here, not the stored `normalized`, which may predate tokenizer changes), or null. Run it on candidates only (see the SQL prefilter in the service). */
 export function bestMatch(name: string, entries: readonly ListEntry[], threshold = MATCH_THRESHOLD): Match | null {
   const subject = nameTokens(name);
   if (subject.join("").length < 3) return null;
   let best: Match | null = null;
   for (const entry of entries) {
-    const score = scoreBoth(subject, entry.normalized.split(" ").filter(Boolean));
+    const score = scoreBoth(subject, nameTokens(entry.name));
     if (score >= threshold && (!best || score > best.score)) best = { entry, score };
   }
   return best;

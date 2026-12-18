@@ -9,6 +9,19 @@ const minor = z.number().int().nonnegative().safe();
 /** Amounts in minor units, per ISO currency code. */
 const perCurrency = z.record(z.string().regex(/^[A-Z]{3}$/), minor);
 
+/**
+ * The limits form edits USD only: other currencies already in `prev` are kept, a blank USD field clears USD alone, and anything else must be
+ * a whole number of cents (throws otherwise; `label` names the field in the message).
+ */
+export function mergeUsdLimit(prev: Record<string, number> | undefined, raw: string | null | undefined, label = "limit"): Record<string, number> {
+  const rest = Object.fromEntries(Object.entries(prev ?? {}).filter(([cur]) => cur !== "USD"));
+  const text = (raw ?? "").trim();
+  if (!text) return rest;
+  const n = Number(text);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${label}: whole number of cents`);
+  return { ...rest, USD: n };
+}
+
 // ---- sanctions screening (cmp-01) -----------------------------------------------------------------------------
 export const SCREENING_STATUSES = ["open", "cleared", "confirmed"] as const;
 export const screeningStatusSchema = z.enum(SCREENING_STATUSES);

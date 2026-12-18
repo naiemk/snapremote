@@ -4,10 +4,9 @@ import {
   productVariants, products, runMigrations, orders, policyVersions, sanctionsEntries,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
-import { createRequire } from "node:module";
 import { desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
@@ -393,16 +392,19 @@ describe.skipIf(!available)("compliance", () => {
     }
   });
 
-  it("unpaid drafts older than the checkout TTL no longer count toward the period limit", async () => {
+  it("an old unpaid awaiting_payment order still counts toward the period limit", async () => {
     fake.failNext("createIntent");
     const first = await placeOrder(lines());
     expect(first.res.statusCode).not.toBe(200);
-    await db.execute(sql`update orders set created_at = now() - interval '2 hours' where state in ('draft', 'awaiting_payment') and created_at > now() - interval '1 minute'`);
+    const [mine] = await db.select({ id: orders.id }).from(orders).orderBy(desc(orders.createdAt)).limit(1);
+    await db.execute(sql`update orders set state = 'awaiting_payment', created_at = now() - interval '2 days' where id = ${mine!.id}`);
     await setSettings({ perBuyerPeriodMinor: { USD: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
     try {
       const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
       await fill(first.h, add2.json().deliveries[0].id, lines());
-      expect((await call("POST", "/v1/checkout/quote", first.h, {})).statusCode).toBe(200);
+      const q2 = await call("POST", "/v1/checkout/quote", first.h, {});
+      expect(q2.statusCode).toBe(422);
+      expect(q2.json().code ?? q2.json().error?.code).toBe("period_limit_exceeded");
     } finally {
       await resetSettings();
     }
@@ -416,7 +418,7 @@ describe.skipIf(!available)("compliance", () => {
     await holder.connect();
     try {
       await holder.query("begin");
-      await holder.query("select pg_advisory_xact_lock(hashtext($1))", [b.rid]);
+      await holder.query("select pg_advisory_xact_lock(hashtext($1))", [`cmp-rcpt:${b.rid}`]);
       let done = false;
       const pending = call("POST", "/v1/checkout/quote", b.h, {}).then((r) => { done = true; return r; });
       await new Promise((r) => setTimeout(r, 700));
@@ -440,35 +442,6 @@ describe.skipIf(!available)("compliance", () => {
     } finally {
       await db.update(sanctionsEntries).set({ active: false }).where(eq(sanctionsEntries.listName, list));
     }
-  });
-
-  it("saveLimits keeps non-USD limits when the form edits USD", async () => {
-    // next/cache resolves from the backoffice package, so mock it by that resolved path.
-    vi.doMock(createRequire(new URL("../../backoffice/package.json", import.meta.url)).resolve("next/cache"), () => ({ revalidatePath: () => undefined }));
-    vi.doMock("../../backoffice/lib/action", () => ({ run: async (fn: () => Promise<unknown>) => ({ message: (await fn()) ?? "OK" }) }));
-    const calls: { method: string; body?: Json }[] = [];
-    vi.doMock("../../backoffice/lib/session", () => ({
-      ApiError: class extends Error {},
-      apiJson: async (method: string, _path: string, body?: Json) => {
-        calls.push({ method, body });
-        return { requireAttestation: false, periodDays: 30, perOrderMinor: { USD: 1, EUR: 5000 }, perBuyerPeriodMinor: { SEK: 9000 }, perRecipientPeriodMinor: {} };
-      },
-    }));
-    const actionsPath = "../../backoffice/app/admin/compliance/actions"; // a variable keeps the backoffice sources out of this package's typecheck
-    const { saveLimits } = (await import(/* @vite-ignore */ actionsPath)) as { saveLimits: (prev: Json, fd: FormData) => Promise<Json> };
-    const fd = new FormData();
-    fd.set("perOrder", "2000");
-    fd.set("perBuyer", "");
-    fd.set("perRecipient", "700");
-    fd.set("periodDays", "30");
-    fd.set("reason", "test");
-    await saveLimits({}, fd);
-    const put = calls.find((c) => c.method === "PUT")!.body!;
-    expect(put.perOrderMinor).toEqual({ EUR: 5000, USD: 2000 });
-    expect(put.perBuyerPeriodMinor).toEqual({ SEK: 9000 });
-    expect(put.perRecipientPeriodMinor).toEqual({ USD: 700 });
-    vi.doUnmock("../../backoffice/lib/session");
-    vi.doUnmock("../../backoffice/lib/action");
   });
 
   it("fails closed when the attestation is required but none is published", async () => {

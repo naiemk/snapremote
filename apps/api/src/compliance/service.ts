@@ -4,7 +4,6 @@ import type { ComplianceSettings, GateChecklist, LiveModeDto } from "@snapremote
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
-import { QUOTE_TTL_MS } from "../orders/service.js";
 import { notifyHeldOrderReleased } from "../subscriptions/service.js";
 import { bestMatch, nameTokens, normalizeName, skeleton, type ListEntry } from "./match.js";
 
@@ -34,11 +33,6 @@ export async function currentPolicies(db: Pick<DbExec, "select">) {
 // ---- checkout rules (cmp-02) --------------------------------------------------------------------------------------
 /** Every other state counts toward the limits, drafts included: an order is committed before payment starts and a failed rail leaves it a draft that can still be paid later. */
 const INACTIVE_STATES = ["cancelled", "expired", "refunded"] as const;
-
-/** Unpaid draft/pending orders older than the checkout TTL are abandoned: they no longer count toward period limits. */
-function countsTowardLimits(cutoff: Date) {
-  return sql`(${orders.state} not in ('draft', 'awaiting_payment') or ${orders.createdAt} >= ${cutoff})`;
-}
 
 export interface CheckoutBody {
   currency: string;
@@ -72,15 +66,14 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
   const perOrder = s.perOrderMinor[cur];
   if (perOrder !== undefined && body.totalMinor > perOrder) throw new ApiError(422, "order_limit_exceeded", "This order is above the maximum order amount");
   const since = new Date(Date.now() - s.periodDays * 86_400_000);
-  const live = countsTowardLimits(new Date(Date.now() - QUOTE_TTL_MS));
   const buyerCap = s.perBuyerPeriodMinor[cur];
   if (buyerCap !== undefined) {
     // Serialise this buyer's checkouts until the order insert commits, so concurrent checkouts cannot both pass the sum.
-    await db.execute(sql`select pg_advisory_xact_lock(hashtext(${uid}))`);
+    await db.execute(sql`select pg_advisory_xact_lock(hashtext(${"cmp-buyer:" + uid}))`);
     const [r] = await db
       .select({ sum: sql<string>`coalesce(sum(${orders.totalMinor}), 0)` })
       .from(orders)
-      .where(and(eq(orders.userId, uid), eq(orders.currency, cur), gte(orders.createdAt, since), notInArray(orders.state, [...INACTIVE_STATES]), live));
+      .where(and(eq(orders.userId, uid), eq(orders.currency, cur), gte(orders.createdAt, since), notInArray(orders.state, [...INACTIVE_STATES])));
     if (BigInt(r?.sum ?? "0") + BigInt(body.totalMinor) > BigInt(buyerCap)) throw new ApiError(422, "period_limit_exceeded", "This order would exceed your spending limit for the period");
   }
   const recCap = s.perRecipientPeriodMinor[cur];
@@ -91,14 +84,14 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
       if (rid) want.set(rid, (want.get(rid) ?? 0) + d.subtotalMinor + d.deliveryFeeMinor);
     }
     // Same lock order for everyone (buyer first, then recipients sorted), so concurrent checkouts cannot deadlock.
-    for (const rid of [...want.keys()].sort()) await db.execute(sql`select pg_advisory_xact_lock(hashtext(${rid}))`);
+    for (const rid of [...want.keys()].sort()) await db.execute(sql`select pg_advisory_xact_lock(hashtext(${"cmp-rcpt:" + rid}))`);
     for (const [rid, add] of want) {
       const [r] = await db
         .select({ sum: sql<string>`coalesce(sum(${orderItems.lineTotalMinor}), 0)` })
         .from(orderItems)
         .innerJoin(deliveries, eq(deliveries.id, orderItems.deliveryId))
         .innerJoin(orders, eq(orders.id, deliveries.orderId))
-        .where(and(eq(deliveries.recipientId, rid), eq(orders.currency, cur), gte(orders.createdAt, since), notInArray(orders.state, [...INACTIVE_STATES]), live));
+        .where(and(eq(deliveries.recipientId, rid), eq(orders.currency, cur), gte(orders.createdAt, since), notInArray(orders.state, [...INACTIVE_STATES])));
       if (BigInt(r?.sum ?? "0") + BigInt(add) > BigInt(recCap)) throw new ApiError(422, "recipient_limit_exceeded", "This recipient would receive more than the limit for the period");
     }
   }
@@ -109,15 +102,17 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
 async function candidateEntries(tx: DbExec, name: string): Promise<ListEntry[]> {
   const all = nameTokens(name);
   const toks = [...new Set(all.map(skeleton).filter((t) => t.length >= 2))];
-  // Tokens whose skeleton is too short for trigrams must be spelled the same: match them by token equality instead.
+  // Tokens whose skeleton is too short for trigrams must be spelled the same: match them by token equality in a separate query (expression GIN index).
   const shorts = [...new Set(all.filter((t) => t.length >= 2 && skeleton(t).length < 2))];
-  if (!toks.length && !shorts.length) return [];
-  const any = sql.join(
-    [...toks.map((t) => sql`${t} <% ${sanctionsEntries.skeleton}`), ...shorts.map((t) => sql`${t} = any(string_to_array(${sanctionsEntries.normalized}, ' '))`)],
-    sql` or `,
-  );
-  const rows = await tx.select().from(sanctionsEntries).where(and(eq(sanctionsEntries.active, true), sql`(${any})`));
-  return rows.map((e) => ({ id: e.id, name: e.name, normalized: e.normalized, listName: e.listName }));
+  const rows: (typeof sanctionsEntries.$inferSelect)[] = [];
+  if (toks.length) {
+    const any = sql.join(toks.map((t) => sql`${t} <% ${sanctionsEntries.skeleton}`), sql` or `);
+    rows.push(...(await tx.select().from(sanctionsEntries).where(and(eq(sanctionsEntries.active, true), sql`(${any})`))));
+  }
+  for (const t of shorts) {
+    rows.push(...(await tx.select().from(sanctionsEntries).where(and(eq(sanctionsEntries.active, true), sql`string_to_array(${sanctionsEntries.normalized}, ' ') @> array[${t}]::text[]`))));
+  }
+  return [...new Map(rows.map((e) => [e.id, e])).values()].map((e) => ({ id: e.id, name: e.name, normalized: e.normalized, listName: e.listName }));
 }
 
 /**
@@ -159,7 +154,7 @@ export async function screenOrder(tx: DbExec, order: { id: string; userId: strin
 export async function refreshHold(tx: DbExec, orderId: string): Promise<boolean> {
   const [r] = await tx.select({ n: sql<number>`count(*)::int` }).from(screeningChecks).where(and(eq(screeningChecks.orderId, orderId), inArray(screeningChecks.status, ["open", "confirmed"])));
   const hold = (r?.n ?? 0) > 0;
-  const [was] = await tx.select({ hold: orders.complianceHold }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  const [was] = await tx.select({ hold: orders.complianceHold }).from(orders).where(eq(orders.id, orderId)).limit(1).for("update");
   await tx.update(orders).set({ complianceHold: hold }).where(eq(orders.id, orderId));
   // Released while waiting for payment: the pay link the subscription flow withheld goes out now.
   if (was?.hold && !hold) await notifyHeldOrderReleased(tx, orderId);
