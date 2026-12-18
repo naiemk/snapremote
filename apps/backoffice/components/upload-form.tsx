@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { Button } from "@snapremote/ui"
 
 /** Posts a file form to the host's /upload route handler (not a server action, so no global body limit). */
-export function UploadForm({ submit, children }: { submit: string; children: ReactNode }) {
+export function UploadForm({ submit, children, action = "/upload" }: { submit: string; children: ReactNode; action?: string }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<{ error?: string; message?: string } | null>(null)
@@ -15,7 +15,7 @@ export function UploadForm({ submit, children }: { submit: string; children: Rea
         e.preventDefault()
         setBusy(true)
         try {
-          const r = await fetch("/upload", { method: "POST", body: new FormData(e.currentTarget) })
+          const r = await fetch(action, { method: "POST", body: new FormData(e.currentTarget) })
           const j = (await r.json().catch(() => ({}))) as { error?: string; message?: string }
           setRes(r.ok ? { message: j.message ?? "OK" } : { error: j.error ?? `Error ${r.status}` })
           if (r.ok) router.refresh()

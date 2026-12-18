@@ -21,7 +21,7 @@ async function uploadMedia(file: File, extra: Record<string, string>): Promise<{
 }
 
 /** Upload endpoint for files: the session is checked and the size capped before the body is read. */
-export async function handleUpload(req: Request, kind: "pod" | "image"): Promise<Response> {
+export async function handleUpload(req: Request, kind: "pod" | "image" | "dispute"): Promise<Response> {
   if (!(await hasSessionCookie()) && !devToken()) return fail(401, "Sign in required")
   const len = Number(req.headers.get("content-length") ?? "0")
   if (!len || len > MAX + 64 * 1024) return fail(413, "File too large (max 12 MB)")
@@ -37,6 +37,15 @@ export async function handleUpload(req: Request, kind: "pod" | "image"): Promise
       const name = text(fd, "recipientName")
       await apiJson("POST", `/v1/fulfillment/deliveries/${deliveryId}/pod`, { photoMediaId: media.id, ...(name ? { recipientName: name } : {}) })
       revalidatePath(`/ops/orders/${text(fd, "orderId")}`)
+    } else if (kind === "dispute") {
+      const id = text(fd, "id")
+      if (!UUID.test(id)) return fail(400, "Bad dispute id")
+      const evKind = text(fd, "kind")
+      const media = await uploadMedia(file, { alt: JSON.stringify({ en: `Dispute evidence ${id}` }) })
+      const note = text(fd, "note")
+      const key = text(fd, "idempotencyKey") || crypto.randomUUID()
+      await apiJson("POST", `/v1/disputes/${id}/evidence`, { kind: evKind, mediaId: media.id, ...(note ? { note } : {}), idempotencyKey: key }, { "idempotency-key": key })
+      revalidatePath(`/admin/disputes/${id}`)
     } else {
       const id = text(fd, "id")
       if (!UUID.test(id)) return fail(400, "Bad product id")

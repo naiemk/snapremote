@@ -1455,3 +1455,64 @@ export const notificationPreferences = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.channel, t.event] })],
 );
+
+// ============================================================================
+// Disputes (chargebacks) and the evidence we attach to them. Opened by a rail
+// webhook; the held amount sits in ledger account 1400 until won or lost.
+// ============================================================================
+export const DISPUTE_STATES = ["open", "evidence_submitted", "won", "lost", "accepted"] as const;
+export const DISPUTE_EVIDENCE_KINDS = ["receipt", "pod_photo", "recipient_confirmation", "gift_message", "other"] as const;
+
+export const disputes = pgTable(
+  "disputes",
+  {
+    id: id(),
+    rail: paymentRail("rail").notNull(),
+    providerDisputeId: text("provider_dispute_id").notNull(),
+    paymentId: uuid("payment_id").references(() => payments.id),
+    orderId: uuid("order_id").references(() => orders.id),
+    currency: currency(),
+    amountMinor: money("amount_minor"),
+    feeMinor: bigint("fee_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    reason: text("reason"),
+    state: text("state").notNull().default("open"),
+    responseDueAt: ts("response_due_at"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+    outcome: text("outcome"),
+    /** Part of the amount lost on resolution (null until resolved); the rest is released. */
+    lostMinor: bigint("lost_minor", { mode: "bigint" }),
+    /** Why a person must look: no_payment, currency_mismatch, amount_exceeds_payment, resolution_conflict, unknown_outcome, invalid_outcome_amount. */
+    flag: text("flag"),
+    raw: jsonb("raw"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("disputes_rail_provider_uq").on(t.rail, t.providerDisputeId),
+    index("disputes_state_idx").on(t.state, t.responseDueAt),
+    index("disputes_order_idx").on(t.orderId),
+    currencyChk("disputes", t.currency),
+    check("disputes_state_chk", sql`${t.state} in ('open','evidence_submitted','won','lost','accepted')`),
+    check("disputes_amount_chk", sql`${t.amountMinor} > 0 and ${t.feeMinor} >= 0`),
+  ],
+);
+
+export const disputeEvidence = pgTable(
+  "dispute_evidence",
+  {
+    id: id(),
+    disputeId: uuid("dispute_id").notNull().references(() => disputes.id),
+    kind: text("kind").notNull(),
+    mediaId: uuid("media_id").references(() => media.id),
+    note: text("note"),
+    createdBy: uuid("created_by").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("dispute_evidence_idem_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    index("dispute_evidence_dispute_idx").on(t.disputeId, t.createdAt),
+    check("dispute_evidence_kind_chk", sql`${t.kind} in ('receipt','pod_photo','recipient_confirmation','gift_message','other')`),
+  ],
+);

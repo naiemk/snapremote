@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { cryptoInvoices, orders, paymentIntents, walletPromoLots, walletTransactions, wallets, type Db } from "@snapremote/db";
 import { money } from "@snapremote/money";
+import { assertNoBlockingDispute } from "../disputes/service.js";
 import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -139,6 +140,7 @@ export async function issueWalletCredit(db: Db, a: IssueCreditArgs): Promise<Iss
       if (!o || o.userId !== a.userId || o.currency !== a.currency) throw new ApiError(400, "invalid_order", "Order does not belong to this customer or uses another currency");
       // Serialises with refund/credit caps on the same order (same lock name the care and proposal paths use).
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`care-cap:${a.orderId}`}))`);
+      await assertNoBlockingDispute(tx, { orderId: a.orderId });
     }
     const [prior] = await tx.select().from(walletTransactions).where(eq(walletTransactions.postingKey, postingKey)).limit(1);
     if (prior) {

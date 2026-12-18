@@ -99,6 +99,24 @@ export type WebhookEvent =
       raw: unknown;
     }
   | {
+      /** A chargeback/dispute opened, changed or resolved. Applied idempotently by the disputes service. */
+      kind: "dispute_update";
+      eventId: string;
+      providerDisputeId: string;
+      /** The capture the dispute is about, when the provider names it. */
+      providerPaymentId: string | null;
+      event: "opened" | "updated" | "resolved_won" | "resolved_lost" | "resolved_unknown";
+      amount: Money;
+      /** Part of the amount the buyer keeps (PayPal dispute_outcome.amount_refunded); null when the provider gives none. */
+      lostAmount: Money | null;
+      /** The provider's outcome code on a resolution, for the audit trail. */
+      outcomeCode: string | null;
+      fee: Money | null;
+      reason: string | null;
+      responseDueAt: Date | null;
+      raw: unknown;
+    }
+  | {
       /** The provider took the money back (reversal, denial, dispute loss). Flagged for finance. */
       kind: "capture_reversed";
       eventId: string;

@@ -123,7 +123,7 @@ export const cfoDashboardRoute = defineRoute({
     compare: z.object({ mode: z.enum(CFO_COMPARES), from: day, to: day }).nullable(),
     /** Row 1. */
     tiles: z.array(cfoTileSchema),
-    /** Disputes are not tracked yet (no disputes table): the tile is always 0 until the disputes work lands. */
+    /** True: the open_disputes tile counts real disputes (open or evidence submitted at each day end). */
     disputesTracked: z.boolean(),
     /** Row 2. Weeks start on Monday (UTC); partial weeks at the window edges are included as is. */
     weekly: z.array(z.object({ weekStart: day, revenueMinor: minor, cogsMinor: minor, grossMarginMinor: minor, gmBps: bps })),

@@ -108,7 +108,7 @@ describe.skipIf(!available)("CFO dashboard and exports", () => {
     expect(tile("contribution_per_order")).toMatchObject({ value: 1_350, compare: 400 });
     expect(tile("wallet_liability").value).toBe(5_000);
     expect(tile("open_disputes").value).toBe(0);
-    expect(d.disputesTracked).toBe(false);
+    expect(d.disputesTracked).toBe(true);
     expect(tile("net_revenue").sparkline).toHaveLength(10);
     expect(d.waterfall.contributionMinor).toBe(1_350);
     expect(d.weekly.reduce((s: number, w: { revenueMinor: number }) => s + w.revenueMinor, 0)).toBe(4_000);

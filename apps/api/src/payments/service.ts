@@ -9,6 +9,7 @@ import { captureEntry, feeEntry, recognitionEntry, refundEntry } from "../ledger
 import type { FastifyBaseLogger } from "fastify";
 import type { Principal } from "../auth/principal.js";
 import { releaseToFulfilment } from "../orders/machine.js";
+import { applyDisputeEvent, assertNoBlockingDispute } from "../disputes/service.js";
 import { applyWalletMove } from "../wallet/core.js";
 import { creditTopup, findTopupByProviderId } from "../wallet/topup.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
@@ -433,6 +434,7 @@ export async function refundPayment(db: Db, rails: Rails, a: RefundArgs): Promis
       }
       return { refund: prior, created: false };
     }
+    await assertNoBlockingDispute(tx, { orderId: payment.orderId, paymentId: payment.id });
     const already = await refundedSoFar(tx, payment.id);
     if (already + a.amountMinor > payment.amountMinor) {
       throw new ApiError(409, "refund_exceeds_payment", `Refundable amount is ${payment.amountMinor - already}`);
@@ -754,7 +756,7 @@ export async function postRevenueRecognition(tx: Tx, deliveryId: string): Promis
 
 // ---- webhooks -----------------------------------------------------------------------
 
-export type WebhookResult = "captured" | "replayed" | "refund_updated" | "refund_recorded" | "ignored" | "flagged";
+export type WebhookResult = "captured" | "replayed" | "refund_updated" | "refund_recorded" | "dispute_updated" | "ignored" | "flagged";
 
 /** A verified event we cannot (or must not) apply: warn, leave an audit row for finance, acknowledge with 200. */
 async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: WebhookEvent, reason: string, extra: Record<string, unknown> = {}): Promise<WebhookResult> {
@@ -785,6 +787,11 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
     return result === "captured" || result === "credited" ? "captured" : "replayed";
   }
   if (ev.kind === "unparsed") return flag(db, log, rail, ev, ev.reason, { type: ev.type });
+  if (ev.kind === "dispute_update") {
+    const r = await applyDisputeEvent(db, rail, ev);
+    if (r === "flagged") return flag(db, log, rail, ev, "dispute event not applied", { providerDisputeId: ev.providerDisputeId, event: ev.event });
+    return r === "replayed" ? "replayed" : "dispute_updated";
+  }
   if (ev.kind === "capture_reversed") {
     // payments rows are immutable and have no state column (no migration in this change): record it for finance.
     // TODO(STATUS.md): reverse the ledger and mark the payment once disputes/reversals get a state.
