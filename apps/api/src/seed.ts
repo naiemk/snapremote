@@ -1,4 +1,4 @@
-import { accounts, categories, priceLists, prices, productCountries, productTranslations, productVariants, products, staffRoles, users, type Db } from "@snapremote/db";
+import { accounts, categories, deliveryDays, deliveryWindows, serviceAreas, priceLists, prices, productCountries, productTranslations, productVariants, products, staffRoles, users, type Db } from "@snapremote/db";
 import { hashPassword } from "better-auth/crypto";
 import { count, eq, sql } from "drizzle-orm";
 
@@ -99,6 +99,34 @@ export async function seedDemoCatalog(db: Db): Promise<"seeded" | "skipped"> {
       .update(priceLists)
       .set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` })
       .where(eq(priceLists.id, pl!.id));
+  });
+  return "seeded";
+}
+
+const SEED_AREAS = [
+  { countryCode: "US", slug: "us-all", timezone: "America/Chicago", name: { en: "United States" } },
+  { countryCode: "CA", slug: "ca-all", timezone: "America/Toronto", name: { en: "Canada" } },
+  { countryCode: "SE", slug: "se-all", timezone: "Europe/Stockholm", name: { en: "Sweden", sv: "Sverige" } },
+  { countryCode: "AE", slug: "ae-all", timezone: "Asia/Dubai", name: { en: "United Arab Emirates" } },
+  { countryCode: "TR", slug: "tr-all", timezone: "Europe/Istanbul", name: { en: "Turkey", tr: "Türkiye" } },
+];
+
+/**
+ * Dev-only demo service areas: one country-wide area (no polygon) per pilot market, with
+ * Monday to Saturday delivery days and two windows. Iran gets none. No-op when any area exists.
+ */
+export async function seedDemoAreas(db: Db): Promise<"seeded" | "skipped"> {
+  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(serviceAreas);
+  if (n > 0) return "skipped";
+  await db.transaction(async (tx) => {
+    for (const a of SEED_AREAS) {
+      const [area] = await tx.insert(serviceAreas).values(a).returning({ id: serviceAreas.id });
+      await tx.insert(deliveryDays).values([1, 2, 3, 4, 5, 6].map((weekday) => ({ serviceAreaId: area!.id, weekday, cutoffTime: "12:00", leadDays: 1 })));
+      await tx.insert(deliveryWindows).values([
+        { serviceAreaId: area!.id, label: "09:00-13:00", startsAt: "09:00", endsAt: "13:00" },
+        { serviceAreaId: area!.id, label: "14:00-18:00", startsAt: "14:00", endsAt: "18:00" },
+      ]);
+    }
   });
   return "seeded";
 }
