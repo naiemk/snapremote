@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { buyPaidOrder, SHOP } from "./helpers/checkout.js"
+import { acceptPoliciesAndPay, buyPaidOrder, SHOP } from "./helpers/checkout.js"
 
 const REQUIRE = process.env.E2E_REQUIRE === "1"
 /** Skip, or fail when E2E_REQUIRE=1 (CI against a prepared box must not pass by skipping). */
@@ -46,7 +46,7 @@ test("buyer subscribes from the cart and manages it", async ({ browser }) => {
   expect(nextDate).not.toBe(cartDate)
   await page.goto(`${SHOP}/checkout?lang=en`)
   await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
-  await page.getByTestId("pay").click()
+  await acceptPoliciesAndPay(page)
   await page.getByTestId("fake-approve").click()
   await expect(page.getByTestId("order")).toBeVisible({ timeout: 20_000 })
   const list = ((await (await ctx.request.get(`${SHOP}/v1/orders`)).json()) as { orders: { id: string }[] }).orders
