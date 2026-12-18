@@ -33,19 +33,18 @@ test("staff sign-in, claim, advance, POD, delivered", async ({ page }) => {
   await page.locator('button[type="submit"]').click()
   await page.locator('input[name="code"]').fill(totp(secret!))
   await page.locator('button[type="submit"]').click()
-  await expect(page.getByTestId("staff-email")).toBeVisible()
+  await expect(page.getByTestId("staff-email")).toBeAttached() // hidden below sm; present when signed in
 
+  // Only unclaimed paid deliveries; earlier runs leave delivered/cancelled ones on the board.
+  await page.goto(`${ops}/?taskState=open`)
   await page.getByTestId("queue-row").first().click()
   const card = page.getByTestId("delivery-card").first()
   await card.getByRole("button", { name: /claim|ta$/i }).first().click()
-  // advance through allowed transitions until out_for_delivery, then POD
-  for (let i = 0; i < 5; i++) {
-    const state = await card.getByTestId("delivery-state").textContent()
-    if (/out for delivery/i.test(state ?? "")) break
-    const sel = card.locator('select[name="to"]')
-    await sel.selectOption({ index: 1 })
+  // Forward path only (to_place → placed_with_vendor → out_for_delivery); never pick by index, it can be "cancelled".
+  for (const to of ["placed_with_vendor", "out_for_delivery"]) {
+    await card.locator('select[name="to"]').selectOption(to)
     await card.getByRole("button", { name: /advance|move/i }).first().click()
-    await page.waitForLoadState("networkidle")
+    await expect(card.getByTestId("delivery-state")).toContainText(to === "out_for_delivery" ? /out for delivery/i : /placed/i)
   }
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")
   await card.locator('input[type="file"]').setInputFiles({ name: "pod.png", mimeType: "image/png", buffer: png })

@@ -40,6 +40,8 @@ services:
       TRUSTED_ORIGINS: "https://shop.snapremote.57-131-150-182.sslip.io,https://admin.snapremote.57-131-150-182.sslip.io,https://ops.snapremote.57-131-150-182.sslip.io"
       NODE_OPTIONS: --max-old-space-size=200
     command: ["sh", "-c", "node dist/migrate.js && node dist/main.js"]
+    # Run as the host user that owns ./uploads (the image's node user is 1000), or uploads fail with EACCES.
+    user: "${HOST_UID:-1001}:${HOST_GID:-1001}"
     volumes:
       - ./uploads:/data/uploads
     networks: [internal, vps-edge]
