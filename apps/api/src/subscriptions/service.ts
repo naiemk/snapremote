@@ -401,6 +401,16 @@ async function notifyAwaitingPayment(tx: Tx, sub: Sub, cycle: Cycle, orderId: st
   });
 }
 
+/** A compliance hold was lifted: if the order came from a subscription cycle and still awaits payment, send the pay link that was withheld. */
+export async function notifyHeldOrderReleased(tx: DbExec, orderId: string): Promise<void> {
+  const [o] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!o || (o.state !== "awaiting_payment" && o.state !== "draft")) return;
+  const [c] = await tx.select().from(subscriptionCycles).where(and(eq(subscriptionCycles.orderId, orderId), eq(subscriptionCycles.paymentState, "awaiting_payment"))).limit(1);
+  if (!c) return;
+  const [sub] = await tx.select().from(subscriptions).where(eq(subscriptions.id, c.subscriptionId)).limit(1);
+  if (sub) await notifyAwaitingPayment(tx as Tx, sub, c, orderId);
+}
+
 /** Closes the cycle as ordered with the order that exists, queueing the pay-link email when it is not paid. */
 async function closeOrdered(db: Db, sub: Sub, cycle: Cycle, orderId: string, paymentState: "captured" | "awaiting_payment"): Promise<CycleOutcome> {
   const done = await closeCycle(db, sub, cycle, { status: "ordered", orderId, paymentState, errorCode: null, errorMessage: null }, false, paymentState === "awaiting_payment" ? (tx) => notifyAwaitingPayment(tx, sub, cycle, orderId) : undefined);

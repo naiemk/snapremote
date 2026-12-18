@@ -1,7 +1,7 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, countries, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations,
+  productVariants, products, runMigrations, sanctionsEntries, screeningChecks,
 } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
 
@@ -11,6 +11,8 @@ import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
+import { refreshHold } from "../src/compliance/service.js";
+import { nameSkeleton, normalizeName } from "../src/compliance/match.js";
 import { addDays, nextDateFor, processCycle, runDueCycles } from "../src/subscriptions/service.js";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -218,6 +220,32 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     expect(pay.json().order.id).toBe(o!.id);
     const other = await buyer();
     expect((await call("POST", `/v1/orders/${o!.id}/pay`, { ...other.h, "idempotency-key": `pay-${RUN}-${++seq}` }, {})).statusCode).toBe(404);
+  });
+
+  it("a held subscription order gets no pay link until compliance releases it, then the pay link goes out", async () => {
+    const list = `SUBHOLD-${RUN}`;
+    const [entry] = await db.insert(sanctionsEntries).values({ listName: list, name: "Maryam Rezaei", normalized: normalizeName("Maryam Rezaei"), skeleton: nameSkeleton("Maryam Rezaei") }).returning();
+    try {
+      const b = await buyer();
+      const sub = (await subscribe(b)).json().subscription as Json;
+      const uid = await userOf(sub.id);
+      fake.failNext("capture");
+      expect((await run(sub.id)).ordered).toBe(1);
+      const [o] = await ordersOf(uid);
+      const mailOf = async () => ((await db.execute(sql`select payload->>'retryUrl' as url from notifications_outbox where dedupe_key like 'sub-awaiting-payment:%' and payload->>'retryUrl' like ${"%order=" + o!.id}`)).rows as { url: string }[]);
+      expect((await db.execute(sql`select compliance_hold from orders where id = ${o!.id}`)).rows[0]).toMatchObject({ compliance_hold: true });
+      expect(await mailOf()).toHaveLength(0);
+      await db.update(screeningChecks).set({ status: "cleared" }).where(eq(screeningChecks.orderId, o!.id));
+      expect(await refreshHold(db, o!.id)).toBe(false);
+      const mail = await mailOf();
+      expect(mail).toHaveLength(1);
+      expect(mail[0]!.url).toContain("/checkout/pay?order=");
+      // Refreshing again does not send it twice.
+      await refreshHold(db, o!.id);
+      expect(await mailOf()).toHaveLength(1);
+    } finally {
+      await db.update(sanctionsEntries).set({ active: false }).where(eq(sanctionsEntries.id, entry!.id));
+    }
   });
 
   it("crash recovery: a stale claim or a pending retry after the order exists closes the cycle as ordered, never a second order", async () => {

@@ -1,12 +1,13 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations, orders, policyVersions,
+  productVariants, products, runMigrations, orders, policyVersions, sanctionsEntries,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { createRequire } from "node:module";
+import { desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
@@ -51,6 +52,7 @@ type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 describe.skipIf(!available)("compliance", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let db: ReturnType<typeof createDb>["db"];
+  let dbUrl: string;
   let close: () => Promise<void>;
   let opsAdmin: Record<string, string>;
   let staffCookie: Record<string, string>;
@@ -142,6 +144,7 @@ describe.skipIf(!available)("compliance", () => {
       u.pathname = `/cmp_${RUN}`;
       url = u.toString();
     }
+    dbUrl = url;
     await runMigrations(url);
     const d = createDb(url);
     db = d.db;
@@ -388,6 +391,84 @@ describe.skipIf(!available)("compliance", () => {
     } finally {
       await resetSettings();
     }
+  });
+
+  it("unpaid drafts older than the checkout TTL no longer count toward the period limit", async () => {
+    fake.failNext("createIntent");
+    const first = await placeOrder(lines());
+    expect(first.res.statusCode).not.toBe(200);
+    await db.execute(sql`update orders set created_at = now() - interval '2 hours' where state in ('draft', 'awaiting_payment') and created_at > now() - interval '1 minute'`);
+    await setSettings({ perBuyerPeriodMinor: { USD: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
+    try {
+      const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
+      await fill(first.h, add2.json().deliveries[0].id, lines());
+      expect((await call("POST", "/v1/checkout/quote", first.h, {})).statusCode).toBe(200);
+    } finally {
+      await resetSettings();
+    }
+  });
+
+  it("a recipient's period check waits on that recipient's advisory lock", async () => {
+    const b = await buyerWithCart(lines());
+    await fill(b.h, b.cartDeliveryId, lines());
+    await setSettings({ perRecipientPeriodMinor: { USD: 100_000_000 } });
+    const holder = new pg.Client({ connectionString: dbUrl });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtext($1))", [b.rid]);
+      let done = false;
+      const pending = call("POST", "/v1/checkout/quote", b.h, {}).then((r) => { done = true; return r; });
+      await new Promise((r) => setTimeout(r, 700));
+      expect(done).toBe(false);
+      await holder.query("commit");
+      expect((await pending).statusCode).toBe(200);
+    } finally {
+      await holder.end();
+      await resetSettings();
+    }
+  });
+
+  it("a one-letter-skeleton name still reaches the matcher (no trigram needed)", async () => {
+    const list = `SHORT-${RUN}`;
+    const imp = await call("POST", "/v1/admin/compliance/sanctions/import", staffCookie, { listName: list, entries: [{ name: "Li Wu" }], idempotencyKey: idem() });
+    expect(imp.statusCode).toBe(200);
+    try {
+      const p = await placeOrder(lines(), "Wu Li");
+      expect(p.res.statusCode).toBe(409);
+      expect(p.res.json().code ?? p.res.json().error?.code).toBe("order_on_hold");
+    } finally {
+      await db.update(sanctionsEntries).set({ active: false }).where(eq(sanctionsEntries.listName, list));
+    }
+  });
+
+  it("saveLimits keeps non-USD limits when the form edits USD", async () => {
+    // next/cache resolves from the backoffice package, so mock it by that resolved path.
+    vi.doMock(createRequire(new URL("../../backoffice/package.json", import.meta.url)).resolve("next/cache"), () => ({ revalidatePath: () => undefined }));
+    vi.doMock("../../backoffice/lib/action", () => ({ run: async (fn: () => Promise<unknown>) => ({ message: (await fn()) ?? "OK" }) }));
+    const calls: { method: string; body?: Json }[] = [];
+    vi.doMock("../../backoffice/lib/session", () => ({
+      ApiError: class extends Error {},
+      apiJson: async (method: string, _path: string, body?: Json) => {
+        calls.push({ method, body });
+        return { requireAttestation: false, periodDays: 30, perOrderMinor: { USD: 1, EUR: 5000 }, perBuyerPeriodMinor: { SEK: 9000 }, perRecipientPeriodMinor: {} };
+      },
+    }));
+    const actionsPath = "../../backoffice/app/admin/compliance/actions"; // a variable keeps the backoffice sources out of this package's typecheck
+    const { saveLimits } = (await import(/* @vite-ignore */ actionsPath)) as { saveLimits: (prev: Json, fd: FormData) => Promise<Json> };
+    const fd = new FormData();
+    fd.set("perOrder", "2000");
+    fd.set("perBuyer", "");
+    fd.set("perRecipient", "700");
+    fd.set("periodDays", "30");
+    fd.set("reason", "test");
+    await saveLimits({}, fd);
+    const put = calls.find((c) => c.method === "PUT")!.body!;
+    expect(put.perOrderMinor).toEqual({ EUR: 5000, USD: 2000 });
+    expect(put.perBuyerPeriodMinor).toEqual({ SEK: 9000 });
+    expect(put.perRecipientPeriodMinor).toEqual({ USD: 700 });
+    vi.doUnmock("../../backoffice/lib/session");
+    vi.doUnmock("../../backoffice/lib/action");
   });
 
   it("fails closed when the attestation is required but none is published", async () => {

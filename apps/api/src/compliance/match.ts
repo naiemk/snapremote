@@ -8,7 +8,7 @@ const FA: Record<string, string> = {
 };
 
 /** Titles that carry no identity. Compared after transliteration, so Persian forms (aqa, khanum, doktor) are listed in Latin. */
-const HONORIFICS = new Set(["mr", "mrs", "ms", "miss", "mx", "dr", "doctor", "prof", "professor", "sir", "sayyid", "seyed", "seyyed", "sheikh", "sheykh", "haj", "haji", "hajj", "aqa", "agha", "khanum", "khanom", "eng", "engineer", "herr", "frau", "bey", "hanim"]);
+const HONORIFICS = new Set(["mr", "mrs", "ms", "miss", "mx", "dr", "doctor", "prof", "professor", "sir", "sayyid", "seyed", "seyyed", "sheikh", "sheykh", "haj", "haji", "hajj", "aqa", "agha", "khanum", "khanom", "eng", "engineer", "herr", "frau", "bey", "hanim", "sid", "aga"]);
 
 /** Lower-case, strip diacritics and punctuation, transliterate Persian script; returns the name's tokens in order, honorifics removed. */
 export function nameTokens(raw: string): string[] {
@@ -116,13 +116,23 @@ export function scoreName(subjectTokens: readonly string[], entryTokens: readonl
   return Math.round(total / entryTokens.length);
 }
 
+/**
+ * Both directions, max: "Mohammad Hossein Testzadeh" (list) must match "Mohammad Testzadeh" (subject) and vice versa. The reverse direction
+ * (every subject token found in the list entry) needs at least two subject tokens, so a lone first name never matches a longer entry.
+ */
+export function scoreBoth(subjectTokens: readonly string[], entryTokens: readonly string[]): number {
+  const fwd = scoreName(subjectTokens, entryTokens);
+  const rev = subjectTokens.length >= 2 ? scoreName(entryTokens, subjectTokens) : 0;
+  return Math.max(fwd, rev);
+}
+
 /** The best entry at or above the threshold, or null. Run it on candidates only (see the SQL prefilter in the service). */
 export function bestMatch(name: string, entries: readonly ListEntry[], threshold = MATCH_THRESHOLD): Match | null {
   const subject = nameTokens(name);
   if (subject.join("").length < 3) return null;
   let best: Match | null = null;
   for (const entry of entries) {
-    const score = scoreName(subject, entry.normalized.split(" ").filter(Boolean));
+    const score = scoreBoth(subject, entry.normalized.split(" ").filter(Boolean));
     if (score >= threshold && (!best || score > best.score)) best = { entry, score };
   }
   return best;
