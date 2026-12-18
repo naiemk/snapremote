@@ -369,6 +369,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "pause_subscription", "resume_subscription", "cancel_subscription",
           "get_wallet", "list_wallet_transactions", "start_wallet_topup", "capture_wallet_topup", "pay_order_with_wallet",
           "get_crypto_invoice", "get_payment_rails",
+          "get_push_config", "subscribe_push", "unsubscribe_push", "get_notification_preferences", "update_notification_preferences",
         ].sort(),
       );
       for (const hidden of ["set_card_rail_kill_switch", "set_country_payment_rails", "get_payment_rail_settings", "simulate_crypto_payment"]) expect(names).not.toContain(hidden);
