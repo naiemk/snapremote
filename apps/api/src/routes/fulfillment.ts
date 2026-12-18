@@ -38,7 +38,7 @@ async function deliveryView(db: DbExec, deliveryId: string) {
 }
 
 /** A claimed delivery is advanced only by the operator who claimed it (or an admin). Cancelling stays open to ops. */
-async function assertClaimHolder(db: DbExec, deliveryId: string, p: Principal | null): Promise<void> {
+export async function assertClaimHolder(db: DbExec, deliveryId: string, p: Principal | null): Promise<void> {
   const [active] = await db
     .select({ userId: fulfillmentClaims.userId })
     .from(fulfillmentClaims)

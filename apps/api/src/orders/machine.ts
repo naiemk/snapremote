@@ -1,4 +1,4 @@
-import { deliveries, fulfillmentClaims, fulfillmentTasks, orderEvents, orders, proofsOfDelivery, type Db } from "@snapremote/db";
+import { deliveries, fulfillmentClaims, fulfillmentTasks, orderEvents, orders, proofsOfDelivery, receiptCaptures, type Db } from "@snapremote/db";
 import { canTransition } from "@snapremote/schemas";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit.js";
@@ -56,6 +56,11 @@ export async function transitionDelivery(tx: Tx, a: TransitionArgs): Promise<{ d
   if (a.to === "placed_with_vendor") {
     const [claim] = task ? await tx.select().from(fulfillmentClaims).where(and(eq(fulfillmentClaims.taskId, task.id), isNull(fulfillmentClaims.releasedAt))).limit(1) : [];
     if (!claim) throw new ApiError(409, "not_claimed", "Claim the delivery before placing it with a vendor");
+  }
+  if (a.to === "reconciled") {
+    // Reconciled means COGS was booked from a vendor receipt; advance_delivery must not skip that.
+    const [rc] = await tx.select({ id: receiptCaptures.id }).from(receiptCaptures).where(eq(receiptCaptures.deliveryId, d.id)).limit(1);
+    if (!rc) throw new ApiError(409, "receipt_required", "Capture the vendor receipt before reconciling the delivery");
   }
   if (a.to === "delivered") {
     const [pod] = await tx.select({ id: proofsOfDelivery.id }).from(proofsOfDelivery).where(eq(proofsOfDelivery.deliveryId, d.id)).limit(1);

@@ -134,6 +134,13 @@
       "when": 1797612178437,
       "tag": "0018_search",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797612272414,
+      "tag": "0019_vendors",
+      "breakpoints": true
     }
   ]
 }

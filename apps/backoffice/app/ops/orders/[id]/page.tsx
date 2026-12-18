@@ -9,7 +9,7 @@ import { money, when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { RefundForm } from "../../../../components/refund-form"
 import { UploadForm } from "../../../../components/upload-form"
-import { advanceDelivery, cancelOrder, claimDelivery, issueTracking, recordSubstitution, refundPayment, releaseDelivery } from "../../actions"
+import { advanceDelivery, cancelOrder, claimDelivery, issueTracking, placeWithVendor, recordSubstitution, refundPayment, releaseDelivery } from "../../actions"
 
 type Queue = { queue: { deliveryId: string; claimedBy: string | null; taskState: string | null }[] }
 const CANCELLABLE = ["awaiting_payment", "paid", "in_progress"]
@@ -42,6 +42,16 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       paymentsError = true
     }
   }
+  type Placement = [{ suggestions: { id: string; name: string; score: number }[] }, { text: string }]
+  const placements = new Map<string, Placement>()
+  if (write && can(staff, "vendors:read")) {
+    await Promise.all(order.deliveries.filter((d) => d.state === "to_place" && claims.get(d.id)?.claimedBy === staff.id).map(async (d) => {
+      placements.set(d.id, await Promise.all([
+        apiJson<Placement[0]>("GET", `/v1/fulfillment/deliveries/${d.id}/suggested-vendors`).catch(() => ({ suggestions: [] })),
+        apiJson<Placement[1]>("GET", `/v1/fulfillment/deliveries/${d.id}/vendor-message`).catch(() => ({ text: "" })),
+      ]))
+    }))
+  }
   const field = "rounded border border-line-200 bg-white px-2 py-1 text-sm"
   return (
     <div className="space-y-4">
@@ -53,6 +63,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       {order.deliveries.map((d) => {
         const claim = claims.get(d.id)
         const mine = claim?.claimedBy === staff.id
+        const placement = placements.get(d.id) ?? null
         const next = DELIVERY_TRANSITIONS[d.state] as readonly string[]
         const base = (
           <>
@@ -97,6 +108,35 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     <ActionForm action={releaseDelivery} submit={t("bo.ops.release")} variant="outline">{base}</ActionForm>
                     <ActionForm action={issueTracking} submit={t("bo.ops.trackingLink")} variant="outline">{base}</ActionForm>
                   </div>
+                  {placement && (
+                    <div className="space-y-2" data-testid="placement-panel">
+                      <h3 className="text-sm font-medium">{t("bo.ops.placement")}</h3>
+                      {placement[0].suggestions.length === 0 ? <p className="text-xs text-ink-600">{t("bo.ops.noVendors")}</p> : (
+                        <ActionForm action={placeWithVendor} submit={t("bo.ops.placeWithVendor")}>
+                          {base}
+                          <select name="vendorId" required aria-label={t("bo.ops.suggestedVendors")} className={field}>
+                            {placement[0].suggestions.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.score})</option>)}
+                          </select>
+                          <Input name="vendorRef" placeholder={t("bo.ops.vendorRef")} maxLength={200} className="h-8 w-48 max-w-full" />
+                        </ActionForm>
+                      )}
+                      {placement[1].text && (
+                        <label className="block text-xs">{t("bo.ops.vendorMessage")}
+                          <textarea readOnly dir="rtl" rows={8} value={placement[1].text} data-testid="vendor-message" className={`${field} mt-1 w-full`} />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                  {d.state === "placed_with_vendor" && (
+                    <UploadForm submit={t("bo.ops.receiptCapture")} action="/upload/receipt">
+                      {base}
+                      <input type="hidden" name="deliveryRef" value={d.ref} />
+                      <input type="file" name="photo" accept="image/*" capture="environment" required aria-label={t("bo.ops.receiptPhoto")} className="max-w-full text-sm" />
+                      <textarea name="lines" required rows={3} placeholder={t("bo.ops.receiptLines")} aria-label={t("bo.ops.receiptLines")} className={`${field} w-full`} />
+                      <Input name="vendorFeeIrrMinor" type="number" min={0} defaultValue={0} aria-label={t("bo.ops.receiptFee")} placeholder={t("bo.ops.receiptFee")} className="h-8 w-48" />
+                      <Input name="fxIrrPerMajor" type="number" min={1} required aria-label={t("bo.ops.receiptFx")} placeholder={t("bo.ops.receiptFx")} className="h-8 w-48" />
+                    </UploadForm>
+                  )}
                   {next.length > 0 && (
                     <ActionForm action={advanceDelivery} submit={t("bo.ops.advance")}>
                       {base}

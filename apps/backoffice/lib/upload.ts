@@ -21,7 +21,7 @@ async function uploadMedia(file: File, extra: Record<string, string>): Promise<{
 }
 
 /** Upload endpoint for files: the session is checked and the size capped before the body is read. */
-export async function handleUpload(req: Request, kind: "pod" | "image" | "dispute"): Promise<Response> {
+export async function handleUpload(req: Request, kind: "pod" | "image" | "dispute" | "receipt"): Promise<Response> {
   if (!(await hasSessionCookie()) && !devToken()) return fail(401, "Sign in required")
   const len = Number(req.headers.get("content-length") ?? "0")
   if (!len || len > MAX + 64 * 1024) return fail(413, "File too large (max 12 MB)")
@@ -36,6 +36,21 @@ export async function handleUpload(req: Request, kind: "pod" | "image" | "disput
       const media = await uploadMedia(file, { alt: JSON.stringify({ en: `POD ${text(fd, "deliveryRef")}` }) })
       const name = text(fd, "recipientName")
       await apiJson("POST", `/v1/fulfillment/deliveries/${deliveryId}/pod`, { photoMediaId: media.id, ...(name ? { recipientName: name } : {}) })
+      revalidatePath(`/ops/orders/${text(fd, "orderId")}`)
+    } else if (kind === "receipt") {
+      const deliveryId = text(fd, "deliveryId")
+      if (!UUID.test(deliveryId)) return fail(400, "Bad delivery id")
+      const lines = text(fd, "lines").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [description = "", qty = "1", cost = "0"] = l.split("|").map((x) => x.trim())
+        return { description, qty: Number(qty), costIrrMinor: Number(cost.replace(/[,\s]/g, "")) }
+      })
+      if (lines.length === 0 || lines.some((l) => !l.description || !Number.isInteger(l.qty) || l.qty < 1 || !Number.isInteger(l.costIrrMinor) || l.costIrrMinor < 0)) return fail(400, "Bad receipt lines")
+      const fee = Number(text(fd, "vendorFeeIrrMinor") || "0")
+      const fx = Number(text(fd, "fxIrrPerMajor"))
+      if (!Number.isInteger(fee) || fee < 0 || !Number.isInteger(fx) || fx < 1) return fail(400, "Bad amounts")
+      const media = await uploadMedia(file, { alt: JSON.stringify({ en: `Receipt ${text(fd, "deliveryRef")}` }) })
+      const key = text(fd, "idempotencyKey") || crypto.randomUUID()
+      await apiJson("POST", `/v1/fulfillment/deliveries/${deliveryId}/receipt`, { mediaId: media.id, lines, vendorFeeIrrMinor: fee, fxIrrPerMajor: fx, idempotencyKey: key }, { "idempotency-key": key })
       revalidatePath(`/ops/orders/${text(fd, "orderId")}`)
     } else if (kind === "dispute") {
       const id = text(fd, "id")

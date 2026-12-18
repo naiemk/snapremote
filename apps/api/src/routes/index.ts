@@ -38,6 +38,7 @@ import { cryptoRouteImpls } from "./crypto.js";
 import { finControlRouteImpls } from "./fincontrols.js";
 import { disputeRouteImpls } from "./disputes.js";
 import { searchRoutes } from "./search.js";
+import { vendorRouteImpls } from "./vendors.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -55,6 +56,7 @@ const toApiToken = (r: TokenRow): ApiToken => ({
 export const routeImpls: RouteImpl[] = [
   ...catalogRouteImpls,
   ...searchRoutes,
+  ...vendorRouteImpls,
   implement(listCountriesRoute, {
     tags: ["countries"],
     handler: async ({ db }) => {
