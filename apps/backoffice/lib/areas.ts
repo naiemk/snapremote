@@ -29,6 +29,7 @@ export const AREAS: Record<Area, { title: MessageKey; enter: string[]; items: Ar
       { slug: "notifications", label: "bo.ops.notifications", icon: "notifications", scopes: ["notifications:read"] },
       { slug: "care", label: "bo.care.title", icon: "notifications", scopes: ["care:read"] },
       { slug: "alerts", label: "bo.alerts.title", icon: "notifications", scopes: ["alerts:read"] },
+      { slug: "proposals", label: "bo.proposals.title", icon: "notifications", scopes: ["orders:read"] },
       { slug: "customers", label: "bo.care.customers", icon: "staff", scopes: ["customers:read"] },
     ],
   },

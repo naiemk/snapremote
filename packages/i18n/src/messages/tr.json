@@ -688,5 +688,20 @@
   "bo.alerts.th.trialBalanceToleranceMinor": "Mizan toleransı (küçük birim)",
   "bo.alerts.th.save": "Eşikleri kaydet",
   "bo.alerts.th.note": "Kurallar her 5 dakikada çalışır.",
-  "bo.alerts.th.readonly": "Eşikleri görebilir ancak değiştiremezsiniz."
+  "bo.alerts.th.readonly": "Eşikleri görebilir ancak değiştiremezsiniz.",
+  "bo.proposals.title": "Öneriler",
+  "bo.proposals.empty": "Öneri yok.",
+  "bo.proposals.refund": "{amount} {currency} iade et",
+  "bo.proposals.order": "Sipariş",
+  "bo.proposals.by": "Öneren: {who}",
+  "bo.proposals.approve": "Onayla ve iade et",
+  "bo.proposals.reject": "Reddet",
+  "bo.proposals.note": "Karar notu",
+  "bo.proposals.readonly": "Yalnızca yetkili bir personel karar verebilir.",
+  "bo.proposals.filter.all": "Tümü",
+  "bo.proposals.status.pending": "Bekliyor",
+  "bo.proposals.status.approved": "Onaylandı",
+  "bo.proposals.status.rejected": "Reddedildi",
+  "bo.proposals.status.executed": "Uygulandı",
+  "bo.proposals.status.failed": "Başarısız"
 }

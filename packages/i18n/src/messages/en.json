@@ -688,5 +688,20 @@
   "bo.alerts.th.trialBalanceToleranceMinor": "Trial balance tolerance (minor units)",
   "bo.alerts.th.save": "Save thresholds",
   "bo.alerts.th.note": "Rules run every 5 minutes.",
-  "bo.alerts.th.readonly": "You can view but not change thresholds."
+  "bo.alerts.th.readonly": "You can view but not change thresholds.",
+  "bo.proposals.title": "Proposals",
+  "bo.proposals.empty": "No proposals.",
+  "bo.proposals.refund": "Refund {amount} {currency}",
+  "bo.proposals.order": "Order",
+  "bo.proposals.by": "Proposed by {who}",
+  "bo.proposals.approve": "Approve and refund",
+  "bo.proposals.reject": "Reject",
+  "bo.proposals.note": "Decision note",
+  "bo.proposals.readonly": "Only a human staff member with approval rights can decide.",
+  "bo.proposals.filter.all": "All",
+  "bo.proposals.status.pending": "Pending",
+  "bo.proposals.status.approved": "Approved",
+  "bo.proposals.status.rejected": "Rejected",
+  "bo.proposals.status.executed": "Executed",
+  "bo.proposals.status.failed": "Failed"
 }

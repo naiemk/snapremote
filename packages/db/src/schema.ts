@@ -771,6 +771,8 @@ export const refunds = pgTable(
     attemptAt: timestamp("attempt_at", { withTimezone: true }),
     /** Set when the refund is a support credit (care_issues.id). Plain column: care_issues.refund_id already points the other way. */
     careIssueId: uuid("care_issue_id"),
+    /** Set when the refund executes an approved proposal (proposals.id): one live refund per proposal. */
+    proposalId: uuid("proposal_id"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -780,6 +782,7 @@ export const refunds = pgTable(
     index("refunds_order_idx").on(t.orderId),
     index("refunds_payment_idx").on(t.paymentId),
     index("refunds_care_issue_idx").on(t.careIssueId),
+    index("refunds_proposal_idx").on(t.proposalId),
     index("refunds_unsettled_idx").on(t.state).where(sql`${t.state} <> 'succeeded'`),
     uniqueIndex("refunds_provider_uq").on(t.rail, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
     currencyChk("refunds", t.currency),
@@ -1165,5 +1168,51 @@ export const subscriptionCycles = pgTable(
       "subscription_cycles_status_chk",
       sql`${t.status} in ('pending','processing','ordered','skipped','failed','blocked')`,
     ),
+  ],
+);
+
+/** Internal staff/agent notes on an order. Never shown to buyers. */
+export const orderNotes = pgTable(
+  "order_notes",
+  {
+    id: id(),
+    orderId: uuid("order_id").notNull().references(() => orders.id),
+    body: text("body").notNull(),
+    /** staff user id, or the API token id when an agent wrote it (no FK: tokens are not users). */
+    authorId: text("author_id"),
+    authorType: text("author_type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("order_notes_order_idx").on(t.orderId, t.createdAt), uniqueIndex("order_notes_idem_uq").on(t.orderId, t.authorId, t.idempotencyKey)],
+);
+
+/** Money actions an agent proposes and a human approves. Never moves money until approved. */
+export const proposals = pgTable(
+  "proposals",
+  {
+    id: id(),
+    /** refund (credit waits for the wallet story) */
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").notNull(),
+    /** pending | approved | rejected | executed | failed */
+    status: text("status").notNull().default("pending"),
+    proposedByType: text("proposed_by_type").notNull(),
+    proposedById: text("proposed_by_id").notNull(),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+    /** Outcome of executing the approved proposal (refund id and state, or the error). */
+    result: jsonb("result"),
+    /** Client key for proposing: the same (proposer, key) returns the same proposal. */
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("proposals_proposer_idem_uq").on(t.proposedById, t.idempotencyKey),
+    index("proposals_status_idx").on(t.status, t.createdAt),
+    check("proposals_kind_chk", sql`${t.kind} in ('refund')`),
+    check("proposals_status_chk", sql`${t.status} in ('pending','approved','rejected','executed','failed')`),
   ],
 );

@@ -1,4 +1,5 @@
 import {
+  addOrderNoteRoute,
   cancelOrderRoute,
   captureOrderPaymentRoute,
   createOrderRoute,
@@ -15,8 +16,8 @@ import {
   setDeliveryPricingRoute,
   type TRACKING_STATUSES,
 } from "@snapremote/schemas";
-import { countries, deliveries, orderEvents, orders, settings, type Db } from "@snapremote/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { careIssues, countries, deliveries, orderEvents, orderNotes, orders, settings, users, type Db } from "@snapremote/db";
+import { and, desc, eq, gte, ilike, lte, or, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -27,6 +28,7 @@ import { capturePayment } from "../payments/service.js";
 import { getRails } from "../payments/rails.js";
 import type { RailName } from "../payments/rail.js";
 import { implement, type RouteImpl } from "../registry.js";
+import type { DbExec } from "../audit.js";
 import { num } from "./payments.js";
 
 function railOf(r: string | undefined): RailName | undefined {
@@ -54,6 +56,36 @@ const trackingStatus = (state: string): TrackingStatus => {
   if (state === "vendor_failed" || state === "failed_attempt" || state === "rescheduled") return "delayed";
   return "preparing";
 };
+
+const maskEmail = (e: string) => {
+  const [l = "", d = ""] = e.split("@");
+  const [h = "", ...rest] = d.split(".");
+  return `${l.slice(0, 1)}***@${h.slice(0, 1)}***${rest.length ? `.${rest.join(".")}` : ""}`;
+};
+const maskName = (n: string | null) => (n ? n.trim().split(/\s+/).map((w) => `${w.slice(0, 1)}***`).join(" ") : null);
+const maskPhone = (p: string | null) => (p ? `***${p.replace(/\D/g, "").slice(-4)}` : null);
+
+/** Buyer and recipient contact details; PII (name, email, phone, street) is masked without customers:read. */
+async function orderContact(db: DbExec, orderId: string, userIdOfOrder: string, full: boolean) {
+  const c = db as unknown as Db;
+  const [u] = await c.select({ id: users.id, name: users.name, email: users.email }).from(users).where(eq(users.id, userIdOfOrder)).limit(1);
+  const ds = await c.select().from(deliveries).where(eq(deliveries.orderId, orderId)).orderBy(deliveries.ref);
+  type Snap = { recipient?: { name?: string; phone?: string }; address?: { fields?: Record<string, unknown> } };
+  return {
+    masked: !full,
+    buyer: { id: u!.id, name: full ? u!.name : maskName(u!.name), email: full ? u!.email : maskEmail(u!.email) },
+    deliveries: ds.map((d) => {
+      const snap = d.addressSnapshot as Snap;
+      const f = snap.address?.fields ?? {};
+      const street = [f.street, f.line1, f.address, f.building].find((v) => typeof v === "string" && v) as string | undefined;
+      const name = snap.recipient?.name ?? null;
+      const phone = snap.recipient?.phone ?? null;
+      return { deliveryId: d.id, recipientName: full ? name : maskName(name), phone: full ? phone : maskPhone(phone), street: full ? (street ?? null) : null };
+    }),
+  };
+}
+
+const noteDto = (n: typeof orderNotes.$inferSelect) => ({ id: n.id, orderId: n.orderId, body: n.body, authorType: n.authorType, authorId: n.authorId, createdAt: n.createdAt.toISOString() });
 
 async function ordersOf(db: Db | Parameters<typeof orderDto>[0], conds: ReturnType<typeof eq>[], limit: number, offset: number) {
   const rows = await (db as Db).select().from(orders).where(conds.length ? and(...conds) : undefined).orderBy(desc(orders.createdAt)).limit(limit).offset(offset);
@@ -139,14 +171,57 @@ export const orderRoutes: RouteImpl[] = [
   // ---- ops view of orders ---------------------------------------------------------------------------------
   implement(listOpsOrdersRoute, {
     tags: ["ops"],
-    handler: async ({ db, input }) => {
-      const conds = [];
+    handler: async ({ db, input, principal }) => {
+      const conds: SQL[] = [];
+      if (input.buyer && !principal?.scopes.includes("customers:read")) throw new ApiError(403, "forbidden", "Missing scope: customers:read (needed to search by buyer)");
       if (input.state) conds.push(eq(orders.state, input.state));
       if (input.userId) conds.push(eq(orders.userId, input.userId));
-      return { orders: await ordersOf(db as unknown as Db, conds, input.limit, input.offset) };
+      if (input.buyer) {
+        const q = `%${input.buyer.replace(/[\\%_]/g, "\\$&")}%`;
+        conds.push(sql`${orders.userId} in (select ${users.id} from ${users} where ${or(ilike(users.email, q), ilike(users.name, q))})`);
+      }
+      const dc: SQL[] = [eq(deliveries.orderId, orders.id)];
+      if (input.deliveryFrom) dc.push(gte(deliveries.deliveryDate, input.deliveryFrom));
+      if (input.deliveryTo) dc.push(lte(deliveries.deliveryDate, input.deliveryTo));
+      if (input.serviceAreaId) dc.push(eq(deliveries.serviceAreaId, input.serviceAreaId));
+      if (dc.length > 1) conds.push(sql`exists (select 1 from ${deliveries} where ${and(...dc)})`);
+      if (input.issue) {
+        const open = sql`exists (select 1 from ${careIssues} where ${careIssues.orderId} = ${orders.id} and ${careIssues.status} <> 'resolved')`;
+        conds.push(input.issue === "open" ? open : sql`not ${open}`);
+      }
+      return { orders: await ordersOf(db as unknown as Db, conds as never, input.limit, input.offset) };
     },
   }),
-  implement(getOpsOrderRoute, { tags: ["ops"], handler: async ({ db, input }) => orderDto(db, input.id) }),
+  implement(getOpsOrderRoute, {
+    tags: ["ops"],
+    handler: async ({ db, input, principal }) => {
+      const dto = await orderDto(db, input.id);
+      const full = Boolean(principal?.scopes.includes("customers:read"));
+      const notes = await (db as unknown as Db).select().from(orderNotes).where(eq(orderNotes.orderId, input.id)).orderBy(orderNotes.createdAt);
+      // Recipient names and the gift message are PII too: mask them like the contact block.
+      const masked = full
+        ? dto
+        : {
+            ...dto,
+            deliveries: dto.deliveries.map((d) => ({ ...d, recipientName: maskName(d.recipientName), giftMessage: d.giftMessage ? "***" : null, pod: d.pod ? { ...d.pod, recipientName: maskName(d.pod.recipientName) } : d.pod })),
+          };
+      return { ...masked, contact: await orderContact(db, input.id, dto.userId, full), notes: notes.map(noteDto) };
+    },
+  }),
+  implement(addOrderNoteRoute, {
+    tags: ["ops"],
+    handler: async ({ db, principal, input }) => {
+      const c = db as unknown as Db;
+      const [o] = await c.select({ id: orders.id }).from(orders).where(eq(orders.id, input.id)).limit(1);
+      if (!o) throw new ApiError(404, "not_found", "Order not found");
+      const [n] = await c.insert(orderNotes).values({ orderId: o.id, body: input.body, authorId: principal!.id, authorType: principal!.type, idempotencyKey: input.idempotencyKey }).onConflictDoNothing().returning();
+      if (n) return noteDto(n);
+      const [prior] = await c.select().from(orderNotes).where(and(eq(orderNotes.orderId, o.id), eq(orderNotes.authorId, principal!.id), eq(orderNotes.idempotencyKey, input.idempotencyKey))).limit(1);
+      if (prior!.body !== input.body) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with different parameters");
+      return noteDto(prior!);
+    },
+    audit: { action: "order.note", entityType: "order", entityId: (i) => i.id, after: (o) => ({ noteId: o.id, length: o.body.length }) },
+  }),
   implement(opsCancelOrderRoute, {
     tags: ["ops"],
     handler: async ({ db, principal, input }) => {
