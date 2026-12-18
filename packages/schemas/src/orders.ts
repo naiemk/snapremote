@@ -42,6 +42,17 @@ export const cartLineDtoSchema = z.object({
   substitutionRule: substitutionRuleSchema.nullable(),
   note: z.string().nullable(),
 });
+export const GIFT_MESSAGE_MAX = 300;
+export const GIFT_CARDS = ["classic", "floral", "minimal", "festive"] as const;
+export const giftCardSchema = z.enum(GIFT_CARDS);
+export type GiftCard = z.infer<typeof giftCardSchema>;
+/** Strips control characters (keeping newlines), normalises line breaks and trims; the buyer's text is data, never markup. */
+export function sanitizeGiftMessage(v: string): string {
+  // eslint-disable-next-line no-control-regex
+  return v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").trim();
+}
+export const giftMessageInput = z.string().transform(sanitizeGiftMessage).pipe(z.string().max(GIFT_MESSAGE_MAX)).transform((v) => (v === "" ? null : v));
+
 export const cartDeliveryDtoSchema = z.object({
   id: uuid,
   recipientId: uuid.nullable(),
@@ -50,6 +61,8 @@ export const cartDeliveryDtoSchema = z.object({
   deliveryDate: date.nullable(),
   windowId: uuid.nullable(),
   giftMessage: z.string().nullable(),
+  giftCard: giftCardSchema.nullable(),
+  hidePrices: z.boolean(),
   substitutionRule: substitutionRuleSchema,
   items: z.array(cartLineDtoSchema),
   /** The package on this delivery (its weekly version resolves from the delivery date at checkout). */
@@ -73,7 +86,9 @@ const deliveryFields = {
   addressId: uuid,
   deliveryDate: date,
   windowId: uuid.nullable().optional(),
-  giftMessage: z.string().max(500).nullable().optional(),
+  giftMessage: giftMessageInput.nullable().optional(),
+  giftCard: giftCardSchema.nullable().optional(),
+  hidePrices: z.boolean().optional(),
   substitutionRule: substitutionRuleSchema.optional(),
 };
 
@@ -90,7 +105,7 @@ export const updateCartDeliveryRoute = defineRoute({
   name: "update_cart_delivery",
   method: "PATCH",
   path: "/v1/cart/deliveries/:id",
-  input: z.object({ id: uuid, recipientId: uuid.optional(), addressId: uuid.optional(), deliveryDate: date.optional(), windowId: uuid.nullable().optional(), giftMessage: z.string().max(500).nullable().optional(), substitutionRule: substitutionRuleSchema.optional() }),
+  input: z.object({ id: uuid, recipientId: uuid.optional(), addressId: uuid.optional(), deliveryDate: date.optional(), windowId: uuid.nullable().optional(), giftMessage: giftMessageInput.nullable().optional(), giftCard: giftCardSchema.nullable().optional(), hidePrices: z.boolean().optional(), substitutionRule: substitutionRuleSchema.optional() }),
   output: cartDtoSchema,
   scope: "self",
 });
@@ -198,6 +213,8 @@ export const orderDeliverySchema = z.object({
   windowId: uuid.nullable(),
   deliveryFeeMinor: minor,
   giftMessage: z.string().nullable(),
+  giftCard: giftCardSchema.nullable(),
+  hidePrices: z.boolean(),
   substitutionRule: substitutionRuleSchema,
   items: z.array(orderItemDtoSchema),
   pod: z.object({ photoMediaId: uuid, recipientName: z.string().nullable(), signedAt: iso }).nullable(),

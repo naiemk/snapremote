@@ -21,7 +21,7 @@ import {
   auditLog,
 } from "@snapremote/db";
 import { assertCheckoutCompliance, assertPoliciesAccepted, screenOrder } from "../compliance/service.js";
-import type { CartDto, OrderDto, QuoteDto } from "@snapremote/schemas";
+import type { CartDto, GiftCard, OrderDto, QuoteDto } from "@snapremote/schemas";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -81,7 +81,7 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
     // The package line counts at its price (retail of its contents minus the package discount).
     const subtotal = lines.reduce((s, l) => s + (l.lineTotalMinor ?? 0), 0) + (pkg?.priceMinor ?? 0);
     total += subtotal;
-    out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
+    out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, giftCard: (d.giftCard as GiftCard | null), hidePrices: d.hidePrices, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
   }
   return { id: cart.id, version: cart.version, currency: cart.currency, deliveries: out, subtotalMinor: total };
 }
@@ -293,6 +293,8 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
         discountMinor: BigInt(qd.packageDiscountMinor ?? 0),
         currency: body.currency,
         giftMessage: cd.giftMessage,
+        giftCard: cd.giftCard,
+        hidePrices: cd.hidePrices,
         substitutionRule: cd.substitutionRule,
         // NOT NULL + unique column: an unguessable placeholder, no token exists until one is issued (rotateTrackingToken).
         trackingTokenHash: `unissued:${randomBytes(16).toString("hex")}`,
@@ -400,6 +402,8 @@ export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {
         windowId: d.windowId,
         deliveryFeeMinor: num(d.deliveryFeeMinor ?? 0n),
         giftMessage: d.giftMessage,
+        giftCard: d.giftCard as GiftCard | null,
+        hidePrices: d.hidePrices,
         substitutionRule: d.substitutionRule,
         items: items
           .filter((i) => i.deliveryId === d.id)

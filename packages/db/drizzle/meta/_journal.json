@@ -162,6 +162,13 @@
       "when": 1797614743193,
       "tag": "0022_compliance_token_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797636023071,
+      "tag": "0023_gift",
+      "breakpoints": true
     }
   ]
 }
