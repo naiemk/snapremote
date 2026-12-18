@@ -490,9 +490,9 @@
   "bo.fin.daily.from": "Från",
   "bo.fin.daily.to": "Till",
   "bo.fin.daily.apply": "Visa",
-  "bo.fin.daily.gross": "Bruttoförsäljning",
+  "bo.fin.daily.gross": "Redovisad intäkt",
   "bo.fin.daily.refunds": "Återbetalningar (efter leverans)",
-  "bo.fin.daily.refundsBefore": "Återbetalningar (före leverans)",
+  "bo.fin.daily.refundsBefore": "Återbetalningar (före leverans, redan avdragna från intäkten; för information)",
   "bo.fin.daily.net": "Nettointäkt",
   "bo.fin.daily.orders": "Ordrar",
   "bo.fin.daily.aov": "Snittorder",
@@ -505,6 +505,6 @@
   "bo.fin.daily.empty": "Ingen huvudboksaktivitet i perioden",
   "bo.fin.daily.badRange": "Välj giltiga datum; perioden får vara högst 366 dagar",
   "bo.fin.daily.pendingNote": "Väntande återbetalningar gäller just nu, inte perioden",
-  "bo.fin.daily.recognised": "Intäkter redovisas vid leverans; dagar är UTC",
+  "bo.fin.daily.recognised": "Intäkter redovisas vid leverans, netto efter rabatter och återbetalningar före leverans; dagar är UTC",
   "bo.fin.daily.none": "Inga"
 }

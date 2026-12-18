@@ -490,9 +490,9 @@
   "bo.fin.daily.from": "Başlangıç",
   "bo.fin.daily.to": "Bitiş",
   "bo.fin.daily.apply": "Uygula",
-  "bo.fin.daily.gross": "Brüt satış",
+  "bo.fin.daily.gross": "Tanınan gelir",
   "bo.fin.daily.refunds": "İadeler (tesliminden sonra)",
-  "bo.fin.daily.refundsBefore": "İadeler (tesliminden önce)",
+  "bo.fin.daily.refundsBefore": "İadeler (tesliminden önce, gelirden zaten düşüldü; bilgi amaçlı)",
   "bo.fin.daily.net": "Net gelir",
   "bo.fin.daily.orders": "Siparişler",
   "bo.fin.daily.aov": "Ortalama sipariş",
@@ -505,6 +505,6 @@
   "bo.fin.daily.empty": "Bu aralıkta defter hareketi yok",
   "bo.fin.daily.badRange": "Geçerli tarihler seçin; aralık en fazla 366 gün olabilir",
   "bo.fin.daily.pendingNote": "Bekleyen iadeler şu anki durumdur, aralıkla sınırlı değildir",
-  "bo.fin.daily.recognised": "Gelir teslimde tanınır; günler UTC",
+  "bo.fin.daily.recognised": "Gelir teslimde, indirimler ve tesliminden önceki iadeler düşülerek tanınır; günler UTC",
   "bo.fin.daily.none": "Yok"
 }

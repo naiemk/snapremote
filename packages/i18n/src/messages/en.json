@@ -490,9 +490,9 @@
   "bo.fin.daily.from": "From",
   "bo.fin.daily.to": "To",
   "bo.fin.daily.apply": "Apply",
-  "bo.fin.daily.gross": "Gross sales",
+  "bo.fin.daily.gross": "Recognised revenue",
   "bo.fin.daily.refunds": "Refunds (after delivery)",
-  "bo.fin.daily.refundsBefore": "Refunds (before delivery)",
+  "bo.fin.daily.refundsBefore": "Refunds (before delivery, already deducted from revenue; for information)",
   "bo.fin.daily.net": "Net revenue",
   "bo.fin.daily.orders": "Orders",
   "bo.fin.daily.aov": "AOV",
@@ -505,6 +505,6 @@
   "bo.fin.daily.empty": "No ledger activity in this range",
   "bo.fin.daily.badRange": "Choose valid dates; the range can be at most 366 days",
   "bo.fin.daily.pendingNote": "Pending refunds are as of now, not limited to the range",
-  "bo.fin.daily.recognised": "Revenue is recognised on delivery; days are UTC",
+  "bo.fin.daily.recognised": "Revenue is recognised on delivery, net of discounts and refunds before delivery; days are UTC",
   "bo.fin.daily.none": "None"
 }

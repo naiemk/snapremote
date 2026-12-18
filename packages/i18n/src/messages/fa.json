@@ -490,9 +490,9 @@
   "bo.fin.daily.from": "از",
   "bo.fin.daily.to": "تا",
   "bo.fin.daily.apply": "اعمال",
-  "bo.fin.daily.gross": "فروش ناخالص",
+  "bo.fin.daily.gross": "درآمد شناسایی‌شده",
   "bo.fin.daily.refunds": "بازپرداخت‌ها (پس از تحویل)",
-  "bo.fin.daily.refundsBefore": "بازپرداخت‌ها (پیش از تحویل)",
+  "bo.fin.daily.refundsBefore": "بازپرداخت‌ها (پیش از تحویل، پیش‌تر از درآمد کسر شده؛ صرفاً جهت اطلاع)",
   "bo.fin.daily.net": "درآمد خالص",
   "bo.fin.daily.orders": "سفارش‌ها",
   "bo.fin.daily.aov": "میانگین سفارش",
@@ -505,6 +505,6 @@
   "bo.fin.daily.empty": "در این بازه تراکنشی ثبت نشده است",
   "bo.fin.daily.badRange": "تاریخ‌های معتبر انتخاب کنید؛ بازه حداکثر ۳۶۶ روز است",
   "bo.fin.daily.pendingNote": "بازپرداخت‌های در انتظار مربوط به همین لحظه است، نه بازه",
-  "bo.fin.daily.recognised": "درآمد هنگام تحویل شناسایی می‌شود؛ روزها به وقت UTC",
+  "bo.fin.daily.recognised": "درآمد هنگام تحویل و پس از کسر تخفیف‌ها و بازپرداخت‌های پیش از تحویل شناسایی می‌شود؛ روزها به وقت UTC",
   "bo.fin.daily.none": "هیچ"
 }

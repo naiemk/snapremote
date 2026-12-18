@@ -31,14 +31,17 @@ function figures(a: Acc) {
     refundsBeforeDeliveryMinor: num(a.refundsBefore),
     netRevenueMinor: num(net),
     orders: a.orders,
-    aovMinor: a.orders > 0 ? num(divRoundHalfEven(a.gross, BigInt(a.orders))) : 0,
+    aovMinor: a.orders > 0 ? num(divRoundHalfEven(net, BigInt(a.orders))) : 0,
     cashInMinor: num(a.cashIn),
     cashInByRail: [...a.rails].sort(([x], [y]) => x.localeCompare(y)).map(([rail, v]) => ({ rail: rail as never, amountMinor: num(v.amount), payments: v.n })),
     paymentFeesMinor: num(a.fees),
   };
 }
 
-/** Every figure derives from journal lines (revenue, refunds, fees, deferred) or payments/refunds rows (cash in, pending). */
+/**
+ * Every figure derives from journal lines (revenue, refunds, fees, deferred) or payments/refunds rows (cash in, pending).
+ * An order delivered across two days counts as an order on each day; the range total counts it once.
+ */
 export const cfoRouteImpls: RouteImpl[] = [
   implement(cfoDailyReportRoute, {
     tags: ["ledger"],
@@ -54,6 +57,8 @@ export const cfoRouteImpls: RouteImpl[] = [
 
       const inRange = and(gte(journalEntries.postedAt, from), lt(journalEntries.postedAt, end));
       const dayExpr = sql<string>`to_char(timezone('UTC', ${journalEntries.postedAt}), 'YYYY-MM-DD')`;
+      /** Refunds of orphan captures (payment for an order that can no longer be paid) are not customer refunds. */
+      const orphanExpr = sql<boolean>`(${journalEntries.sourceType} = 'refund' and exists (select 1 from refunds rf where rf.id::text = ${journalEntries.sourceId} and (rf.idempotency_key like 'orphan:%' or rf.idempotency_key like '%:orphan:%')))`;
       const paidDay = sql<string>`to_char(timezone('UTC', ${payments.capturedAt}), 'YYYY-MM-DD')`;
 
       const lineRows = await c
@@ -62,6 +67,7 @@ export const cfoRouteImpls: RouteImpl[] = [
           currency: journalLines.currency,
           code: ledgerAccounts.code,
           sourceType: journalEntries.sourceType,
+          orphan: orphanExpr,
           debit: sql<string>`sum(${journalLines.debitMinor})::text`,
           credit: sql<string>`sum(${journalLines.creditMinor})::text`,
         })
@@ -69,7 +75,7 @@ export const cfoRouteImpls: RouteImpl[] = [
         .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, journalLines.accountId))
         .innerJoin(journalEntries, eq(journalEntries.id, journalLines.entryId))
         .where(inRange)
-        .groupBy(dayExpr, journalLines.currency, ledgerAccounts.code, journalEntries.sourceType);
+        .groupBy(dayExpr, journalLines.currency, ledgerAccounts.code, journalEntries.sourceType, orphanExpr);
 
       const orderRows = await c
         .select({ day: dayExpr, currency: deliveries.currency, n: sql<number>`count(distinct ${deliveries.orderId})::int` })
@@ -129,7 +135,7 @@ export const cfoRouteImpls: RouteImpl[] = [
           else if (r.code === ACCOUNT.paymentFees) a.fees += d - cr;
           else if (r.code === ACCOUNT.deferredRevenue) {
             a.deferredNet += cr - d;
-            if (r.sourceType === "refund") a.refundsBefore += d - cr;
+            if (r.sourceType === "refund" && !r.orphan) a.refundsBefore += d - cr;
           }
         });
       }
