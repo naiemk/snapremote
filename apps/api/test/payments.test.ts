@@ -34,6 +34,9 @@ afterAll(async () => {
 const available = Boolean(container ?? externalUrl);
 const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
 
+/** Salts webhook event ids so audit/dedupe rows left by earlier runs or tests in a shared DB cannot change counts. */
+const RUN = Math.random().toString(36).slice(2, 8);
+
 describe.skipIf(!available)("payments, refunds and ledger posting", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let db: ReturnType<typeof createDb>["db"];
@@ -52,7 +55,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     fake = new FakeRail();
     rails = new Rails([fake], "fake");
     app = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: true, rateLimit: false, rails });
-    const [u] = await db.insert(users).values({ email: "payer@example.com" }).returning();
+    const [u] = await db.insert(users).values({ email: `payer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com` }).returning();
     userId = u!.id;
   }, 120_000);
 
@@ -113,7 +116,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const again = await capturePayment(db, rails, { intentId: intent.id });
     expect(again.replayed).toBe(true);
     expect(again.payment!.id).toBe(payment.id);
-    const ev = { id: "evt-1", type: "capture_completed", providerId: intent.providerId, providerPaymentId: payment.providerPaymentId, amountMinor: "5000", currency: "USD" };
+    const ev = { id: `evt-1-${RUN}`, type: "capture_completed", providerId: intent.providerId, providerPaymentId: payment.providerPaymentId, amountMinor: "5000", currency: "USD" };
     for (let i = 0; i < 2; i++) {
       const res = await webhook(ev);
       expect(res.statusCode).toBe(200);
@@ -126,7 +129,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
   it("a capture webhook alone (buyer closed the tab) records the payment once", async () => {
     const o = await mkOrder(7_000);
     const { intent } = await createPaymentIntent(db, rails, { orderId: o.id });
-    const ev = { id: "evt-2", type: "capture_completed", providerId: intent.providerId, providerPaymentId: "FAKECAP-webhookonly1", amountMinor: "7000", currency: "USD" };
+    const ev = { id: `evt-2-${RUN}`, type: "capture_completed", providerId: intent.providerId, providerPaymentId: `FAKECAP-webhookonly1-${RUN}`, amountMinor: "7000", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("captured");
     expect((await webhook(ev)).json().result).toBe("replayed");
     const [after] = await db.select().from(orders).where(eq(orders.id, o.id));
@@ -135,16 +138,16 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
 
   it("rejects a webhook with a bad signature and flags unknown intents", async () => {
     expect((await webhook({ id: "x", type: "capture_completed" }, "nope")).statusCode).toBe(400);
-    const ev = { id: "evt-3", type: "capture_completed", providerId: "FAKE-USD-1-unknown", providerPaymentId: "CAPX", amountMinor: "1", currency: "USD" };
+    const ev = { id: `evt-3-${RUN}`, type: "capture_completed", providerId: "FAKE-USD-1-unknown", providerPaymentId: `CAPX-${RUN}`, amountMinor: "1", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("flagged");
-    const audits = await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, "fake:evt-3")));
+    const audits = await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `fake:evt-3-${RUN}`)));
     expect(audits).toHaveLength(1);
   });
 
   it("an underpayment is recorded but does not mark the order paid", async () => {
     const o = await mkOrder(9_000);
     const { intent } = await createPaymentIntent(db, rails, { orderId: o.id });
-    const ev = { id: "evt-4", type: "capture_completed", providerId: intent.providerId, providerPaymentId: "FAKECAP-under00001", amountMinor: "8000", currency: "USD" };
+    const ev = { id: `evt-4-${RUN}`, type: "capture_completed", providerId: intent.providerId, providerPaymentId: `FAKECAP-under00001-${RUN}`, amountMinor: "8000", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("captured");
     const [after] = await db.select().from(orders).where(eq(orders.id, o.id));
     expect(after!.state).toBe("awaiting_payment");
@@ -298,11 +301,11 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const { payment: p2 } = await paid(4_000);
     flaky.lose = 1;
     await expect(refundPayment(db, r2, { paymentId: p2.id, amountMinor: 1_200n, reason: "wh", idempotencyKey: "key-recn0002" })).rejects.toMatchObject({ code: "refund_pending" });
-    const ev = { id: "evt-match-1", type: "refund_completed", providerRefundId: "PP-REAL-1", providerPaymentId: p2.providerPaymentId, amountMinor: "1200", currency: "USD" };
+    const ev = { id: `evt-match-1-${RUN}`, type: "refund_completed", providerRefundId: `PP-REAL-1-${RUN}`, providerPaymentId: p2.providerPaymentId, amountMinor: "1200", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("refund_updated");
     const rows = await db.select().from(refunds).where(eq(refunds.paymentId, p2.id));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ state: "succeeded", providerRefundId: "PP-REAL-1" });
+    expect(rows[0]).toMatchObject({ state: "succeeded", providerRefundId: `PP-REAL-1-${RUN}` });
   });
 
   it("with a provider refund id, retry and reconcile only read the refund status and never POST again", async () => {
@@ -352,9 +355,9 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
       flaky.lose = 1;
       await expect(refundPayment(db, r2, { paymentId: payment.id, amountMinor: 500n, reason: "amb", idempotencyKey: k })).rejects.toMatchObject({ code: "refund_pending" });
     }
-    const ev = { id: "evt-amb-1", type: "refund_completed", providerRefundId: "PP-AMB-1", providerPaymentId: payment.providerPaymentId, amountMinor: "500", currency: "USD" };
+    const ev = { id: `evt-amb-1-${RUN}`, type: "refund_completed", providerRefundId: `PP-AMB-1-${RUN}`, providerPaymentId: payment.providerPaymentId, amountMinor: "500", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("flagged");
-    const failed = { ...ev, id: "evt-amb-2", type: "refund_failed" };
+    const failed = { ...ev, id: `evt-amb-2-${RUN}`, type: "refund_failed" };
     expect((await webhook(failed)).json().result).toBe("flagged");
     const rows = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
     expect(rows).toHaveLength(2);
@@ -467,10 +470,10 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
 
   it("an unparsed webhook event is audited and acknowledged with no state change", async () => {
     const before = { refunds: (await db.select().from(refunds)).length, payments: (await db.select().from(payments)).length, entries: await entryCount() };
-    const res = await webhook({ id: "evt-unp-1", type: "unparsed" });
+    const res = await webhook({ id: `evt-unp-1-${RUN}`, type: "unparsed" });
     expect(res.statusCode).toBe(200);
     expect(res.json().result).toBe("flagged");
-    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, "fake:evt-unp-1")))).toHaveLength(1);
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `fake:evt-unp-1-${RUN}`)))).toHaveLength(1);
     expect({ refunds: (await db.select().from(refunds)).length, payments: (await db.select().from(payments)).length, entries: await entryCount() }).toEqual(before);
   });
 
@@ -480,10 +483,10 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const pp = new PayPalRail({ clientId: "i", clientSecret: "s", webhookId: "w", env: "sandbox", fetch: fetchOk });
     const hdr = { "paypal-transmission-id": "1", "paypal-transmission-time": "t", "paypal-transmission-sig": "s", "paypal-cert-url": "u", "paypal-auth-algo": "a" };
     for (const type of ["PAYMENT.CAPTURE.COMPLETED", "PAYMENT.REFUND.COMPLETED"]) {
-      const ev = await pp.parseWebhook(JSON.stringify({ id: `WH-${type}`, event_type: type, resource: {} }), hdr);
+      const ev = await pp.parseWebhook(JSON.stringify({ id: `WH-${type}-${RUN}`, event_type: type, resource: {} }), hdr);
       expect(ev.kind).toBe("unparsed");
       expect(await handleWebhookEvent(db, "paypal", ev)).toBe("flagged");
-      expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `paypal:WH-${type}`)))).toHaveLength(1);
+      expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `paypal:WH-${type}-${RUN}`)))).toHaveLength(1);
     }
   });
 
@@ -510,21 +513,21 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
   it("flags (audit + 200) a capture reversal, a capture on a cancelled order, and a foreign-currency external refund", async () => {
     const unapplied = async (id: string) => (await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `fake:${id}`)))).length;
     const { payment } = await paid(2_000);
-    const rev = { id: "evt-rev-1", kind: "capture_reversed" as const, eventId: "evt-rev-1", type: "PAYMENT.CAPTURE.REVERSED", providerPaymentId: payment.providerPaymentId, raw: {} };
+    const rev = { id: `evt-rev-1-${RUN}`, kind: "capture_reversed" as const, eventId: `evt-rev-1-${RUN}`, type: "PAYMENT.CAPTURE.REVERSED", providerPaymentId: payment.providerPaymentId, raw: {} };
     expect(await handleWebhookEvent(db, "fake", rev)).toBe("flagged");
-    expect(await unapplied("evt-rev-1")).toBe(1);
+    expect(await unapplied(`evt-rev-1-${RUN}`)).toBe(1);
 
     const o = await mkOrder(900);
     const { intent } = await createPaymentIntent(db, rails, { orderId: o.id });
     await db.update(orders).set({ state: "cancelled" }).where(eq(orders.id, o.id));
-    const cap = { id: "evt-canc-1", type: "capture_completed", providerId: intent.providerId, providerPaymentId: "CAP-CANC-1", amountMinor: "900", currency: "USD" };
+    const cap = { id: `evt-canc-1-${RUN}`, type: "capture_completed", providerId: intent.providerId, providerPaymentId: `CAP-CANC-1-${RUN}`, amountMinor: "900", currency: "USD" };
     expect((await webhook(cap)).json().result).toBe("captured");
-    expect(await unapplied("evt-canc-1")).toBe(1);
+    expect(await unapplied(`evt-canc-1-${RUN}`)).toBe(1);
     expect(await db.select().from(payments).where(eq(payments.orderId, o.id))).toHaveLength(1);
 
-    const eur = { id: "evt-eur-1", type: "refund_completed", providerRefundId: "EXT-EUR", providerPaymentId: payment.providerPaymentId, amountMinor: "100", currency: "EUR" };
+    const eur = { id: `evt-eur-1-${RUN}`, type: "refund_completed", providerRefundId: `EXT-EUR-${RUN}`, providerPaymentId: payment.providerPaymentId, amountMinor: "100", currency: "EUR" };
     expect((await webhook(eur)).json().result).toBe("flagged");
-    expect(await unapplied("evt-eur-1")).toBe(1);
+    expect(await unapplied(`evt-eur-1-${RUN}`)).toBe(1);
   });
 
   const nonDev = { authSecret: "x".repeat(32), emailSender: { sendOtp: async () => undefined } };
@@ -555,7 +558,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const r = await refundPayment(db, rails, { paymentId: payment.id, amountMinor: 2_000n, reason: "pending one", idempotencyKey: "key-pend0001" });
     expect(r.refund.state).toBe("pending");
     expect(await entriesFor(`refund:${r.refund.id}:`)).toHaveLength(0);
-    const ev = { id: "evt-5", type: "refund_completed", providerRefundId: r.refund.providerRefundId, providerPaymentId: payment.providerPaymentId, reference: r.refund.id, amountMinor: "2000", currency: "USD" };
+    const ev = { id: `evt-5-${RUN}`, type: "refund_completed", providerRefundId: r.refund.providerRefundId, providerPaymentId: payment.providerPaymentId, reference: r.refund.id, amountMinor: "2000", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("refund_updated");
     expect((await webhook(ev)).json().result).toBe("replayed");
     expect(await entriesFor(`refund:${r.refund.id}:`)).toHaveLength(2);
@@ -563,12 +566,12 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
 
   it("a refund made at the provider is recorded and capped", async () => {
     const { payment } = await paid(3_000);
-    const ev = { id: "evt-6", type: "refund_completed", providerRefundId: "EXT-1", providerPaymentId: payment.providerPaymentId, amountMinor: "1000", currency: "USD" };
+    const ev = { id: `evt-6-${RUN}`, type: "refund_completed", providerRefundId: `EXT-1-${RUN}`, providerPaymentId: payment.providerPaymentId, amountMinor: "1000", currency: "USD" };
     expect((await webhook(ev)).json().result).toBe("refund_recorded");
     expect((await webhook(ev)).json().result).toBe("replayed");
     const [ext] = await db.select().from(refunds).where(eq(refunds.paymentId, payment.id));
     expect(ext!.createdBy).toBeNull();
-    const over = { ...ev, id: "evt-7", providerRefundId: "EXT-2", amountMinor: "5000" };
+    const over = { ...ev, id: `evt-7-${RUN}`, providerRefundId: `EXT-2-${RUN}`, amountMinor: "5000" };
     expect((await webhook(over)).json().result).toBe("flagged");
   });
 
