@@ -3,27 +3,33 @@
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Foundations: monorepo, money, db, schemas, api skeleton, CI, images, auth/RBAC/MCP | Done |
-| M1 | Catalog, ordering, payments, fulfillment (first sellable slice) | In progress |
+| M1 | Catalog, ordering, payments, fulfillment (first sellable slice) | Done (PayPal sandbox pending credentials) |
 | docs/09 | v1 beta scope: 6 countries, 4 languages, IR pin + kill switch | Mostly done (PayPal sandbox pending credentials) |
-| M1.5 | Occasions, recurring, support inbox, CFO daily, alerts | Not started |
-| M2 | Subscriptions, wallet, crypto rail, CFO close, referrals | Not started |
+| M1.5 | Occasions, recurring, support inbox, CFO daily, alerts | Done (alert push delivery pending) |
+| M2 | Subscriptions, wallet, crypto rail, CFO close, referrals | Subscriptions done; rest not started |
 | Hardening | Security review, load, backups, runbooks, Lighthouse/axe | Not started |
 
 ## Merged
-#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse, #11 status, #12 orders API, #13 shop checkout, #14 demo service areas, #15 staff sign-in + ops/admin screens, #16 delivery-window ids, #17 staff post-2FA redirect, #18 uploads perms (compose `user:`) + staff e2e, #19 refunds UI + admin finance, #20 status, #21 refund e2e fix, #22 onboarding/refund policy/phone/country picker, #23 CI concurrency (no stale `:main` images), #24 IR map pin + tile proxy + recipient confirm link + ops badge, #25 tile proxy hardening + payments test de-flake.
+#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse, #11 status, #12 orders API, #13 shop checkout, #14 demo service areas, #15 staff sign-in + ops/admin screens, #16 delivery-window ids, #17 staff post-2FA redirect, #18 uploads perms (compose `user:`) + staff e2e, #19 refunds UI + admin finance, #20 status, #21 refund e2e fix, #22 onboarding/refund policy/phone/country picker, #23 CI concurrency (no stale `:main` images), #24 IR map pin + tile proxy + recipient confirm link + ops badge, #25 tile proxy hardening + payments test de-flake, #26 status, #27 occasion + content pages, #28 CFO daily view, #29 support inbox + customer 360, #30 restore product page, #31 review follow-ups (CFO orphan join, care reply replay, refund edge tests), #32 alerts engine + ops inbox + admin thresholds, #33 subscriptions (recurring orders, pay link, ops resume).
+
+Migrations on main: 0000..0010 (0007_occasions, 0008_care, 0009_alerts, 0010_subscriptions). Next free number: 0011.
 
 ## Dev box
-Deployed 2026-12-18 after #25; e2e 28/28 (E2E_REQUIRE=1) incl. buyer checkout, ops fulfilment + POD, partial refund + ledger, onboarding/policies in 4 languages, recipient address confirm. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
+Deployed 2026-12-18 after #33; e2e 35 passed, 2 skipped (E2E_REQUIRE=1). After #25 it was 28/28 (E2E_REQUIRE=1) incl. buyer checkout, ops fulfilment + POD, partial refund + ledger, onboarding/policies in 4 languages, recipient address confirm. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
 - E2E staff: account e2e-ops@example.com (ops + finance; finance added by direct DB insert, no audit row). Credentials in `~/.config/snapremote/e2e-staff.env` on the dev machine (never commit/print).
 - Run: `cd apps/e2e && set -a && . ~/.config/snapremote/e2e-staff.env && set +a && E2E_DOMAIN=snapremote.57-131-150-182.sslip.io npx playwright test --workers=1` (staff tests need the paid order checkout.spec creates).
 - sr-api runs as host uid 1001 so it can write ./uploads.
 
 ## Next
-1. M1.5: occasions, recurring orders, support inbox, CFO daily view, basic alerts.
+1. M2: MCP tools for orders/alerts/reports (mcp-04), wallet/credits (pay-07), crypto rail testnet (pay-08), CFO close + reconciliation, referrals, web push, remaining stories.
 2. PayPal sandbox once credentials are in the server .env.
-3. Test gaps: declined/pending refunds, idempotency conflict, IRR (zero-decimal) display, server-side refund caps, address-changed badge and pin picker UI.
+3. Test gaps: IRR (zero-decimal) display, address-changed badge and pin picker UI, subscription roll-forward and cart-ownership guard, a CI check that catches deleted shop routes.
+4. Hardening (see milestone table).
 
 ## Follow-ups
+- Alerts: push delivery (email/Telegram) not built; inbox only. Remaining docs/06 §2.8 rules not yet added.
+- Subscriptions: failure email reuses the payment_failed template; a dedicated template is pending.
+- Local integration runs: run test files with `--no-file-parallelism` when they share one TEST_DATABASE_URL server (auth-mcp can flake otherwise). CI uses a container per file.
 - Tiles: in-memory cache per API instance (fine for one instance). Ledger e2e check is skipped when a refund stays pending. API phone validation message is English-only.
 - #15 deferred: TOTP QR, area window/polygon editing, staff role edit + password reset, POD preview, finance price-list listing.
 
