@@ -60,5 +60,6 @@ test("ops alerts inbox lists alerts and acknowledges one", async ({ page }) => {
   const ack = row.getByRole("button").first()
   await expect(ack).toBeVisible()
   await ack.click()
-  await expect(page.getByRole("alert")).toHaveCount(0)
+  // The action reports inline on the row; the page-level role=alert is Next's route announcer, so don't count it.
+  await expect(row.getByRole("status")).toBeVisible()
 })

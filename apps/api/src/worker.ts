@@ -1,6 +1,7 @@
 import { PgBoss } from "pg-boss";
 import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "@snapremote/db";
+import { sql } from "drizzle-orm";
 import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
 import { getRails } from "./payments/rails.js";
@@ -65,6 +66,10 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     log.info({ runId: run.id, status: run.status, mismatches: run.mismatches }, "reconciliation run");
   });
   await boss.schedule(FIN_RECONCILE_QUEUE, "15 3 * * *");
+  // A fresh deploy (or a box that missed 03:15) has no recent run, which raises reconciliation:stale until the
+  // next night. Queue one run now; the singleton key stops several workers starting together from each queueing one.
+  const recent = await db.execute(sql`select 1 from reconciliation_runs where created_at > now() - interval '26 hours' limit 1`);
+  if (recent.rows.length === 0) await boss.send(FIN_RECONCILE_QUEUE, {}, { singletonKey: "fin-reconcile-startup", singletonSeconds: 3600 });
   // Recurring orders: each cycle's order is created through checkout 3 days before delivery. Idempotent per (subscription, date).
   await boss.createQueue(SUBSCRIPTIONS_CYCLE_QUEUE);
   await boss.work(SUBSCRIPTIONS_CYCLE_QUEUE, async () => {
