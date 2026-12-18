@@ -34,6 +34,9 @@ export const deliveryWindowSchema = z.object({
   endsAt: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
   active: z.boolean(),
 });
+/** Output shape: a stored window with its id (needed as `windowId` when adding a delivery). */
+export const deliveryWindowDtoSchema = deliveryWindowSchema.extend({ id: uuid });
+export type DeliveryWindowDto = z.infer<typeof deliveryWindowDtoSchema>;
 
 export const serviceCheckSchema = z.object({
   served: z.boolean(),
@@ -41,7 +44,7 @@ export const serviceCheckSchema = z.object({
   reason: z.enum(["no_pin", "outside_areas"]).nullable(),
   area: serviceAreaSummarySchema.nullable(),
   deliveryDays: z.array(deliveryDaySchema),
-  deliveryWindows: z.array(deliveryWindowSchema),
+  deliveryWindows: z.array(deliveryWindowDtoSchema),
 });
 export type ServiceCheck = z.infer<typeof serviceCheckSchema>;
 

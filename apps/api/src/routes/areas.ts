@@ -34,7 +34,7 @@ export async function loadAreas(db: DbExec, filter: { id?: string; countryCode?:
         .map((d) => ({ weekday: d.weekday, cutoffTime: hhmm(d.cutoffTime), leadDays: d.leadDays, active: d.active })),
       deliveryWindows: wins
         .filter((w) => w.serviceAreaId === a.id)
-        .map((w) => ({ label: w.label, startsAt: hhmm(w.startsAt), endsAt: hhmm(w.endsAt), active: w.active })),
+        .map((w) => ({ id: w.id, label: w.label, startsAt: hhmm(w.startsAt), endsAt: hhmm(w.endsAt), active: w.active })),
     }));
 }
 

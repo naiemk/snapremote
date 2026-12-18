@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { countryCodeSchema } from "./commerce.js";
 import { defineRoute } from "./route.js";
-import { deliveryDaySchema, deliveryWindowSchema } from "./recipients.js";
+import { deliveryDaySchema, deliveryWindowDtoSchema, deliveryWindowSchema } from "./recipients.js";
 
 const uuid = z.string().uuid();
 const localized = z.record(z.string(), z.string());
@@ -23,7 +23,7 @@ export const serviceAreaSchema = z.object({
   timezone: z.string(),
   active: z.boolean(),
   deliveryDays: z.array(deliveryDaySchema),
-  deliveryWindows: z.array(deliveryWindowSchema),
+  deliveryWindows: z.array(deliveryWindowDtoSchema),
 });
 export type ServiceAreaDto = z.infer<typeof serviceAreaSchema>;
 

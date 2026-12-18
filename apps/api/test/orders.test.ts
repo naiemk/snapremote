@@ -430,6 +430,20 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     expect(new Set(rs.map((r) => r.json().order.id)).size).toBe(1);
   });
 
+  it("the service check exposes window ids that can be used to add a delivery", async () => {
+    const { cookie } = await signIn(`buyer${++seq}@example.com`);
+    const h = { cookie };
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: "US" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+    expect(a.statusCode).toBe(200);
+    const check = (await call("GET", `/v1/addresses/${a.json().id}/service-area`, h)).json() as Json;
+    expect(check.deliveryWindows).toEqual([expect.objectContaining({ id: usWindow, label: "Morning" })]);
+    const noWindow = await call("POST", "/v1/cart/deliveries", h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate() });
+    expect(noWindow.statusCode).toBe(409);
+    const ok = await call("POST", "/v1/cart/deliveries", h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate(), windowId: check.deliveryWindows[0].id });
+    expect(ok.statusCode).toBe(200);
+  });
+
   it("a cancel after one delivery is delivered refunds only the rest; the order still completes", async () => {
     const lines = [{ variantId: cheap, qty: 1 }];
     const b = await buyerWithCart(lines);

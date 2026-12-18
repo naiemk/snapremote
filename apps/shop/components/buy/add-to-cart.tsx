@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
-import type { RecipientDto } from "@snapremote/schemas"
+import type { DeliveryWindowDto, RecipientDto } from "@snapremote/schemas"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
@@ -28,10 +28,25 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
   const [qty, setQty] = useState(1)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [windows, setWindows] = useState<DeliveryWindowDto[]>([])
+  const [windowId, setWindowId] = useState("")
 
   useEffect(() => {
     api.listRecipients().then((d) => { setRecipients(d.recipients); setRid(d.recipients[0]?.id ?? "") }, () => setRecipients([]))
   }, [])
+
+  // Load the delivery windows of the selected recipient's first address, so the buyer can pick one.
+  useEffect(() => {
+    const addr = recipients?.find((x) => x.id === rid)?.addresses[0]
+    setWindows([]); setWindowId("")
+    if (!addr) return
+    let live = true
+    api.serviceArea(addr.id).then((c) => {
+      if (!live) return
+      setWindows(c.deliveryWindows); setWindowId(c.deliveryWindows[0]?.id ?? "")
+    }, () => undefined)
+    return () => { live = false }
+  }, [recipients, rid])
 
   async function add() {
     const r = recipients?.find((x) => x.id === rid)
@@ -47,7 +62,7 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
         const check = await api.serviceArea(addr.id)
         const date = candidateDates(check.deliveryDays, new Date())[0]
         if (!date) return setMsg({ ok: false, text: t("buy.add.noDates") })
-        cart = await api.addDelivery({ recipientId: r.id, addressId: addr.id, deliveryDate: date })
+        cart = await api.addDelivery({ recipientId: r.id, addressId: addr.id, deliveryDate: date, windowId: windowId || (check.deliveryWindows[0]?.id ?? null) })
         delivery = cart.deliveries.find((d) => d.recipientId === r.id)
       }
       if (!delivery) throw new Error("no delivery")
@@ -88,6 +103,14 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
           <input className={field} type="number" inputMode="numeric" min={1} max={99} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(99, Number(e.target.value) || 1)))} />
         </label>
       </div>
+      {windows.length > 0 && (
+        <label className="block text-sm">
+          {t("buy.cart.window")}
+          <select className={field} value={windowId} onChange={(e) => setWindowId(e.target.value)} data-testid="window">
+            {windows.map((w) => <option key={w.id} value={w.id}>{w.label} ({w.startsAt.slice(0, 5)}-{w.endsAt.slice(0, 5)})</option>)}
+          </select>
+        </label>
+      )}
       <Button className="h-11 w-full" onClick={add} disabled={busy} data-testid="add-to-cart-btn">{t("buy.add.title")}</Button>
       {msg && (
         <p className={msg.ok ? okText : errorText} role="status">
