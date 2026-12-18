@@ -381,10 +381,25 @@ export const vendors = pgTable(
     countryCode: text("country_code").notNull().references(() => countries.code),
     notes: text("notes"),
     active: boolean("active").notNull().default(true),
+    contactName: text("contact_name"),
+    /** Phone number or handle on the contact channel. */
+    contactHandle: text("contact_handle"),
+    /** whatsapp | telegram | phone | app | other */
+    channel: text("channel").notNull().default("phone"),
+    /** Service area slugs this vendor covers; empty = whole country. */
+    areaSlugs: text("area_slugs").array().notNull().default(sql`'{}'::text[]`),
+    /** Typical delivery fee the vendor charges, IRR minor units. */
+    deliveryFeeIrrMinor: bigint("delivery_fee_irr_minor", { mode: "bigint" }),
+    /** 0..100, higher is better; used to rank suggestions. */
+    reliabilityScore: integer("reliability_score").notNull().default(50),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("vendors_country_idx").on(t.countryCode, t.active)],
+  (t) => [
+    index("vendors_country_idx").on(t.countryCode, t.active),
+    check("vendors_reliability_chk", sql`${t.reliabilityScore} between 0 and 100`),
+    check("vendors_fee_chk", sql`${t.deliveryFeeIrrMinor} is null or ${t.deliveryFeeIrrMinor} >= 0`),
+  ],
 );
 
 export const serviceAreas = pgTable(
@@ -866,6 +881,70 @@ export const fulfillmentTasks = pgTable(
     check("fulfillment_tasks_cost_currency_chk", sql`${t.actualCostMinor} is null or ${t.costCurrency} is not null`),
     check("fulfillment_tasks_cost_currency_fmt_chk", sql`${t.costCurrency} is null or ${t.costCurrency} ~ '^[A-Z]{3}$'`),
   ],
+);
+
+/** One attempt to place a delivery with a vendor: who, expected cost, and the Persian order text that was sent. */
+export const fulfillmentAttempts = pgTable(
+  "fulfillment_attempts",
+  {
+    id: id(),
+    deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id),
+    taskId: uuid("task_id").notNull().references(() => fulfillmentTasks.id),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id),
+    attemptNo: integer("attempt_no").notNull(),
+    expectedCostIrrMinor: bigint("expected_cost_irr_minor", { mode: "bigint" }),
+    vendorRef: text("vendor_ref"),
+    messageText: text("message_text").notNull(),
+    placedBy: uuid("placed_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("fulfillment_attempts_delivery_no_uq").on(t.deliveryId, t.attemptNo),
+    check("fulfillment_attempts_cost_chk", sql`${t.expectedCostIrrMinor} is null or ${t.expectedCostIrrMinor} >= 0`),
+  ],
+);
+
+/** The vendor's receipt for a delivery: photo + lines, actual cost in IRR, and the COGS posting made from it. */
+export const receiptCaptures = pgTable(
+  "receipt_captures",
+  {
+    id: id(),
+    deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id),
+    taskId: uuid("task_id").notNull().references(() => fulfillmentTasks.id),
+    vendorId: uuid("vendor_id").references(() => vendors.id),
+    mediaId: uuid("media_id").notNull().references(() => media.id),
+    productsIrrMinor: bigint("products_irr_minor", { mode: "bigint" }).notNull(),
+    vendorFeeIrrMinor: bigint("vendor_fee_irr_minor", { mode: "bigint" }).notNull().default(sql`0`),
+    /** Snapshot: sum of order_items.est_cost_irr_minor * qty for the delivery; null when any item has no estimate. */
+    estimatedIrrMinor: bigint("estimated_irr_minor", { mode: "bigint" }),
+    /** IRR per 1 major unit of the order currency, used to convert the cost for the ledger. */
+    fxIrrPerMajor: bigint("fx_irr_per_major", { mode: "bigint" }).notNull(),
+    currency: char("currency", { length: 3 }).notNull(),
+    cogsProductsMinor: bigint("cogs_products_minor", { mode: "bigint" }).notNull(),
+    cogsFeeMinor: bigint("cogs_fee_minor", { mode: "bigint" }).notNull(),
+    /** The Idempotency-Key of the capture, so a retry replays and a different key for the same delivery is a conflict. */
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("receipt_captures_delivery_uq").on(t.deliveryId),
+    check("receipt_captures_amounts_chk", sql`${t.productsIrrMinor} >= 0 and ${t.vendorFeeIrrMinor} >= 0 and ${t.fxIrrPerMajor} > 0 and ${t.cogsProductsMinor} >= 0 and ${t.cogsFeeMinor} >= 0`),
+  ],
+);
+
+export const receiptLines = pgTable(
+  "receipt_lines",
+  {
+    id: id(),
+    receiptId: uuid("receipt_id").notNull().references(() => receiptCaptures.id),
+    orderItemId: uuid("order_item_id").references(() => orderItems.id),
+    description: text("description").notNull(),
+    qty: integer("qty").notNull(),
+    weightGrams: integer("weight_grams"),
+    costIrrMinor: bigint("cost_irr_minor", { mode: "bigint" }).notNull(),
+  },
+  (t) => [index("receipt_lines_receipt_idx").on(t.receiptId), check("receipt_lines_chk", sql`${t.qty} > 0 and ${t.costIrrMinor} >= 0`)],
 );
 
 export const fulfillmentClaims = pgTable(

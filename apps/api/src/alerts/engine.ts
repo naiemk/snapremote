@@ -314,8 +314,29 @@ async function disputeFlagged(db: Conn): Promise<Finding[]> {
   }));
 }
 
+/** Vendor receipts whose product cost exceeds the order-time estimate by more than the threshold (docs/05: fulfillment.reconciled -> costOverrun). */
+async function costOverrun(db: Conn, t: AlertThresholds): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; delivery_id: string; ref: string; products: string; est: string; bps: string }>(
+    db,
+    sql`select rc.id, rc.delivery_id, d.ref, rc.products_irr_minor::text as products, rc.estimated_irr_minor::text as est,
+          ((rc.products_irr_minor - rc.estimated_irr_minor) * 10000 / rc.estimated_irr_minor)::text as bps
+        from receipt_captures rc join deliveries d on d.id = rc.delivery_id
+        where rc.estimated_irr_minor > 0 and (rc.products_irr_minor - rc.estimated_irr_minor) * 10000 > ${t.costOverrunBps}::bigint * rc.estimated_irr_minor`,
+  );
+  return rows.map((r) => ({
+    rule: "cost_overrun" as const,
+    severity: Number(r.bps) >= t.costOverrunBps * 3 ? ("critical" as const) : ("warn" as const),
+    dedupKey: `receipt:cost_overrun:${r.id}`,
+    entityType: "delivery",
+    entityId: r.delivery_id,
+    title: `Vendor cost for ${r.ref} is ${(Number(r.bps) / 100).toFixed(1)}% over the estimate (${r.products} vs ${r.est} IRR)`,
+    fingerprint: r.bps,
+    detail: { receiptId: r.id, deliveryRef: r.ref, actualIrrMinor: r.products, estimatedIrrMinor: r.est, overrunBps: r.bps, thresholdBps: t.costOverrunBps },
+  }));
+}
+
 export const EVALUATED_RULES: readonly AlertRule[] = [
-  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation", "dispute_open_deadline", "dispute_flagged",
+  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation", "dispute_open_deadline", "dispute_flagged", "cost_overrun",
 ];
 
 type RuleFn = (db: Conn, now: string, t: AlertThresholds) => Promise<Finding[]>;
@@ -331,6 +352,7 @@ const RULE_FNS: Record<AlertRule, RuleFn> = {
   reconciliation: (db, n) => reconciliation(db, n),
   dispute_open_deadline: (db, n) => disputeOpenDeadline(db, n),
   dispute_flagged: (db) => disputeFlagged(db),
+  cost_overrun: (db, _n, t) => costOverrun(db, t),
 };
 
 /** Runs one rule inside a savepoint when the handle is a transaction, so a failing query cannot poison the others. */

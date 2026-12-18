@@ -6,7 +6,7 @@ const iso = z.string().datetime();
 /** Sent as the Idempotency-Key header over REST. Required. */
 const idempotencyKey = z.string().min(8).max(128);
 
-export const ALERT_RULES = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation", "dispute_open_deadline", "dispute_flagged"] as const;
+export const ALERT_RULES = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation", "dispute_open_deadline", "dispute_flagged", "cost_overrun"] as const;
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;
 export const ALERT_SEVERITIES = ["info", "warn", "critical"] as const;
@@ -26,6 +26,8 @@ export const alertThresholdsSchema = z.object({
   careOpenHours: z.number().int().min(1).max(168),
   /** Trial balance difference (minor units, per currency) tolerated before alerting. */
   trialBalanceToleranceMinor: z.number().int().min(0).max(100),
+  /** Receipt product cost above the estimate by more than this many basis points raises a cost overrun alert (500 = 5%). */
+  costOverrunBps: z.number().int().min(0).max(10_000),
 });
 export type AlertThresholds = z.infer<typeof alertThresholdsSchema>;
 export const DEFAULT_ALERT_THRESHOLDS: AlertThresholds = {
@@ -34,6 +36,7 @@ export const DEFAULT_ALERT_THRESHOLDS: AlertThresholds = {
   orphanPaymentMinutes: 15,
   careOpenHours: 24,
   trialBalanceToleranceMinor: 0,
+  costOverrunBps: 500,
 };
 
 export const alertSchema = z.object({

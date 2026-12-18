@@ -7,13 +7,14 @@ export type AreaItem = { slug: string; label: MessageKey; icon: string; scopes?:
 export const AREAS: Record<Area, { title: MessageKey; enter: string[]; items: AreaItem[] }> = {
   admin: {
     title: "bo.admin.title",
-    enter: ["catalog:read", "areas:read", "countries:read", "pricing:read", "staff:manage", "ledger:read", "content:read", "disputes:read"],
+    enter: ["catalog:read", "areas:read", "vendors:read", "countries:read", "pricing:read", "staff:manage", "ledger:read", "content:read", "disputes:read"],
     items: [
       { slug: "", label: "bo.admin.dashboard", icon: "dashboard" },
       { slug: "catalog", label: "bo.admin.catalog", icon: "catalog", scopes: ["catalog:read"] },
       { slug: "pricing", label: "bo.admin.pricing", icon: "pricing", scopes: ["catalog:read"] },
       { slug: "content", label: "bo.admin.content", icon: "catalog", scopes: ["content:read"] },
       { slug: "areas", label: "bo.admin.areas", icon: "areas", scopes: ["areas:read"] },
+      { slug: "vendors", label: "bo.admin.vendors", icon: "areas", scopes: ["vendors:read"] },
       { slug: "finance", label: "bo.admin.finance", icon: "finance", scopes: ["ledger:read"] },
       { slug: "disputes", label: "bo.admin.disputes", icon: "finance", scopes: ["disputes:read"] },
       { slug: "staff", label: "bo.admin.staff", icon: "staff", scopes: ["staff:manage"] },

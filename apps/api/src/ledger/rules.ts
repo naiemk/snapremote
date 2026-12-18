@@ -12,6 +12,9 @@ export const ACCOUNT = {
   paymentFees: "6010", // Payment processing fees (expense)
   disputeFundsWithdrawn: "1400", // Dispute funds withdrawn by the processor (asset, held until resolved)
   chargebackLoss: "6015", // Chargebacks lost + dispute fees (expense)
+  fulfillerFloat: "1300", // Fulfiller floats: cash held by ops to buy from vendors (asset)
+  cogsProducts: "5000", // COGS - vendor purchases (expense)
+  cogsDeliveryFee: "5010", // COGS - vendor delivery fees (expense)
 } as const;
 
 export interface PostingLine {
@@ -250,6 +253,27 @@ export function disputeFeeEntry(p: { disputeId: string; fee: Money | null }): Po
       { account: ACCOUNT.chargebackLoss, debit: p.fee.amountMinor },
       { account: ACCOUNT.processorBalance, credit: p.fee.amountMinor },
     ],
+  };
+}
+
+/**
+ * Fulfilment reconciled from a vendor receipt (docs/07): Dr 5000 COGS products, Dr 5010 vendor delivery fee / Cr 1300 fulfiller float,
+ * in the order currency (the receipt's IRR cost already converted at the rate captured with it).
+ */
+export function receiptCogsEntry(p: { receiptId: string; products: Money; fee: Money }): Posting | null {
+  const total = p.products.amountMinor + p.fee.amountMinor;
+  if (total <= 0n) return null; // a zero-value receipt has nothing to post
+  return {
+    postingKey: `receipt:${p.receiptId}:cogs`,
+    sourceType: "receipt",
+    sourceId: p.receiptId,
+    memo: "Fulfilment reconciled: COGS from vendor receipt",
+    currency: p.products.currency,
+    lines: [
+      { account: ACCOUNT.cogsProducts, debit: p.products.amountMinor },
+      ...(p.fee.amountMinor > 0n ? [{ account: ACCOUNT.cogsDeliveryFee, debit: p.fee.amountMinor }] : []),
+      { account: ACCOUNT.fulfillerFloat, credit: total },
+    ].filter((l) => (l.debit ?? l.credit ?? 0n) > 0n),
   };
 }
 

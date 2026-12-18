@@ -98,3 +98,13 @@ export async function refundPayment(_: RefundResult, fd: FormData): Promise<Refu
     throw e
   }
 }
+
+export async function placeWithVendor(_: ActionResult, fd: FormData) {
+  return run(async () => {
+    const ref = s(fd, "vendorRef")
+    const key = s(fd, "idempotencyKey") || randomUUID()
+    await apiJson("POST", `/v1/fulfillment/deliveries/${enc(fd, "deliveryId")}/place`, { vendorId: s(fd, "vendorId"), ...(ref ? { vendorRef: ref } : {}), idempotencyKey: key }, { "idempotency-key": key })
+    done(s(fd, "orderId"))
+    revalidatePath("/ops")
+  })
+}
