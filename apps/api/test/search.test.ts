@@ -31,7 +31,7 @@ describe.skipIf(!available)("catalog search", () => {
   let db: ReturnType<typeof createDb>["db"];
   let close: () => Promise<void>;
   let staff: Record<string, string>;
-  const RUN = Date.now().toString(36);
+  const RUN = String(Date.now());
 
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();
