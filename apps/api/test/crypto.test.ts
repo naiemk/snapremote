@@ -525,36 +525,76 @@ describe.skipIf(!available)("crypto rail", () => {
 
   const gets = () => chain.calls.filter((c) => c.op === "get").length;
 
-  it("shortfall: the wallet payment fails once, the invoice stays shortfall_pending, a retry pays the order once", async () => {
+  it("shortfall for an order that can no longer take it: terminal credited_to_wallet, no payment, a later top-up is not consumed", async () => {
     const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const inv = await invoiceOf(p.order.id);
     chain.payUnder(inv.provider_id, 100n);
     await cwebhook(inv.provider_id);
-    const before = await orderState(p.h, p.order.id);
     await db.execute(sql`update orders set state = 'cancelled' where id = ${p.order.id}`);
-    try {
-      chain.pay(inv.provider_id, 100n);
-      await cwebhook(inv.provider_id);
-      let row = await one<{ state: string; anomaly: string | null }>(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`);
-      expect(row).toMatchObject({ state: "underpaid", anomaly: "shortfall_pending" });
-      await pollOpenInvoices(db, rails);
-      row = await one(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`);
-      expect(row.anomaly).toBe("shortfall_pending");
-      expect(await paymentCount(p.order.id)).toBe(0);
-      // Pending for over an hour: the alert engine raises it.
-      await db.execute(sql`update crypto_invoices set updated_at = now() - interval '2 hours' where id = ${inv.id}`);
-      await evaluateAlerts(db, { force: true });
-      expect(await alertsFor(inv.id)).toBe("1");
-    } finally {
-      await db.execute(sql`update orders set state = ${before}::order_state where id = ${p.order.id}`);
-    }
-    await pollOpenInvoices(db, rails);
+    chain.pay(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    const row = await one<{ state: string; anomaly: string | null }>(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`);
+    expect(row.anomaly).toBe("credited_to_wallet");
+    expect(await paymentCount(p.order.id)).toBe(0);
+    expect((await walletOf(p.h)).balanceMinor).toBe(p.order.totalMinor);
+    // The buyer's next top-up stays in the wallet: the old order never takes it, however often the invoice is polled.
+    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    const tpid = (s.json().approvalUrl as string).split("/").pop()!;
+    chain.payExact(tpid);
+    await cwebhook(tpid);
     await pollOpenInvoices(db, rails);
     await cwebhook(inv.provider_id);
+    expect(await paymentCount(p.order.id)).toBe(0);
+    expect((await walletOf(p.h)).balanceMinor).toBe((p.order.totalMinor as number) + 1000);
+    await evaluateAlerts(db, { force: true });
+    expect(await alertsFor(inv.id)).toBe("1");
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("a shortfall_pending invoice older than 14 days still alerts and is not polled after 24 hours", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    await db.execute(sql`update crypto_invoices set anomaly = 'shortfall_pending', anomaly_minor = amount_minor, state = 'underpaid', updated_at = now() - interval '20 days', expires_at = now() - interval '3 days' where id = ${inv.id}`);
+    await evaluateAlerts(db, { force: true });
+    expect(await alertsFor(inv.id)).toBe("1");
+    await db.execute(sql`update crypto_invoices set last_checked_at = null where id = ${inv.id}`);
+    const n = gets();
+    await pollOpenInvoices(db, rails);
+    expect(chain.calls.filter((c) => c.op === "get").slice(n).some((c) => c.input === inv.provider_id)).toBe(false);
+  });
+
+  it("underpaid then an over-cap overpayment: the order is paid from the wallet and only the excess is held", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    chain.pay(inv.provider_id, BigInt(p.order.totalMinor) * 5n);
+    await cwebhook(inv.provider_id);
+    await pollOpenInvoices(db, rails);
     expect(await orderState(p.h, p.order.id)).toBe("paid");
     expect(await paymentCount(p.order.id)).toBe(1);
     expect((await walletOf(p.h)).balanceMinor).toBe(0);
-    expect((await one<{ state: string; anomaly: string | null }>(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`))).toMatchObject({ state: "paid", anomaly: null });
+    const row = await one<{ anomaly: string; anomaly_minor: string }>(sql`select anomaly, anomaly_minor::text from crypto_invoices where id = ${inv.id}`);
+    expect(row.anomaly).toBe("needs_review");
+    expect(row.anomaly_minor).toBe((BigInt(p.order.totalMinor) * 5n - 100n).toString());
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("a webhook without a currency is applied with the provider's figures, not the webhook's", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    const w = chain.webhookFor(inv.provider_id);
+    const rest = JSON.parse(w.body) as Record<string, unknown>;
+    delete rest.currency;
+    const body = JSON.stringify({ ...rest, id: `evt_nocur_${++seq}`, receivedMinor: String(p.order.totalMinor) });
+    const r = await app.inject({ method: "POST", url: "/v1/webhooks/crypto", headers: { ...w.headers, "x-crypto-signature": signBody(FAKE_CHAIN_WEBHOOK_SECRET, body) }, payload: body });
+    expect(r.statusCode).toBeLessThan(500);
+    expect(await orderState(p.h, p.order.id)).not.toBe("paid");
+    expect(await paymentCount(p.order.id)).toBe(0);
+    expect((await walletOf(p.h)).balanceMinor).toBe((p.order.totalMinor as number) - 100);
     await expectInvariant();
     await expectBalanced();
   });

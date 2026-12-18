@@ -12,7 +12,7 @@ import { releaseToFulfilment } from "../orders/machine.js";
 import { applyWalletMove } from "../wallet/core.js";
 import { creditTopup, findTopupByProviderId } from "../wallet/topup.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
-import { applyObservation, hostedUrlOf, insertInvoice } from "./crypto-settle.js";
+import { applyObservation, hostedUrlOf, insertInvoice, type Observation } from "./crypto-settle.js";
 import { assertRailAllowed } from "./rail-settings.js";
 import type { CryptoRail } from "./crypto.js";
 import type { Rails } from "./rails.js";
@@ -767,17 +767,19 @@ async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: Web
 export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger, rails?: Rails): Promise<WebhookResult> {
   if (ev.kind === "ignored") return "ignored";
   if (ev.kind === "invoice_update") {
-    // A webhook without a currency cannot be checked against the invoice: use what the provider reports now, or refuse.
-    let currency = ev.currency ?? null;
-    if (!currency) {
+    // A webhook without a currency cannot be checked against the invoice: ignore its figures and use what the provider reports now.
+    let obs: Observation = { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status, currency: ev.currency ?? null };
+    if (!obs.currency) {
       try {
-        currency = rails && rails.has("crypto") ? (await (rails.get("crypto") as CryptoRail).getInvoice(ev.providerId)).amount.currency : null;
+        if (!rails || !rails.has("crypto")) throw new Error("no crypto rail");
+        const pi = await (rails.get("crypto") as CryptoRail).getInvoice(ev.providerId);
+        obs = { providerId: pi.providerId, receivedMinor: pi.receivedMinor, lastPaymentAt: pi.lastPaymentAt, status: pi.status, currency: pi.amount.currency };
       } catch {
-        currency = null;
+        return flag(db, log, rail, ev, "crypto webhook without a currency and the provider could not confirm it", { providerId: ev.providerId });
       }
-      if (!currency) return flag(db, log, rail, ev, "crypto webhook without a currency and the provider could not confirm it", { providerId: ev.providerId });
     }
-    const { result } = await applyObservation(db, rails, { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status, currency });
+    const currency = obs.currency;
+    const { result } = await applyObservation(db, rails, obs);
     if (result === "currency_mismatch") return flag(db, log, rail, ev, "crypto webhook currency differs from the invoice", { providerId: ev.providerId, currency });
     if (result === "unknown") return flag(db, log, rail, ev, "unknown crypto invoice", { providerId: ev.providerId });
     return result === "captured" || result === "credited" ? "captured" : "replayed";
