@@ -1,4 +1,4 @@
-import type { WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { NotificationPreference, NotificationPreferences, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -32,6 +32,12 @@ export type Tracking = { recipientFirstName: string; status: "preparing" | "on_t
 export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }
 
 export const api = {
+  pushConfig: () => call<{ enabled: boolean; publicKey: string | null }>("GET", "/v1/notifications/push/config"),
+  subscribePush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    call<{ id: string; subscriptions: number }>("POST", "/v1/notifications/push/subscriptions", { ...sub, userAgent: navigator.userAgent.slice(0, 300), idempotencyKey: crypto.randomUUID() }),
+  unsubscribePush: (endpoint: string) => call<{ removed: boolean; subscriptions: number }>("POST", "/v1/notifications/push/unsubscribe", { endpoint, idempotencyKey: crypto.randomUUID() }),
+  getNotificationPrefs: () => call<NotificationPreferences>("GET", "/v1/notifications/preferences"),
+  updateNotificationPrefs: (preferences: NotificationPreference[]) => call<NotificationPreferences>("PUT", "/v1/notifications/preferences", { preferences, idempotencyKey: crypto.randomUUID() }),
   /** Better Auth session, or null when signed out. */
   session: () => call<{ user: { id: string; email: string } } | null>("GET", "/v1/auth/get-session"),
   sendOtp: (email: string) => call<unknown>("POST", "/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" }),

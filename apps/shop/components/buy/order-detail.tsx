@@ -9,6 +9,7 @@ import { ApiFail, api } from "../../lib/api"
 import { formatMinor } from "../../lib/money"
 import { canCancelOrder, trackingUrl } from "../../lib/orders"
 import { AuthGate } from "./auth-gate"
+import { PushOptIn } from "./push-optin"
 import { errorText, okText } from "./styles"
 
 export function OrderDetail({ locale, id }: { locale: Locale; id: string }) {
@@ -60,6 +61,7 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
         <Badge variant="outline" data-testid="order-state">{t(`buy.state.order.${o.state}` as MessageKey)}</Badge>
       </div>
       {placed === "1" && o.state !== "awaiting_payment" && <p className={okText} role="status">{t("buy.orders.thanks")}</p>}
+      {placed === "1" && o.state !== "awaiting_payment" && <PushOptIn locale={locale} />}
       {placed === "pending" && o.state === "awaiting_payment" && <p className={okText} role="status">{t("buy.return.pending")}</p>}
       {msg && <p className={msg.ok ? okText : errorText} role="status" dir="auto">{msg.text}</p>}
       {o.deliveries.map((d) => (

@@ -13,6 +13,9 @@ export const NOTIFICATION_TEMPLATES = [
   "recipient_confirm_address",
 ] as const;
 export const notificationTemplateSchema = z.enum(NOTIFICATION_TEMPLATES);
+/** Emails a buyer cannot switch off: receipts, payment problems, refunds and the recipient's address link. */
+export const ESSENTIAL_EMAIL_TEMPLATES: readonly string[] = ["order_confirmed", "payment_failed", "refund_issued", "recipient_confirm_address"];
+export const isEssentialEmail = (channel: string, event: string): boolean => channel === "email" && ESSENTIAL_EMAIL_TEMPLATES.includes(event);
 
 export const outboxItemSchema = z.object({
   id: z.string().uuid(),
@@ -61,4 +64,79 @@ export const previewNotificationRoute = defineRoute({
   input: z.object({ template: notificationTemplateSchema, locale: localeSchema.default("en") }),
   output: z.object({ subject: z.string(), html: z.string(), text: z.string(), dir: z.enum(["ltr", "rtl"]) }),
   scope: "notifications:read",
+});
+
+// ---- buyer web push + preferences (NTF-04) ----------------------------------------------------
+export const NOTIFICATION_CHANNELS = ["email", "push"] as const;
+export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
+export type NotificationChannel = z.infer<typeof notificationChannelSchema>;
+
+/** Sent as the Idempotency-Key header over REST. */
+const idempotencyKey = z.string().min(8).max(128).optional();
+
+export const pushConfigSchema = z.object({ enabled: z.boolean(), publicKey: z.string().nullable() });
+
+export const getPushConfigRoute = defineRoute({
+  name: "get_push_config",
+  method: "GET",
+  path: "/v1/notifications/push/config",
+  input: z.object({}),
+  output: pushConfigSchema,
+  scope: "public",
+});
+
+export const subscribePushRoute = defineRoute({
+  name: "subscribe_push",
+  method: "POST",
+  path: "/v1/notifications/push/subscriptions",
+  input: z.object({
+    endpoint: z.string().url().max(2048),
+    keys: z.object({ p256dh: z.string().min(1).max(512), auth: z.string().min(1).max(512) }),
+    userAgent: z.string().max(300).optional(),
+    idempotencyKey,
+  }),
+  output: z.object({ id: z.string().uuid(), subscriptions: z.number().int() }),
+  scope: "self",
+});
+
+export const unsubscribePushRoute = defineRoute({
+  name: "unsubscribe_push",
+  method: "POST",
+  path: "/v1/notifications/push/unsubscribe",
+  input: z.object({ endpoint: z.string().url().max(2048), idempotencyKey }),
+  output: z.object({ removed: z.boolean(), subscriptions: z.number().int() }),
+  scope: "self",
+});
+
+export const notificationPreferenceSchema = z.object({
+  channel: notificationChannelSchema,
+  event: notificationTemplateSchema,
+  enabled: z.boolean(),
+});
+export type NotificationPreference = z.infer<typeof notificationPreferenceSchema>;
+
+export const notificationPreferencesSchema = z.object({
+  /** Every channel x event with defaults applied (all on). */
+  preferences: z.array(notificationPreferenceSchema),
+  pushSubscriptions: z.number().int(),
+  pushEnabled: z.boolean(),
+});
+export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>;
+
+export const getNotificationPreferencesRoute = defineRoute({
+  name: "get_notification_preferences",
+  method: "GET",
+  path: "/v1/notifications/preferences",
+  input: z.object({}),
+  output: notificationPreferencesSchema,
+  scope: "self",
+});
+
+export const updateNotificationPreferencesRoute = defineRoute({
+  name: "update_notification_preferences",
+  method: "PUT",
+  path: "/v1/notifications/preferences",
+  input: z.object({ preferences: z.array(notificationPreferenceSchema).min(1).max(64), idempotencyKey }),
+  output: notificationPreferencesSchema,
+  scope: "self",
 });

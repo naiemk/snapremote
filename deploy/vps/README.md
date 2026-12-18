@@ -9,6 +9,8 @@ Lives in `~/services/snapremote` on the VPS. Images come from GHCR (`:main`, bui
   `PAYPAL_ENV` (`sandbox` default, or `live`), optional `PAYPAL_RETURN_URL`/`PAYPAL_CANCEL_URL`.
   Register `POST <api>/v1/webhooks/paypal` in the PayPal app with the events PAYMENT.CAPTURE.COMPLETED/REFUNDED/REVERSED/DENIED
   and PAYMENT.REFUND.COMPLETED/FAILED, and copy the webhook id into `PAYPAL_WEBHOOK_ID`.
+  Optional Web Push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (e.g. `mailto:ops@example.com`); generate with
+  `npx web-push generate-vapid-keys`. All three must be set or push is disabled (email is unaffected).
 - `deploy.sh`: pull, up, wait for api health, print memory.
 - `backup.sh`: nightly `pg_dump` (keeps 7) into `backups/`.
 - `sites.conf`: copied to `~/services/gateway/apps/snapremote/sites.conf`; then `~/services/gateway/setup-tls.sh`

@@ -2,6 +2,7 @@ import { EMAIL_DATA, isEmailTemplate, renderEmail, type EmailLocale } from "@sna
 import { notificationsOutbox, type Db } from "@snapremote/db";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import type { MailSender } from "../auth/email.js";
+import { findUserIdByEmail, isEnabled, sendPushToUser, type PushSender } from "./push.js";
 
 export const MAX_ATTEMPTS = 5;
 /** Delay before retry n (1-based): 30s, 60s, 120s, 240s. */
@@ -12,6 +13,8 @@ export interface DrainOptions {
   batch?: number;
   backoff?: (attempt: number) => number;
   log?: { error: (o: object, m: string) => void };
+  /** Web Push sender; null/undefined disables push (VAPID unset). */
+  push?: PushSender | null;
 }
 export interface DrainResult {
   sent: number;
@@ -28,7 +31,7 @@ const LOCALES = ["en", "sv", "fa", "tr"];
  * (at-least-once; never twice on the happy path).
  */
 export async function drainOutbox(db: Db, sender: MailSender, opts: DrainOptions = {}): Promise<DrainResult> {
-  const { maxAttempts = MAX_ATTEMPTS, batch = 50, backoff = backoffMs, log } = opts;
+  const { maxAttempts = MAX_ATTEMPTS, batch = 50, backoff = backoffMs, log, push } = opts;
   const out: DrainResult = { sent: 0, retried: 0, failed: 0 };
   for (let i = 0; i < batch; i++) {
     const handled = await db.transaction(async (tx) => {
@@ -45,8 +48,15 @@ export async function drainOutbox(db: Db, sender: MailSender, opts: DrainOptions
         const locale = (LOCALES.includes(row.locale) ? row.locale : "en") as EmailLocale;
         const data = EMAIL_DATA[row.template].parse(row.payload);
         const mail = renderEmail(row.template, locale, data as never);
-        await sender.sendMail({ to: row.toAddress, subject: mail.subject, html: mail.html, text: mail.text, dir: mail.dir });
-        await tx.update(notificationsOutbox).set({ status: "sent", sentAt: new Date(), attempts: row.attempts + 1, lastError: null }).where(eq(notificationsOutbox.id, row.id));
+        // Preferences: email is on by default; an explicit opt-out suppresses it (row is closed, not retried).
+        const userId = await findUserIdByEmail(tx, row.toAddress);
+        const emailOn = userId ? await isEnabled(tx, userId, "email", row.template) : true;
+        if (emailOn) await sender.sendMail({ to: row.toAddress, subject: mail.subject, html: mail.html, text: mail.text, dir: mail.dir });
+        await tx.update(notificationsOutbox).set({ status: "sent", sentAt: new Date(), attempts: row.attempts + 1, lastError: emailOn ? null : "suppressed: email disabled in preferences" }).where(eq(notificationsOutbox.id, row.id));
+        // Push is best effort and only after the email outcome is settled; it never fails the row.
+        if (push && userId) {
+          await sendPushToUser(db, push, userId, row.template, { title: mail.subject, body: mail.text.replace(/\s+/g, " ").slice(0, 140), url: "/orders", tag: row.template }, log).catch((e) => log?.error({ id: row.id, err: String(e) }, "push dispatch failed"));
+        }
         out.sent++;
       } catch (err) {
         const attempts = row.attempts + 1;
