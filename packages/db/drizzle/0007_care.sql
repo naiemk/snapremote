@@ -51,4 +51,6 @@ CREATE INDEX "care_issues_user_idx" ON "care_issues" USING btree ("user_id","cre
 CREATE INDEX "care_issues_status_idx" ON "care_issues" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "care_issues_order_idx" ON "care_issues" USING btree ("order_id");--> statement-breakpoint
 CREATE INDEX "care_messages_issue_idx" ON "care_messages" USING btree ("issue_id","created_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "care_messages_idem_uq" ON "care_messages" USING btree ("issue_id","idempotency_key") WHERE "care_messages"."idempotency_key" is not null;
+CREATE UNIQUE INDEX "care_messages_idem_uq" ON "care_messages" USING btree ("issue_id","idempotency_key") WHERE "care_messages"."idempotency_key" is not null;--> statement-breakpoint
+ALTER TABLE "refunds" ADD COLUMN "care_issue_id" uuid;--> statement-breakpoint
+CREATE INDEX "refunds_care_issue_idx" ON "refunds" USING btree ("care_issue_id");

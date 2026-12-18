@@ -57,3 +57,12 @@ describe("staff routes", () => {
     expect(HUMAN_ONLY_SCOPES).toContain(createStaffRoute.scope);
   });
 });
+
+describe("care scopes", () => {
+  it("support can read and write care but not credit; credits are human-only", async () => {
+    const { ROLE_PERMISSIONS } = await import("./index.js");
+    expect(ROLE_PERMISSIONS.support).toEqual(expect.arrayContaining(["care:read", "care:write"]));
+    expect(ROLE_PERMISSIONS.support).not.toContain("care:refund");
+    expect(HUMAN_ONLY_SCOPES).toContain("care:refund");
+  });
+});

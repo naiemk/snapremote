@@ -1,6 +1,6 @@
 import {
   CARE_MACROS,
-  CARE_REFUND_LIMIT_MINOR,
+  CARE_REFUND_CAP_MAJOR,
   createCareIssueRoute,
   getCustomer360Route,
   getMyCareIssueRoute,
@@ -18,8 +18,9 @@ import {
   type OpsCareIssue,
   type OpsCareIssueSummary,
 } from "@snapremote/schemas";
+import { exponent } from "@snapremote/money";
 import { careIssues, careMessages, deliveries, orderItems, orders, payments, proofsOfDelivery, recipients, refunds, users, type Db } from "@snapremote/db";
-import { and, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -28,6 +29,12 @@ import { getRails } from "../payments/rails.js";
 import { refundPayment } from "../payments/service.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { num, toRefundDto } from "./payments.js";
+
+/** The cap in minor units for a currency, or null when none is configured (the caller must refuse, not guess). */
+export function careRefundCapMinor(currency: string): number | null {
+  const major = CARE_REFUND_CAP_MAJOR[currency];
+  return major === undefined ? null : major * 10 ** exponent(currency);
+}
 
 type Conn = Db; // read/write queries share the drizzle query builder surface with transactions
 const c = (db: DbExec) => db as unknown as Conn;
@@ -126,6 +133,31 @@ async function loadIssue(db: DbExec, id: string, forUser?: string): Promise<Issu
 /** Token principals are not users: their ids would break the users FK, so they author as null (the audit row names the token). */
 const staffId = (p: Principal | null) => (p && p.type === "staff" ? p.id : null);
 
+/**
+ * Evidence photos must be uploaded through our own media service: https, no credentials in the URL, a host we serve
+ * media from (PUBLIC_BASE_URL's host plus CARE_EVIDENCE_HOSTS, comma separated) and the /v1/media/ path.
+ */
+function assertEvidenceUrls(urls: readonly string[]): void {
+  if (urls.length === 0) return;
+  const hosts = new Set<string>((process.env.CARE_EVIDENCE_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+  try {
+    if (process.env.PUBLIC_BASE_URL) hosts.add(new URL(process.env.PUBLIC_BASE_URL).host.toLowerCase());
+  } catch {
+    /* ignore a malformed base URL: the explicit list still applies */
+  }
+  for (const raw of urls) {
+    let u: URL;
+    try {
+      u = new URL(raw);
+    } catch {
+      throw new ApiError(400, "validation_error", "Evidence must be a valid URL");
+    }
+    if (u.protocol !== "https:" || u.username || u.password || !hosts.has(u.host.toLowerCase()) || !u.pathname.startsWith("/v1/media/")) {
+      throw new ApiError(400, "validation_error", "Evidence must be an https link to an image uploaded through SnapRemote");
+    }
+  }
+}
+
 const newRef = () => `CI-${randomBytes(4).toString("hex").toUpperCase()}`;
 
 export const careRoutes: RouteImpl[] = [
@@ -136,6 +168,7 @@ export const careRoutes: RouteImpl[] = [
       const uid = buyerId(principal);
       const [prior] = await c(db).select().from(careIssues).where(and(eq(careIssues.userId, uid), eq(careIssues.idempotencyKey, input.idempotencyKey))).limit(1);
       if (prior) return { issue: await buyerIssue(db, prior), replayed: true };
+      assertEvidenceUrls(input.attachments);
       const [o] = await c(db).select().from(orders).where(and(eq(orders.id, input.orderId), eq(orders.userId, uid))).limit(1);
       if (!o) throw new ApiError(404, "not_found", "Order not found");
       if (input.deliveryId) {
@@ -160,9 +193,16 @@ export const careRoutes: RouteImpl[] = [
           subject: input.message.slice(0, 120),
           idempotencyKey: input.idempotencyKey,
         })
+        .onConflictDoNothing()
         .returning();
-      await c(db).insert(careMessages).values({ issueId: row!.id, authorKind: "buyer", authorId: uid, body: input.message, attachments: input.attachments });
-      return { issue: await buyerIssue(db, row!), replayed: false };
+      if (!row) {
+        // A concurrent request with the same key won the insert: replay it.
+        const [won] = await c(db).select().from(careIssues).where(and(eq(careIssues.userId, uid), eq(careIssues.idempotencyKey, input.idempotencyKey))).limit(1);
+        if (!won) throw new ApiError(409, "conflict", "Could not create the issue; retry");
+        return { issue: await buyerIssue(db, won), replayed: true };
+      }
+      await c(db).insert(careMessages).values({ issueId: row.id, authorKind: "buyer", authorId: uid, body: input.message, attachments: input.attachments });
+      return { issue: await buyerIssue(db, row), replayed: false };
     },
     audit: { action: "care.issue.create", entityType: "care_issue", entityId: (_i, o) => o.issue.id, after: (o) => ({ ref: o.issue.ref, orderId: o.issue.orderId, category: o.issue.category }), skip: (_b, o) => o.replayed },
   }),
@@ -187,13 +227,18 @@ export const careRoutes: RouteImpl[] = [
       const uid = buyerId(principal);
       const row = await loadIssue(db, input.id, uid);
       const [prior] = await c(db).select({ id: careMessages.id }).from(careMessages).where(and(eq(careMessages.issueId, row.id), eq(careMessages.idempotencyKey, input.idempotencyKey))).limit(1);
-      if (prior) return buyerIssue(db, row);
+      if (prior) return { ...(await buyerIssue(db, row)), replayed: true };
       if (row.status === "resolved") throw new ApiError(409, "issue_resolved", "This issue is resolved. Open a new one if the problem continues");
-      await c(db).insert(careMessages).values({ issueId: row.id, authorKind: "buyer", authorId: uid, body: input.message, attachments: input.attachments, idempotencyKey: input.idempotencyKey });
-      await c(db).update(careIssues).set({ updatedAt: new Date() }).where(eq(careIssues.id, row.id));
-      return buyerIssue(db, row);
+      assertEvidenceUrls(input.attachments);
+      const ins = await c(db)
+        .insert(careMessages)
+        .values({ issueId: row.id, authorKind: "buyer", authorId: uid, body: input.message, attachments: input.attachments, idempotencyKey: input.idempotencyKey })
+        .onConflictDoNothing()
+        .returning({ id: careMessages.id });
+      if (ins.length) await c(db).update(careIssues).set({ updatedAt: new Date() }).where(eq(careIssues.id, row.id));
+      return { ...(await buyerIssue(db, row)), replayed: ins.length === 0 };
     },
-    audit: { action: "care.issue.buyer_reply", entityType: "care_issue", entityId: (i) => i.id },
+    audit: { action: "care.issue.buyer_reply", entityType: "care_issue", entityId: (i) => i.id, skip: (_b, o) => o.replayed },
   }),
 
   // ---- ops / admin ----
@@ -245,9 +290,13 @@ export const careRoutes: RouteImpl[] = [
     tags: ["care"],
     handler: async ({ db, principal, input }) => {
       const row = await loadIssue(db, input.id);
-      const [prior] = await c(db).select({ id: careMessages.id }).from(careMessages).where(and(eq(careMessages.issueId, row.id), eq(careMessages.idempotencyKey, input.idempotencyKey))).limit(1);
-      if (!prior) {
-        await c(db).insert(careMessages).values({ issueId: row.id, authorKind: "staff", authorId: staffId(principal), body: input.body, attachments: input.attachments, internal: input.internal, idempotencyKey: input.idempotencyKey });
+      assertEvidenceUrls(input.attachments);
+      const ins = await c(db)
+        .insert(careMessages)
+        .values({ issueId: row.id, authorKind: "staff", authorId: staffId(principal), body: input.body, attachments: input.attachments, internal: input.internal, idempotencyKey: input.idempotencyKey })
+        .onConflictDoNothing()
+        .returning({ id: careMessages.id });
+      if (ins.length) {
         const patch: Partial<typeof careIssues.$inferInsert> = { updatedAt: new Date() };
         if (row.status === "open" && !input.internal) patch.status = "in_progress";
         if (row.status !== "resolved") await c(db).update(careIssues).set(patch).where(eq(careIssues.id, row.id));
@@ -271,38 +320,83 @@ export const careRoutes: RouteImpl[] = [
       }
       let refundOut: { id: string; state: "pending" | "succeeded" | "failed"; amountMinor: number } | null = null;
       let refundRow: Awaited<ReturnType<typeof refundPayment>>["refund"] | null = null;
+      const isAdmin = principal!.roles.includes("admin");
       if (input.resolution === "refund") {
         if (!input.amountMinor) throw new ApiError(422, "amount_required", "A refund resolution needs amountMinor");
         if (!principal!.scopes.includes("care:refund")) throw new ApiError(403, "forbidden", "Missing scope: care:refund");
-        const isAdmin = principal!.roles.includes("admin");
-        const cap = CARE_REFUND_LIMIT_MINOR.ops!;
-        if (!isAdmin && input.amountMinor > cap) throw new ApiError(403, "refund_limit_exceeded", `Your role can credit up to ${cap} minor units; ask an admin for more`);
-        const amount = BigInt(input.amountMinor);
-        const pr = await paidAndRefunded(pool, row.orderId);
-        const target = pr.find((p) => p.remaining >= amount);
-        if (!target) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
-        // Fixed key per issue: a retry or a second resolver can never refund twice.
-        const out = await refundPayment(pool, getRails(), {
-          paymentId: target.payment.id,
-          amountMinor: amount,
-          reason: `Care issue ${row.ref}: ${input.note}`,
-          deliveryId: row.deliveryId ?? undefined,
-          idempotencyKey: `care:${row.id}`,
-          actor: principal,
-          onCreated: (tx, refund) => recordAudit(tx, { actor: principal, action: "payment.refund", entityType: "payment", entityId: target.payment.id, after: toRefundDto(refund) }),
-        });
-        if (out.refund.state === "failed") throw new ApiError(409, "refund_failed", "The refund failed at the payment provider; the issue stays open");
-        refundRow = out.refund;
-        refundOut = { id: out.refund.id, state: out.refund.state, amountMinor: num(out.refund.amountMinor) };
+        if (!isAdmin) {
+          const [o] = await pool.select({ currency: orders.currency }).from(orders).where(eq(orders.id, row.orderId)).limit(1);
+          const cap = careRefundCapMinor(o!.currency);
+          if (cap === null) throw new ApiError(422, "refund_cap_unconfigured", `No support credit limit is configured for ${o!.currency}; ask an admin`);
+          if (input.amountMinor > cap) throw new ApiError(403, "refund_limit_exceeded", `Your role can credit up to ${cap} minor units per order; ask an admin for more`);
+        }
       } else if (input.amountMinor !== undefined) {
         throw new ApiError(422, "amount_not_allowed", "amountMinor is only valid for a refund resolution");
+      }
+
+      // Claim the issue before any money moves: exactly one resolution (key) can proceed; a different key gets 409.
+      const claimed = await pool
+        .update(careIssues)
+        .set({ resolutionKey: input.idempotencyKey, updatedAt: new Date() })
+        .where(and(eq(careIssues.id, row.id), ne(careIssues.status, "resolved"), or(isNull(careIssues.resolutionKey), eq(careIssues.resolutionKey, input.idempotencyKey))))
+        .returning({ id: careIssues.id });
+      if (claimed.length === 0) throw new ApiError(409, "issue_resolved", "Issue is already resolved or being resolved by someone else");
+      const release = () =>
+        pool.update(careIssues).set({ resolutionKey: null }).where(and(eq(careIssues.id, row.id), ne(careIssues.status, "resolved"), eq(careIssues.resolutionKey, input.idempotencyKey)));
+
+      try {
+        if (input.resolution === "refund") {
+          const amount = BigInt(input.amountMinor!);
+          // One credit per issue, whichever payment it hit: reuse a non-failed one before ever calling the provider.
+          const [existing] = await pool.select().from(refunds).where(and(eq(refunds.careIssueId, row.id), ne(refunds.state, "failed"))).limit(1);
+          let out: { refund: typeof existing & object };
+          if (existing) {
+            if (existing.amountMinor !== amount) throw new ApiError(409, "idempotency_conflict", "This issue already has a credit of a different amount");
+            out = { refund: existing };
+          } else {
+            const pr = await paidAndRefunded(pool, row.orderId);
+            const target = pr.find((p) => p.remaining >= amount);
+            if (!target) throw new ApiError(409, "refund_exceeds_payment", "Amount exceeds what is left to refund on this order");
+            const [{ n } = { n: 0 }] = await pool.select({ n: sql<number>`count(*)::int` }).from(refunds).where(and(eq(refunds.careIssueId, row.id), eq(refunds.state, "failed")));
+            out = await refundPayment(pool, getRails(), {
+              paymentId: target.payment.id,
+              amountMinor: amount,
+              // The reason can reach the buyer (PayPal note_to_payer): never put staff notes in it.
+              reason: `Care issue ${row.ref}`,
+              deliveryId: row.deliveryId ?? undefined,
+              idempotencyKey: `care:${row.id}:${n}`,
+              careIssueId: row.id,
+              actor: principal,
+              onCreated: async (tx, refund) => {
+                if (!isAdmin) {
+                  // Cumulative cap per order, serialised across concurrent issues on the same order.
+                  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`care-cap:${row.orderId}`}))`);
+                  const cap = careRefundCapMinor(refund.currency);
+                  if (cap === null) throw new ApiError(422, "refund_cap_unconfigured", `No support credit limit is configured for ${refund.currency}; ask an admin`);
+                  const [s] = await tx
+                    .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+                    .from(refunds)
+                    .where(and(eq(refunds.orderId, row.orderId), sql`${refunds.careIssueId} is not null`, ne(refunds.state, "failed"), ne(refunds.id, refund.id)));
+                  if (BigInt(s!.s) + amount > BigInt(cap)) throw new ApiError(403, "refund_limit_exceeded", `Support credits on this order are capped at ${cap} minor units in total; ask an admin for more`);
+                }
+                await recordAudit(tx, { actor: principal, action: "payment.refund", entityType: "payment", entityId: target.payment.id, after: toRefundDto(refund) });
+              },
+            });
+          }
+          if (out.refund.state === "failed") throw new ApiError(409, "refund_failed", "The refund failed at the payment provider; the issue stays open, retry to try again");
+          refundRow = out.refund;
+          refundOut = { id: out.refund.id, state: out.refund.state, amountMinor: num(out.refund.amountMinor) };
+        }
+      } catch (e) {
+        await release();
+        throw e;
       }
       const now = new Date();
       const done = await pool.transaction(async (tx) => {
         const [upd] = await tx
           .update(careIssues)
           .set({ status: "resolved", resolution: input.resolution, resolutionNote: input.note, resolutionKey: input.idempotencyKey, refundId: refundRow?.id ?? null, resolvedBy: staffId(principal), resolvedAt: now, updatedAt: now })
-          .where(and(eq(careIssues.id, row.id), ne(careIssues.status, "resolved")))
+          .where(and(eq(careIssues.id, row.id), ne(careIssues.status, "resolved"), eq(careIssues.resolutionKey, input.idempotencyKey)))
           .returning();
         if (!upd) throw new ApiError(409, "issue_resolved", "Issue is already resolved");
         if (input.buyerMessage) await tx.insert(careMessages).values({ issueId: row.id, authorKind: "staff", authorId: staffId(principal), body: input.buyerMessage });
@@ -336,20 +430,30 @@ export const careRoutes: RouteImpl[] = [
       const [u] = await c(db).select().from(users).where(and(eq(users.id, input.id), eq(users.kind, "buyer"))).limit(1);
       if (!u) throw new ApiError(404, "not_found", "Customer not found");
       const os = await c(db).select().from(orders).where(and(eq(orders.userId, u.id), ne(orders.state, "draft"))).orderBy(desc(orders.createdAt)).limit(50);
-      const [agg] = await c(db)
-        .select({ n: sql<string>`count(*)::text`, life: sql<string>`coalesce(sum(${orders.totalMinor}) filter (where ${orders.state} not in ('awaiting_payment','expired','cancelled')), 0)::text`, cur: sql<string | null>`min(${orders.currency})` })
+      const agg = await c(db)
+        .select({
+          cur: orders.currency,
+          n: sql<string>`count(*)::text`,
+          life: sql<string>`coalesce(sum(${orders.totalMinor}) filter (where ${orders.state} not in ('awaiting_payment','expired','cancelled')), 0)::text`,
+        })
         .from(orders)
-        .where(and(eq(orders.userId, u.id), ne(orders.state, "draft")));
-      const [rf] = await c(db)
-        .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+        .where(and(eq(orders.userId, u.id), ne(orders.state, "draft")))
+        .groupBy(orders.currency);
+      const rf = await c(db)
+        .select({ cur: refunds.currency, s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
         .from(refunds)
         .innerJoin(orders, eq(orders.id, refunds.orderId))
-        .where(and(eq(orders.userId, u.id), ne(refunds.state, "failed")));
+        .where(and(eq(orders.userId, u.id), ne(refunds.state, "failed")))
+        .groupBy(refunds.currency);
+      const refunded = new Map(rf.map((r) => [r.cur, BigInt(r.s)]));
+      const totals = agg
+        .map((a) => ({ currency: a.cur, orderCount: Number(a.n), lifetimeMinor: num(BigInt(a.life)), refundedMinor: num(refunded.get(a.cur) ?? 0n) }))
+        .sort((a, b) => a.currency.localeCompare(b.currency));
       const rcp = await c(db).select().from(recipients).where(eq(recipients.userId, u.id)).limit(50);
       const issues = await c(db).select().from(careIssues).where(eq(careIssues.userId, u.id)).orderBy(desc(careIssues.createdAt)).limit(50);
       return {
         customer: { id: u.id, name: u.name, email: u.email, locale: u.locale, createdAt: u.createdAt.toISOString() },
-        stats: { orderCount: Number(agg!.n), lifetimeMinor: num(BigInt(agg!.life)), refundedMinor: num(BigInt(rf!.s)), openIssues: issues.filter((i) => i.status !== "resolved").length, currency: agg!.cur },
+        stats: { orderCount: totals.reduce((a, t) => a + t.orderCount, 0), openIssues: issues.filter((i) => i.status !== "resolved").length, totals },
         orders: os.map((o) => ({ id: o.id, ref: o.ref, state: o.state, currency: o.currency, totalMinor: num(o.totalMinor), createdAt: o.createdAt.toISOString() })),
         recipients: rcp.map((r) => ({ id: r.id, name: r.name, countryCode: r.countryCode })),
         issues: await opsSummaries(db, issues),

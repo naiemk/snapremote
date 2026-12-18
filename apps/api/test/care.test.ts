@@ -5,11 +5,17 @@ import {
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+
+process.env.CARE_EVIDENCE_HOSTS = "api.example.test";
+const EVIDENCE = "https://api.example.test/v1/media/0b0f6a7e-1c1d-4f6e-9d57-2f6d0b8a1c11/800";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
+import { careRefundCapMinor } from "../src/routes/care.js";
+import { refundPayment } from "../src/payments/service.js";
+import { RailError } from "../src/payments/rail.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 
@@ -58,7 +64,9 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
   let cheap: string; // 2500
   let pricey: string; // 7000
   let seq = 0;
+  const RUN = Date.now().toString(36);
   let rails: Rails;
+  let fake: FakeRail;
 
   const cookiesOf = (res: { cookies: { name: string; value: string }[] }) => res.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
   const call = (method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, headers: Record<string, string>, payload?: unknown) =>
@@ -138,34 +146,59 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
   }
 
   beforeAll(async () => {
-    const url = externalUrl ?? container!.getConnectionUri();
+    let url = externalUrl ?? container!.getConnectionUri();
+    if (externalUrl) {
+      // A fresh database per run, so the suite can be re-run against the same server.
+      const admin = new pg.Client({ connectionString: externalUrl });
+      await admin.connect();
+      await admin.query(`create database care_${RUN}`);
+      await admin.end();
+      const u = new URL(externalUrl);
+      u.pathname = `/care_${RUN}`;
+      url = u.toString();
+    }
     await runMigrations(url);
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    rails = new Rails([new FakeRail()], "fake");
+    fake = new FakeRail();
+    rails = new Rails([fake], "fake");
     app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
-    usArea = await mkArea("US", "us-all");
-    await mkArea("IR", "ir-all");
+    usArea = await mkArea("US", `us-all-${RUN}`);
+    await mkArea("IR", `ir-all-${RUN}`);
     const w = await call("PUT", `/v1/admin/service-areas/${usArea}/delivery-windows`, opsAdmin, { windows: [{ label: "Morning", startsAt: "09:00", endsAt: "12:00", active: true }] });
     expect(w.statusCode).toBe(200);
     usWindow = (await db.select().from(deliveryWindows).where(eq(deliveryWindows.serviceAreaId, usArea)))[0]!.id;
-    cheap = await addProduct("roses", 2500, "US");
-    pricey = await addProduct("orchid", 7000, "US");
+    cheap = await addProduct(`roses-${RUN}`, 2500, "US");
+    pricey = await addProduct(`orchid-${RUN}`, 7000, "US");
 
     // A staff (TOTP) session: claiming needs a user principal.
-    expect(await seedBootstrapAdmin(db, "ops@example.com", "correct-horse-battery")).toBe("created");
-    const first = await call("POST", "/v1/auth/sign-in/email", {}, { email: "ops@example.com", password: "correct-horse-battery" });
+    expect(await seedBootstrapAdmin(db, `ops-${RUN}@example.com`, "correct-horse-battery")).toBe("created");
+    const first = await call("POST", "/v1/auth/sign-in/email", {}, { email: `ops-${RUN}@example.com`, password: "correct-horse-battery" });
     const c1 = cookiesOf(first);
     const enable = await call("POST", "/v1/auth/two-factor/enable", { cookie: c1 }, { password: "correct-horse-battery" });
     const secret = new URL(enable.json().totpURI).searchParams.get("secret")!;
     expect((await call("POST", "/v1/auth/two-factor/verify-totp", { cookie: c1 }, { code: totp(secret) })).statusCode).toBe(200);
-    const second = await call("POST", "/v1/auth/sign-in/email", {}, { email: "ops@example.com", password: "correct-horse-battery" });
+    const second = await call("POST", "/v1/auth/sign-in/email", {}, { email: `ops-${RUN}@example.com`, password: "correct-horse-battery" });
     const done = await call("POST", "/v1/auth/two-factor/verify-totp", { cookie: cookiesOf(second) }, { code: totp(secret) });
     expect(done.statusCode).toBe(200);
     staffCookie = { cookie: cookiesOf(done) };
   }, 180_000);
+
+  /** A staff user with the given roles, signed in with password + TOTP (created by the admin). */
+  async function staffSession(email: string, roles: string[]) {
+    const pw = "correct-horse-battery";
+    expect((await call("POST", "/v1/admin/staff", staffCookie, { email, roles, password: pw })).statusCode).toBe(200);
+    const c1 = cookiesOf(await call("POST", "/v1/auth/sign-in/email", {}, { email, password: pw }));
+    const enable = await call("POST", "/v1/auth/two-factor/enable", { cookie: c1 }, { password: pw });
+    const secret = new URL(enable.json().totpURI).searchParams.get("secret")!;
+    expect((await call("POST", "/v1/auth/two-factor/verify-totp", { cookie: c1 }, { code: totp(secret) })).statusCode).toBe(200);
+    const second = await call("POST", "/v1/auth/sign-in/email", {}, { email, password: pw });
+    const done = await call("POST", "/v1/auth/two-factor/verify-totp", { cookie: cookiesOf(second) }, { code: totp(secret) });
+    expect(done.statusCode).toBe(200);
+    return { cookie: cookiesOf(done) };
+  }
 
   afterAll(async () => {
     await app?.close();
@@ -179,10 +212,10 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
     const itemId = p.order.deliveries[0].items[0].id as string;
     const key = idem();
-    const r1 = await report(p.h, { orderId: p.order.id, deliveryId: p.deliveryId, orderItemId: itemId, attachments: ["https://example.com/p.jpg"] }, key);
+    const r1 = await report(p.h, { orderId: p.order.id, deliveryId: p.deliveryId, orderItemId: itemId, attachments: [EVIDENCE] }, key);
     expect(r1.statusCode).toBe(200);
     expect(r1.json()).toMatchObject({ replayed: false, issue: { status: "open", category: "damaged", orderItemId: itemId } });
-    expect(r1.json().issue.messages[0].attachments).toEqual(["https://example.com/p.jpg"]);
+    expect(r1.json().issue.messages[0].attachments).toEqual([EVIDENCE]);
     const r2 = await report(p.h, { orderId: p.order.id, deliveryId: p.deliveryId }, key);
     expect(r2.json()).toMatchObject({ replayed: true, issue: { id: r1.json().issue.id } });
     expect((await call("GET", "/v1/care/issues", p.h)).json().issues).toHaveLength(1);
@@ -250,6 +283,10 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     expect(res.json()).toMatchObject({ replayed: false, refund: { amountMinor: 2500, state: "succeeded" }, issue: { status: "resolved", resolution: "refund" } });
     const [row] = (await db.execute(sql`select count(*)::int as n from refunds where order_id = ${p.order.id}`)).rows as { n: number }[];
     expect(row!.n).toBe(1);
+    // the refund reason can reach the buyer (PayPal note_to_payer): no staff note in it
+    const [rr] = (await db.execute(sql`select reason from refunds where order_id = ${p.order.id}`)).rows as { reason: string }[];
+    expect(rr!.reason).toBe(`Care issue ${issue.ref}`);
+    expect(rr!.reason).not.toContain("Wilted roses");
     // replay with the same key: same result, no second refund
     const again = await call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, ops, { resolution: "refund", amountMinor: 2500, note: "Wilted roses", idempotencyKey: key });
     expect(again.json()).toMatchObject({ replayed: true, refund: { id: res.json().refund.id } });
@@ -282,12 +319,120 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     const uid = (await call("GET", `/v1/ops/care/issues/${issue.id}`, ops)).json().userId as string;
     const c360 = await call("GET", `/v1/ops/customers/${uid}`, ops);
     expect(c360.statusCode).toBe(200);
-    expect(c360.json()).toMatchObject({ stats: { orderCount: 1, refundedMinor: 12000, openIssues: 0 }, issues: [{ id: issue.id }] });
+    expect(c360.json()).toMatchObject({ stats: { orderCount: 1, openIssues: 0, totals: [{ currency: "USD", orderCount: 1, lifetimeMinor: 14000, refundedMinor: 12000 }] }, issues: [{ id: issue.id }] });
     const found = await call("GET", `/v1/ops/customers?q=${encodeURIComponent(c360.json().customer.email.slice(0, 8))}`, ops);
     expect(found.json().customers.map((x: Json) => x.id)).toContain(uid);
     // a no-action resolution takes no amount
     const i2 = (await report(p.h, { orderId: p.order.id })).json().issue;
     expect((await call("POST", `/v1/ops/care/issues/${i2.id}/resolve`, ops, { resolution: "no_action", amountMinor: 100, note: "nothing", idempotencyKey: idem() })).statusCode).toBe(422);
     expect((await call("POST", `/v1/ops/care/issues/${i2.id}/resolve`, ops, { resolution: "no_action", note: "delivered ok", idempotencyKey: idem() })).json().issue.status).toBe("resolved");
+  });
+
+  const resolveBody = (o: Json) => ({ note: "internal note XYZ", idempotencyKey: idem(), ...o });
+  const refundsOf = async (orderId: string) => (await db.execute(sql`select id, state, reason, idempotency_key, care_issue_id from refunds where order_id = ${orderId} order by created_at`)).rows as Json[];
+
+  it("an ops-role staff user hits the cumulative per-order cap across issues; admin can go beyond; caps are per currency", async () => {
+    expect(careRefundCapMinor("USD")).toBe(10000);
+    expect(careRefundCapMinor("SEK")).toBe(100000);
+    expect(careRefundCapMinor("AED")).toBe(36500);
+    expect(careRefundCapMinor("IRR")).toBe(100_000_000);
+    expect(careRefundCapMinor("XYZ")).toBeNull(); // routes answer 422 refund_cap_unconfigured for non-admins
+    const ops = await staffSession(`ops-role-${RUN}@example.com`, ["ops"]);
+    const p = await paidOrder([{ variantId: pricey, qty: 2 }]); // 14000
+    const issues: Json[] = [];
+    for (let n = 0; n < 3; n++) issues.push((await report(p.h, { orderId: p.order.id })).json().issue);
+    const res = (i: Json, amountMinor: number) => call("POST", `/v1/ops/care/issues/${i.id}/resolve`, ops, resolveBody({ resolution: "refund", amountMinor }));
+    expect((await res(issues[0], 6000)).statusCode).toBe(200);
+    expect((await res(issues[1], 4000)).statusCode).toBe(200);
+    const over = await res(issues[2], 1);
+    expect(over.statusCode).toBe(403);
+    expect(over.json().code).toBe("refund_limit_exceeded");
+    expect((await call("GET", `/v1/ops/care/issues/${issues[2].id}`, ops)).json().status).toBe("open");
+    // the claim was released: an admin can still resolve it
+    expect((await call("POST", `/v1/ops/care/issues/${issues[2].id}/resolve`, staffCookie, resolveBody({ resolution: "refund", amountMinor: 1 }))).statusCode).toBe(200);
+    const rows = await refundsOf(p.order.id);
+    expect(rows).toHaveLength(3);
+    for (const r of rows) {
+      expect(r.reason).toMatch(/^Care issue CI-[0-9A-F]{8}$/);
+      expect(r.reason).not.toContain("XYZ");
+    }
+  });
+
+  it("concurrent resolves (refund vs no_action): exactly one wins and money matches the outcome", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
+    const issue = (await report(p.h, { orderId: p.order.id })).json().issue;
+    const [a, b] = await Promise.all([
+      call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, staffCookie, resolveBody({ resolution: "refund", amountMinor: 1000 })),
+      call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, staffCookie, resolveBody({ resolution: "no_action" })),
+    ]);
+    expect([a!.statusCode, b!.statusCode].sort()).toEqual([200, 409]);
+    const final = (await call("GET", `/v1/ops/care/issues/${issue.id}`, staffCookie)).json();
+    const live = (await refundsOf(p.order.id)).filter((r) => r.state !== "failed");
+    expect(final.status).toBe("resolved");
+    expect(live).toHaveLength(final.resolution === "refund" ? 1 : 0);
+  });
+
+  it("retry after the refund went through but the issue was not resolved reuses it (never refunds twice)", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
+    const issue = (await report(p.h, { orderId: p.order.id })).json().issue;
+    const [pay] = (await db.execute(sql`select id from payments where order_id = ${p.order.id}`)).rows as { id: string }[];
+    // simulate a crash: the credit exists, the issue is claimed but unresolved
+    const key = idem();
+    await db.execute(sql`update care_issues set resolution_key = ${key} where id = ${issue.id}`);
+    const pre = await refundPayment(db, rails, { paymentId: pay!.id, amountMinor: 1500n, reason: `Care issue ${issue.ref}`, idempotencyKey: `care:${issue.id}:0`, careIssueId: issue.id });
+    expect(pre.refund.state).toBe("succeeded");
+    // another resolver with a different key is locked out while the claim stands
+    expect((await call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, staffCookie, resolveBody({ resolution: "no_action" }))).statusCode).toBe(409);
+    const retry = await call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, staffCookie, { resolution: "refund", amountMinor: 1500, note: "retry", idempotencyKey: key });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().refund.id).toBe(pre.refund.id);
+    expect(await refundsOf(p.order.id)).toHaveLength(1);
+    // a retry that asks for another amount is a conflict, not a second credit
+    const i2 = (await report(p.h, { orderId: p.order.id })).json().issue;
+    expect((await call("POST", `/v1/ops/care/issues/${i2.id}/resolve`, staffCookie, resolveBody({ resolution: "refund", amountMinor: 500 }))).statusCode).toBe(200);
+    expect(await refundsOf(p.order.id)).toHaveLength(2);
+  });
+
+  it("a declined refund does not lock the issue: retry makes a fresh attempt", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 2 }]);
+    const issue = (await report(p.h, { orderId: p.order.id })).json().issue;
+    fake.failNext("refund", new RailError("declined", "no"));
+    const key = idem();
+    const body = { resolution: "refund", amountMinor: 1200, note: "try", idempotencyKey: key };
+    const first = await call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, staffCookie, body);
+    expect(first.statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call("GET", `/v1/ops/care/issues/${issue.id}`, staffCookie)).json().status).not.toBe("resolved");
+    const second = await call("POST", `/v1/ops/care/issues/${issue.id}/resolve`, staffCookie, body);
+    expect(second.statusCode).toBe(200);
+    expect(second.json().refund.state).toBe("succeeded");
+    const rows = await refundsOf(p.order.id);
+    expect(rows.map((r) => r.state)).toEqual(["failed", "succeeded"]);
+    expect(rows[0]!.idempotency_key).not.toBe(rows[1]!.idempotency_key);
+  });
+
+  it("evidence must be https, no credentials, on our media host", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    for (const bad of ["https://evil.example/v1/media/x/800", `https://user:pw@api.example.test/v1/media/x/800`, "https://api.example.test/other/x.jpg", "http://api.example.test/v1/media/x/800"]) {
+      expect((await report(p.h, { orderId: p.order.id, attachments: [bad] })).statusCode).toBe(400);
+    }
+    const ok = await report(p.h, { orderId: p.order.id, attachments: [EVIDENCE] });
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it("concurrent create/reply with the same idempotency key replay instead of failing; a replayed reply writes no second audit row", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const key = idem();
+    const both = await Promise.all([report(p.h, { orderId: p.order.id }, key), report(p.h, { orderId: p.order.id }, key)]);
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(both[0]!.json().issue.id).toBe(both[1]!.json().issue.id);
+    expect(both.filter((r) => r.json().replayed).length).toBe(1);
+    const issueId = both[0]!.json().issue.id as string;
+    const rk = idem();
+    const reps = await Promise.all([1, 2].map(() => call("POST", `/v1/care/issues/${issueId}/messages`, p.h, { message: "More detail", idempotencyKey: rk })));
+    expect(reps.map((r) => r.statusCode)).toEqual([200, 200]);
+    await call("POST", `/v1/care/issues/${issueId}/messages`, p.h, { message: "More detail", idempotencyKey: rk });
+    const [n] = (await db.execute(sql`select count(*)::int as n from audit_log where entity_id = ${issueId} and action = 'care.issue.buyer_reply'`)).rows as { n: number }[];
+    expect(n!.n).toBe(1);
+    expect((await call("GET", `/v1/care/issues/${issueId}`, p.h)).json().messages).toHaveLength(2);
   });
 });

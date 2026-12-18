@@ -16,8 +16,8 @@ export const careStatusSchema = z.enum(CARE_STATUSES);
 export const CARE_RESOLUTIONS = ["refund", "no_action", "other"] as const;
 export const careResolutionSchema = z.enum(CARE_RESOLUTIONS);
 
-/** Per-role cap on one resolution credit, in minor units. Roles not listed here are uncapped (admin). */
-export const CARE_REFUND_LIMIT_MINOR: Readonly<Record<string, number>> = { ops: 10000 };
+/** Non-admin cap on the cumulative support credits per order, in MAJOR units per currency (about 100 USD). Admin is uncapped. */
+export const CARE_REFUND_CAP_MAJOR: Readonly<Record<string, number>> = { USD: 100, CAD: 130, SEK: 1000, AED: 365, TRY: 3500, IRR: 100_000_000 };
 
 /** Evidence is a list of https photo URLs (uploaded through the media service). */
 const attachmentsSchema = z.array(z.string().url().max(500).regex(/^https:\/\//, "Evidence must be an https URL")).max(5);
@@ -104,7 +104,7 @@ export const replyMyCareIssueRoute = defineRoute({
   method: "POST",
   path: "/v1/care/issues/:id/messages",
   input: z.object({ id: uuid, message: z.string().min(1).max(2000), attachments: attachmentsSchema.default([]), idempotencyKey }),
-  output: buyerCareIssueSchema,
+  output: buyerCareIssueSchema.extend({ replayed: z.boolean() }),
   scope: "self",
 });
 
@@ -212,7 +212,12 @@ export const listCustomersRoute = defineRoute({
 });
 export const customer360Schema = z.object({
   customer: customerSummarySchema,
-  stats: z.object({ orderCount: z.number().int(), lifetimeMinor: minor, refundedMinor: minor, openIssues: z.number().int(), currency: z.string().nullable() }),
+  stats: z.object({
+    orderCount: z.number().int(),
+    openIssues: z.number().int(),
+    /** One row per currency: totals are never summed across currencies. */
+    totals: z.array(z.object({ currency: z.string(), orderCount: z.number().int(), lifetimeMinor: minor, refundedMinor: minor })),
+  }),
   orders: z.array(z.object({ id: uuid, ref: z.string(), state: orderStateSchema, currency: z.string(), totalMinor: minor, createdAt: iso })),
   recipients: z.array(z.object({ id: uuid, name: z.string(), countryCode: z.string() })),
   issues: z.array(opsCareIssueSummarySchema),

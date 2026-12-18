@@ -769,6 +769,8 @@ export const refunds = pgTable(
     idempotencyKey: text("idempotency_key").notNull(),
     /** Lease: set while a request is calling the provider for this refund, so a concurrent retry does not POST again. */
     attemptAt: timestamp("attempt_at", { withTimezone: true }),
+    /** Set when the refund is a support credit (care_issues.id). Plain column: care_issues.refund_id already points the other way. */
+    careIssueId: uuid("care_issue_id"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -777,6 +779,7 @@ export const refunds = pgTable(
     uniqueIndex("refunds_idem_uq").on(t.idempotencyKey),
     index("refunds_order_idx").on(t.orderId),
     index("refunds_payment_idx").on(t.paymentId),
+    index("refunds_care_issue_idx").on(t.careIssueId),
     uniqueIndex("refunds_provider_uq").on(t.rail, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
     currencyChk("refunds", t.currency),
     foreignKey({ name: "refunds_payment_currency_fk", columns: [t.paymentId, t.currency], foreignColumns: [payments.id, payments.currency] }),

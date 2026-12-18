@@ -10,7 +10,6 @@ export default async function Customer({ params }: { params: Promise<{ id: strin
   const { t } = await getT()
   const { id } = await params
   const c = await apiJson<Customer360>("GET", `/v1/ops/customers/${encodeURIComponent(id)}`)
-  const cur = c.stats.currency ?? "USD"
   const stat = (label: string, v: string | number) => (
     <div className="rounded-lg border border-line-200 bg-white p-3"><div className="text-xs text-ink-600">{label}</div><div className="text-lg font-semibold">{v}</div></div>
   )
@@ -21,8 +20,12 @@ export default async function Customer({ params }: { params: Promise<{ id: strin
       <p className="text-sm text-ink-600">{c.customer.email} · {c.customer.locale.toUpperCase()} · {when(c.customer.createdAt)}</p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {stat(t("bo.care.stat.orders"), c.stats.orderCount)}
-        {stat(t("bo.care.stat.lifetime"), money(c.stats.lifetimeMinor, cur))}
-        {stat(t("bo.care.stat.refunded"), money(c.stats.refundedMinor, cur))}
+        {c.stats.totals.map((x) => (
+          <div key={x.currency} className="contents" data-testid={`totals-${x.currency}`}>
+            {stat(`${t("bo.care.stat.lifetime")} (${x.currency})`, money(x.lifetimeMinor, x.currency))}
+            {stat(`${t("bo.care.stat.refunded")} (${x.currency})`, money(x.refundedMinor, x.currency))}
+          </div>
+        ))}
         {stat(t("bo.care.stat.openIssues"), c.stats.openIssues)}
       </div>
       <section>

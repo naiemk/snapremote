@@ -4999,6 +4999,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "care_issue_id": {
+          "name": "care_issue_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -5084,6 +5090,21 @@
           ],
           "isUnique": true,
           "where": "\"refunds\".\"provider_refund_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "refunds_care_issue_idx": {
+          "name": "refunds_care_issue_idx",
+          "columns": [
+            {
+              "expression": "care_issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
