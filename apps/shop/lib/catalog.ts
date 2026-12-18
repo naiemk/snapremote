@@ -24,7 +24,7 @@ const apiBase = () => (process.env.INTERNAL_API_URL ?? process.env.API_URL ?? "h
 /** Browser-reachable API origin for media URLs. */
 const publicBase = () => (process.env.PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? "").replace(/\/$/, "")
 
-async function get<T>(path: string, params: Record<string, string | number | undefined>): Promise<T | null> {
+export async function get<T>(path: string, params: Record<string, string | number | undefined>): Promise<T | null> {
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v))
   const res = await fetch(`${apiBase()}${path}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(5000) })
