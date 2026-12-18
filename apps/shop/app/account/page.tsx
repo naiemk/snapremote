@@ -12,6 +12,7 @@ export default async function Page() {
       <Link href="/account/wallet" className="inline-block text-sm font-medium text-brand-700 underline ms-4">{t("buy.wallet.link")}</Link>
       <Link href="/account/notifications" className="inline-block text-sm font-medium text-brand-700 underline ms-4">{t("buy.prefs.link")}</Link>
       <Link href="/account/reviews" className="inline-block text-sm font-medium text-brand-700 underline ms-4">{t("buy.reviews.link")}</Link>
+      <Link href="/account/settings" className="inline-block text-sm font-medium text-brand-700 underline ms-4">{t("buy.acct.link")}</Link>
       <Link href="/account/referral" className="inline-block text-sm font-medium text-brand-700 underline ms-4">{t("buy.referral.link")}</Link>
     </div>
   )

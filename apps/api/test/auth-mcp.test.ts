@@ -374,6 +374,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "create_review", "list_my_reviews", "list_product_reviews", "get_my_referral", "claim_referral",
           "search_products", "popular_searches", "request_product",
           "list_policies", "accept_policies", "list_my_policy_acceptances",
+          "get_account", "update_account", "export_account_data", "request_account_deletion",
         ].sort(),
       );
       for (const hidden of ["set_card_rail_kill_switch", "set_country_payment_rails", "get_payment_rail_settings", "simulate_crypto_payment"]) expect(names).not.toContain(hidden);

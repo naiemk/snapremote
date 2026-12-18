@@ -68,6 +68,7 @@ export const ALL_SCOPES = [
   "compliance:read",
   "compliance:review",
   "compliance:admin",
+  "privacy:process",
   "staff:manage",
   "tokens:manage",
 ] as const;
@@ -75,7 +76,7 @@ export type Scope = (typeof ALL_SCOPES)[number];
 export const scopeSchema = z.enum(ALL_SCOPES);
 
 /** Scopes that API tokens can never hold: human-only administration. */
-export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "payments:admin", "pricing:publish", "care:refund", "alerts:admin", "proposals:decide", "ledger:approve", "ledger:close", "disputes:decide", "compliance:review", "compliance:admin"];
+export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "payments:admin", "pricing:publish", "care:refund", "alerts:admin", "proposals:decide", "ledger:approve", "ledger:close", "disputes:decide", "compliance:review", "compliance:admin", "privacy:process"];
 
 /** Role -> permission map. Code, not data: change it in review. */
 export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
@@ -85,7 +86,7 @@ export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
     "vendors:read", "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "proposals:decide", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read", "disputes:read", "disputes:write", "reviews:read", "reviews:moderate", "referrals:read", "referrals:write", "compliance:read",
   ],
   finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "disputes:read", "disputes:write", "disputes:decide", "proposals:decide", "ledger:read", "ledger:write", "ledger:approve", "ledger:close", "orders:read", "reports:read", "audit:read", "alerts:read", "compliance:read"],
-  support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read", "disputes:read", "reviews:read", "reviews:moderate", "referrals:read"],
+  support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read", "disputes:read", "reviews:read", "reviews:moderate", "referrals:read", "privacy:process"],
 };
 
 export function scopesForRoles(roles: readonly string[]): Scope[] {
@@ -228,6 +229,7 @@ export const problemSchema = z.object({
   instance: z.string().optional(),
 });
 export type Problem = z.infer<typeof problemSchema>;
+export * from "./account.js";
 export * from "./commerce.js";
 export * from "./notifications.js";
 export * from "./payments.js";
