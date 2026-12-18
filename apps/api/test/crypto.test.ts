@@ -4,6 +4,7 @@ import {
   productVariants, products, runMigrations,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
+import { signBody } from "../src/payments/crypto-client.js";
 import { eq, sql } from "drizzle-orm";
 
 process.env.CARE_EVIDENCE_HOSTS = "api.example.test";
@@ -377,6 +378,147 @@ describe.skipIf(!available)("crypto rail", () => {
     expect((await walletOf(buyer)).balanceMinor).toBe(5000);
     const stranger = await signIn(`cryx${++seq}@example.com`);
     expect((await call("GET", `/v1/crypto-invoices/${pid}`, stranger)).statusCode).toBe(404);
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("the provider cannot set our amount: createIntent rejects a different amount or currency", async () => {
+    const mk = (over: Partial<{ amountMinor: bigint; currency: string }>) => {
+      const p = new FakeChainProvider();
+      const orig = p.createInvoice.bind(p);
+      p.createInvoice = async (i) => {
+        const inv = await orig(i);
+        inv.amount = { ...inv.amount, ...over } as typeof inv.amount;
+        return inv;
+      };
+      return new CryptoRail(p, { webhookSecret: FAKE_CHAIN_WEBHOOK_SECRET, fake: true });
+    };
+    const req = { amount: { amountMinor: 5000n, currency: "USD" }, reference: "SR-X", requestId: `mm-${++seq}`, expiresAt: new Date(Date.now() + 3600_000) } as never;
+    await expect(mk({ amountMinor: 1n }).createIntent(req)).rejects.toThrow();
+    await expect(mk({ currency: "EUR" }).createIntent(req)).rejects.toThrow();
+  });
+
+  it("a webhook with a different currency is not applied", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payExact(inv.provider_id);
+    const w = chain.webhookFor(inv.provider_id);
+    const body = JSON.stringify({ ...JSON.parse(w.body), id: `evt_cur_${++seq}`, currency: "EUR" });
+    const r = await app.inject({ method: "POST", url: "/v1/webhooks/crypto", headers: { ...w.headers, "x-crypto-signature": signBody(FAKE_CHAIN_WEBHOOK_SECRET, body) }, payload: body });
+    expect(r.statusCode).toBeLessThan(500);
+    expect(await orderState(p.h, p.order.id)).not.toBe("paid");
+    expect(await paymentCount(p.order.id)).toBe(0);
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+  });
+
+  it("a huge overpayment is held for review: nothing beyond the invoice is credited, and an alert is raised", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payOver(inv.provider_id, BigInt(p.order.totalMinor) * 5n);
+    await cwebhook(inv.provider_id);
+    await cwebhook(inv.provider_id);
+    await pollOpenInvoices(db, rails);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+    const row = await one<{ anomaly: string }>(sql`select anomaly from crypto_invoices where id = ${inv.id}`);
+    expect(row.anomaly).toBe("needs_review");
+    await evaluateAlerts(db, { force: true });
+    expect(await alertsFor(inv.id)).toBe("1");
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("a payment made before expiry but confirmed after still captures the order", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    const before = new Date(Date.now() - 5_000);
+    chain.pay(inv.provider_id, BigInt(p.order.totalMinor), before);
+    chain.expire(inv.provider_id); // the window closed after the payment, before we saw the confirmation
+    await cwebhook(inv.provider_id);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("concurrent kill-switch and country PUTs do not revert each other", async () => {
+    const [a, b] = await Promise.all([
+      call("PUT", "/v1/admin/payment-rails/card-kill-switch", staffCookie, { enabled: true, reason: "Concurrent test" }),
+      call("PUT", "/v1/admin/payment-rails/countries/SE", staffCookie, { rails: ["crypto"], reason: "Concurrent test" }),
+    ]);
+    expect(a.statusCode).toBe(200);
+    expect(b.statusCode).toBe(200);
+    const row = await one<{ value: { cardKillSwitch: { enabled: boolean }; countries: Record<string, string[]> } }>(sql`select value from settings where key = 'payments.rails'`);
+    expect(row.value.cardKillSwitch.enabled).toBe(true);
+    expect(row.value.countries.SE).toEqual(["crypto"]);
+    expect((await call("PUT", "/v1/admin/payment-rails/card-kill-switch", staffCookie, { enabled: false, reason: "Concurrent done" })).statusCode).toBe(200);
+  });
+
+  it("a rail disabled for the country is refused for orders and top-ups", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const buyer = await signIn(`cryc${++seq}@example.com`);
+    const rid = (await call("POST", "/v1/recipients", buyer, { name: "Maryam Rezaei", countryCode: "US" })).json().id as string;
+    expect((await call("POST", `/v1/recipients/${rid}/addresses`, buyer, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } })).statusCode).toBe(200);
+    const set = (rails: string[]) => call("PUT", "/v1/admin/payment-rails/countries/US", staffCookie, { rails, reason: "Country test" });
+    expect((await set(["wallet"])).statusCode).toBe(200);
+    try {
+      const pay = await call("POST", `/v1/orders/${p.order.id}/pay`, p.h, { rail: "crypto" });
+      expect(pay.statusCode).toBeGreaterThanOrEqual(400);
+      expect(pay.statusCode).toBeLessThan(500);
+      const top = await call("POST", "/v1/wallet/topups", buyer, { amountMinor: 5000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+      expect(top.statusCode).toBeGreaterThanOrEqual(400);
+      expect(top.statusCode).toBeLessThan(500);
+    } finally {
+      expect((await set(["paypal", "crypto", "wallet"])).statusCode).toBe(200);
+    }
+  });
+
+  it("underpaid then the shortfall paid: the wallet auto-pays the order, once, with balanced books", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    expect(await orderState(p.h, p.order.id)).not.toBe("paid");
+    chain.pay(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    await cwebhook(inv.provider_id);
+    await pollOpenInvoices(db, rails);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("a stranger gets 404 on someone else's order invoice", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    const stranger = await signIn(`cryy${++seq}@example.com`);
+    expect((await call("GET", `/v1/crypto-invoices/${inv.provider_id}`, stranger)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/crypto-invoices/${inv.provider_id}`, p.h)).statusCode).toBe(200);
+  });
+
+  it("a wallet part-payment expires the old crypto invoice; a new crypto intent covers the rest", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const old = await invoiceOf(p.order.id);
+    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    expect(s.statusCode).toBe(200);
+    const tpid = (s.json().approvalUrl as string).split("/").pop()!;
+    chain.payExact(tpid);
+    await cwebhook(tpid);
+    expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+    const w = await call("POST", `/v1/orders/${p.order.id}/pay-with-wallet`, p.h, { amountMinor: 1000, idempotencyKey: idem() });
+    expect(w.statusCode).toBe(200);
+    expect(w.json().remainingMinor).toBe((p.order.totalMinor as number) - 1000);
+    expect((await one<{ state: string }>(sql`select state from crypto_invoices where id = ${old.id}`)).state).toBe("expired");
+    const again = await call("POST", `/v1/orders/${p.order.id}/pay`, p.h, { rail: "crypto" });
+    expect(again.statusCode).toBe(200);
+    const fresh = await invoiceOf(p.order.id);
+    expect(fresh.id).not.toBe(old.id);
+    const amt = await one<{ amount_minor: string }>(sql`select amount_minor::text from crypto_invoices where id = ${fresh.id}`);
+    expect(Number(amt.amount_minor)).toBe((p.order.totalMinor as number) - 1000);
+    chain.payExact(fresh.provider_id);
+    await cwebhook(fresh.provider_id);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
     await expectInvariant();
     await expectBalanced();
   });

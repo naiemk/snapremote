@@ -33,8 +33,7 @@ function Checkout({ locale }: { locale: Locale }) {
   const [wallet, setWallet] = useState<WalletDto | null>(null)
   const [useWallet, setUseWallet] = useState(false)
   const [rails, setRails] = useState<string[] | null>(null)
-  useEffect(() => { api.paymentRails().then((r) => setRails(r.rails), () => setRails(null)) }, [])
-  const key = useRef<{ quoteId: string; value: string } | null>(null)
+    const key = useRef<{ quoteId: string; value: string } | null>(null)
 
   const load = useCallback(async () => {
     setErr(null)
@@ -47,6 +46,8 @@ function Checkout({ locale }: { locale: Locale }) {
     }
   }, [])
   useEffect(() => { void load() }, [load])
+  const country = cart?.deliveries.find((d) => d.countryCode)?.countryCode ?? undefined
+  useEffect(() => { if (cart) api.paymentRails(country).then((r) => setRails(r.rails), () => setRails(null)) }, [cart, country])
   useEffect(() => { api.getWallet().then((r) => setWallet(r.wallets.find((w) => w.currency === quote?.currency && w.balanceMinor > 0) ?? null), () => setWallet(null)) }, [quote?.currency])
 
   const rules = new Set(cart?.deliveries.map((d) => d.substitutionRule))

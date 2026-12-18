@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { orders, paymentIntents, walletPromoLots, walletTransactions, wallets, type Db } from "@snapremote/db";
+import { cryptoInvoices, orders, paymentIntents, walletPromoLots, walletTransactions, wallets, type Db } from "@snapremote/db";
 import { money } from "@snapremote/money";
 import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -92,6 +92,10 @@ export async function payOrderFromWallet(db: Db, a: { userId: string; orderId: s
       .update(paymentIntents)
       .set({ state: "expired", updatedAt: new Date() })
       .where(and(eq(paymentIntents.orderId, order.id), ne(paymentIntents.rail, "wallet"), inArray(paymentIntents.state, ["created", "pending"])));
+    await tx
+      .update(cryptoInvoices)
+      .set({ state: "expired", updatedAt: new Date() })
+      .where(and(eq(cryptoInvoices.state, "open"), sql`${cryptoInvoices.intentId} in (select id from payment_intents where order_id = ${order.id} and rail = 'crypto')`));
     const [after] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, order.id)).limit(1);
     return { orderId: order.id, paidMinor: out.payment!.amountMinor, remainingMinor: due - spend, orderState: after!.state, walletBalanceMinor: moved.wallet.balanceMinor, replayed: false };
   });

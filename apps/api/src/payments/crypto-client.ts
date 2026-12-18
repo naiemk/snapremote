@@ -48,6 +48,7 @@ export interface InvoiceObservation {
   receivedMinor: bigint;
   lastPaymentAt: Date | null;
   status: "open" | "expired";
+  currency?: string | null;
 }
 
 export const SIGNATURE_HEADER = "x-crypto-signature";
@@ -83,6 +84,7 @@ export function parseSignedWebhook(secret: string, rawBody: string, headers: Rec
     receivedMinor: BigInt(body.receivedMinor),
     lastPaymentAt: typeof body.lastPaymentAt === "string" ? new Date(body.lastPaymentAt) : null,
     status: body.status === "expired" ? "expired" : "open",
+    currency: typeof body.currency === "string" ? body.currency : null,
   };
 }
 

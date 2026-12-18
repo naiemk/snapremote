@@ -122,6 +122,7 @@ export type WebhookEvent =
       receivedMinor: bigint;
       lastPaymentAt: Date | null;
       status: "open" | "expired";
+      currency?: string | null;
     }
   | { kind: "ignored"; eventId: string; type: string };
 

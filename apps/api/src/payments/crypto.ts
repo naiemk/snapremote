@@ -38,6 +38,10 @@ export class CryptoRail implements PaymentRail {
       reference: input.reference,
       requestId: input.requestId,
     });
+    // The provider never sets our amounts: what comes back must be what we asked for.
+    if (invoice.amount.amountMinor !== input.amount.amountMinor || invoice.amount.currency !== input.amount.currency) {
+      throw new RailError("invalid", "crypto provider returned an invoice whose amount or currency differs from the request");
+    }
     return { providerId: invoice.providerId, approvalUrl: invoice.hostedUrl, invoice };
   }
 
@@ -58,6 +62,6 @@ export class CryptoRail implements PaymentRail {
 
   async parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>): Promise<WebhookEvent> {
     const o = parseSignedWebhook(this.cfg.webhookSecret, rawBody, headers);
-    return { kind: "invoice_update", eventId: o.eventId, providerId: o.providerId, receivedMinor: o.receivedMinor, lastPaymentAt: o.lastPaymentAt, status: o.status };
+    return { kind: "invoice_update", eventId: o.eventId, providerId: o.providerId, receivedMinor: o.receivedMinor, lastPaymentAt: o.lastPaymentAt, status: o.status, currency: o.currency ?? null };
   }
 }

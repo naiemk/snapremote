@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { walletTopups, type Db } from "@snapremote/db";
+import { and, desc, eq } from "drizzle-orm";
+import { addresses, recipients, walletTopups, type Db } from "@snapremote/db";
 import { money, type Money } from "@snapremote/money";
 import { recordAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -27,7 +27,9 @@ export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promi
   if (a.amountMinor <= 0n) throw new ApiError(400, "invalid_amount", "Top-up amount must be positive");
   const railName = a.rail ?? rails.defaultRail;
   const rail = rails.get(railName);
-  await assertRailAllowed(db, railName);
+  // The buyer's country, when we know it (their latest address); otherwise only the kill switch applies.
+  const [adr] = await db.select({ c: addresses.countryCode }).from(addresses).innerJoin(recipients, eq(recipients.id, addresses.recipientId)).where(eq(recipients.userId, a.userId)).orderBy(desc(addresses.createdAt)).limit(1);
+  await assertRailAllowed(db, railName, adr?.c ?? null);
   const find = async () => (await db.select().from(walletTopups).where(and(eq(walletTopups.userId, a.userId), eq(walletTopups.idempotencyKey, a.idempotencyKey))).limit(1))[0];
   const same = (t: TopupRow) => t.amountMinor === a.amountMinor && t.currency === a.currency && t.rail === railName;
   const urlFor = async (t: TopupRow) => (railName === "crypto" ? hostedUrlOf(db, { topupId: t.id }) : t.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(t.providerId) : null);
@@ -54,9 +56,12 @@ export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promi
     if (e instanceof RailError) throw new ApiError(e.kind === "declined" ? 402 : 502, e.kind === "declined" ? "payment_declined" : "rail_unavailable", e.message);
     throw e;
   }
-  const [topup] = await db.update(walletTopups).set({ providerId: res.providerId, updatedAt: new Date() }).where(eq(walletTopups.id, row.id)).returning();
-  if (res.invoice) await insertInvoice(db, { invoice: res.invoice, userId: a.userId, topupId: row.id });
-  return { topup: topup!, approvalUrl: res.approvalUrl, replayed: false };
+  const topup = await db.transaction(async (tx) => {
+    const [t] = await tx.update(walletTopups).set({ providerId: res.providerId, updatedAt: new Date() }).where(eq(walletTopups.id, row.id)).returning();
+    if (res.invoice) await insertInvoice(tx, { invoice: res.invoice, amount: money(a.amountMinor, a.currency), userId: a.userId, topupId: row.id });
+    return t!;
+  });
+  return { topup, approvalUrl: res.approvalUrl, replayed: false };
 }
 
 /** Credits the wallet for a captured top-up, exactly once (row lock plus posting keys). Run inside the caller's transaction. */

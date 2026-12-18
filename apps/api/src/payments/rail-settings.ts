@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { settings } from "@snapremote/db";
+import { settings, type Db } from "@snapremote/db";
 import { ApiError } from "../errors.js";
 import type { DbExec } from "../audit.js";
 import type { RailName } from "./rail.js";
@@ -43,8 +43,26 @@ export function effectiveRails(s: RailSettings, country: string | null, configur
 }
 
 /** Refuses to start a payment on a card rail while the kill switch is on. */
-export async function assertRailAllowed(db: Pick<DbExec, "select">, rail: RailName): Promise<void> {
-  if (!CARD_RAILS.includes(rail)) return;
+export async function assertRailAllowed(db: Pick<DbExec, "select">, rail: RailName, country: string | null = null): Promise<void> {
   const s = await loadRailSettings(db);
-  if (s.cardKillSwitch.enabled) throw new ApiError(409, "rail_unavailable", "Card payments are temporarily unavailable. Pay with crypto or your wallet.");
+  if (CARD_RAILS.includes(rail) && s.cardKillSwitch.enabled) throw new ApiError(409, "rail_unavailable", "Card payments are temporarily unavailable. Pay with crypto or your wallet.");
+  // A market with its own list is enforced; markets without one follow the defaults, which only the kill switch narrows.
+  const own = country ? s.countries[country.toUpperCase()] : undefined;
+  if (own && !own.includes(rail)) throw new ApiError(409, "rail_unavailable", "This payment method is not available in your country.");
+}
+
+/**
+ * Read-modify-write of the settings row under a row lock, so concurrent kill-switch and country updates cannot revert each other.
+ * Pass the pool (it opens a transaction) or an open transaction.
+ */
+export async function updateRailSettings(db: Db | DbExec, fn: (s: RailSettings) => RailSettings): Promise<RailSettings> {
+  const run = async (tx: DbExec): Promise<RailSettings> => {
+    await tx.insert(settings).values({ key: PAYMENT_RAILS_KEY, value: EMPTY_RAIL_SETTINGS }).onConflictDoNothing();
+    await tx.select().from(settings).where(eq(settings.key, PAYMENT_RAILS_KEY)).for("update");
+    const next = fn(await loadRailSettings(tx));
+    await saveRailSettings(tx, next);
+    return next;
+  };
+  const pool = db as Partial<Db>;
+  return pool.transaction ? (db as Db).transaction((tx) => run(tx as unknown as DbExec)) : run(db as DbExec);
 }

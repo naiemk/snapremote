@@ -66,7 +66,8 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     const due = order.totalMinor - (await netPaidMinor(tx, order.id));
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
 
-    await assertRailAllowed(tx, railName);
+    const [dl] = await tx.select({ c: deliveries.countryCode }).from(deliveries).where(eq(deliveries.orderId, order.id)).limit(1);
+    await assertRailAllowed(tx, railName, dl?.c ?? null);
     const urlFor = async (i: IntentRow) => (railName === "crypto" ? hostedUrlOf(tx, { intentId: i.id }) : i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
 
     if (args.idempotencyKey) {
@@ -110,7 +111,7 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
         expiresAt,
       })
       .returning();
-    if (res.invoice) await insertInvoice(tx, { invoice: res.invoice, userId: order.userId, intentId: intent!.id });
+    if (res.invoice) await insertInvoice(tx, { invoice: res.invoice, amount: money(due, order.currency), userId: order.userId, intentId: intent!.id });
     if (order.state === "draft") {
       await tx.update(orders).set({ state: "awaiting_payment", version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, order.id));
       await tx.insert(orderEvents).values({ orderId: order.id, type: "payment_intent_created", fromState: "draft", toState: "awaiting_payment", data: { intentId: intent!.id, rail: railName } });
@@ -765,7 +766,8 @@ async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: Web
 export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger, rails?: Rails): Promise<WebhookResult> {
   if (ev.kind === "ignored") return "ignored";
   if (ev.kind === "invoice_update") {
-    const { result } = await applyObservation(db, rails, { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status });
+    const { result } = await applyObservation(db, rails, { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status, currency: ev.currency });
+    if (result === "currency_mismatch") return flag(db, log, rail, ev, "crypto webhook currency differs from the invoice", { providerId: ev.providerId, currency: ev.currency ?? null });
     if (result === "unknown") return flag(db, log, rail, ev, "unknown crypto invoice", { providerId: ev.providerId });
     return result === "captured" || result === "credited" ? "captured" : "replayed";
   }

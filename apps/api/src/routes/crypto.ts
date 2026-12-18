@@ -15,7 +15,7 @@ import { ApiError } from "../errors.js";
 import { CryptoRail } from "../payments/crypto.js";
 import { FakeChainProvider } from "../payments/crypto-fake.js";
 import { syncInvoice, type InvoiceRow } from "../payments/crypto-settle.js";
-import { CARD_RAILS, effectiveRails, loadRailSettings, saveRailSettings, type RailSettings } from "../payments/rail-settings.js";
+import { CARD_RAILS, effectiveRails, loadRailSettings, updateRailSettings, type RailSettings } from "../payments/rail-settings.js";
 import { getRails } from "../payments/rails.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { num } from "./payments.js";
@@ -57,7 +57,9 @@ async function ownInvoice(db: Db, p: Principal | null, providerId: string): Prom
 async function refreshed(db: Db, p: Principal | null, providerId: string): Promise<InvoiceRow> {
   let inv = await ownInvoice(db, p, providerId);
   const rails = getRails();
-  if (inv.state === "open" || inv.state === "underpaid") {
+  // Webhooks and the poll keep invoices fresh; a status read only syncs if the last check is older than 15 s.
+  const stale = !inv.lastCheckedAt || Date.now() - inv.lastCheckedAt.getTime() >= 15_000;
+  if (stale && (inv.state === "open" || inv.state === "underpaid")) {
     try {
       await syncInvoice(db, rails, inv);
     } catch {
@@ -90,10 +92,8 @@ export const cryptoRouteImpls: RouteImpl[] = [
     // Kill switch: human admins only, never an agent tool.
     mcp: false,
     handler: async ({ db, input, principal }) => {
-      const s = await loadRailSettings(db);
-      const next: RailSettings = { ...s, cardKillSwitch: { enabled: input.enabled, reason: input.reason, at: new Date().toISOString(), by: principal?.id ?? null } };
-      await saveRailSettings(db, next);
-      return settingsDto(next);
+      const at = new Date().toISOString();
+      return settingsDto(await updateRailSettings(db, (s) => ({ ...s, cardKillSwitch: { enabled: input.enabled, reason: input.reason, at, by: principal?.id ?? null } })));
     },
     audit: {
       action: "payments.card_kill_switch",
@@ -108,10 +108,7 @@ export const cryptoRouteImpls: RouteImpl[] = [
     tags: ["payments"],
     mcp: false,
     handler: async ({ db, input }) => {
-      const s = await loadRailSettings(db);
-      const next: RailSettings = { ...s, countries: { ...s.countries, [input.code.toUpperCase()]: input.rails } };
-      await saveRailSettings(db, next);
-      return settingsDto(next);
+      return settingsDto(await updateRailSettings(db, (s) => ({ ...s, countries: { ...s.countries, [input.code.toUpperCase()]: input.rails } })));
     },
     audit: {
       action: "payments.country_rails",

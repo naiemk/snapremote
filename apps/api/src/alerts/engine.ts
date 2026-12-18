@@ -231,7 +231,7 @@ async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
     dedupKey: `crypto_payment_anomaly:${r.id}:${r.anomaly}`,
     entityType: "crypto_invoice",
     entityId: r.id,
-    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), credited to the wallet`,
+    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), ${r.anomaly === "needs_review" ? "held for manual review, not credited" : "credited to the wallet"}`,
     fingerprint: `${r.anomaly}:${r.anomaly_minor ?? ""}`,
     detail: { providerId: r.provider_id, anomaly: r.anomaly, anomalyMinor: r.anomaly_minor, amountMinor: r.amount, currency: r.currency, orderRef: r.ref },
   }));

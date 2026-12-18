@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { payOrderFromWallet } from "../wallet/service.js";
 import { cryptoInvoices, paymentIntents, walletTopups, type Db } from "@snapremote/db";
-import { money } from "@snapremote/money";
+import { money, type Money } from "@snapremote/money";
 import { recordAudit, type DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { postJournal } from "../ledger/post.js";
@@ -13,10 +14,16 @@ import type { Rails } from "./rails.js";
 import { refundOrphanCapture, recordCapture, type CaptureOutcome, type Tx } from "./service.js";
 
 export type InvoiceRow = typeof cryptoInvoices.$inferSelect;
-export type SettleResult = "captured" | "credited" | "replayed" | "expired" | "unknown";
+export type SettleResult = "captured" | "credited" | "replayed" | "expired" | "unknown" | "currency_mismatch";
 
-/** Stores the provider's invoice next to its intent or top-up, for the status page and the poller. */
-export async function insertInvoice(tx: DbExec, a: { invoice: ProviderInvoice; userId: string; intentId?: string; topupId?: string }): Promise<InvoiceRow> {
+/** Received above this multiple of the invoice amount is not credited automatically: a human settles it. */
+export const OVERPAY_CAP_FACTOR = 2n;
+
+/**
+ * Stores the provider's invoice next to its intent or top-up, for the status page and the poller.
+ * Amount and currency are the ones WE requested (`a.amount`), never the provider's echo.
+ */
+export async function insertInvoice(tx: DbExec, a: { invoice: ProviderInvoice; amount: Money; userId: string; intentId?: string; topupId?: string }): Promise<InvoiceRow> {
   const i = a.invoice;
   const [row] = await tx
     .insert(cryptoInvoices)
@@ -25,8 +32,8 @@ export async function insertInvoice(tx: DbExec, a: { invoice: ProviderInvoice; u
       intentId: a.intentId ?? null,
       topupId: a.topupId ?? null,
       userId: a.userId,
-      currency: i.amount.currency,
-      amountMinor: i.amount.amountMinor,
+      currency: a.amount.currency,
+      amountMinor: a.amount.amountMinor,
       asset: i.asset,
       network: i.network,
       address: i.address,
@@ -58,20 +65,44 @@ export interface Observation {
   receivedMinor: bigint;
   lastPaymentAt: Date | null;
   status: "open" | "expired";
+  /** Currency the provider reports; a mismatch with the invoice is refused. */
+  currency?: string | null;
 }
 
 /**
  * The single place crypto money is booked. Webhook, poll and status reads all land here. The invoice row is locked,
  * and `credited_minor` records what was already booked, so concurrent or repeated observations book once.
  */
-export async function applyObservation(db: Db, rails: Rails | undefined, o: Observation, now = new Date()): Promise<{ result: SettleResult; orphan: CaptureOutcome | null }> {
+export async function applyObservation(db: Db, rails: Rails | undefined, obs: Observation, now = new Date()): Promise<{ result: SettleResult; orphan: CaptureOutcome | null }> {
+  // Replays are harmless: every observation carries CUMULATIVE totals, and only the difference to `credited_minor` is booked.
   let orphan: CaptureOutcome | null = null;
+  let walletPay: { userId: string; orderId: string; amountMinor: bigint; invoiceId: string } | null = null;
   const result = await db.transaction(async (tx): Promise<SettleResult> => {
-    const [inv] = await tx.select().from(cryptoInvoices).where(eq(cryptoInvoices.providerId, o.providerId)).for("update");
+    const [inv] = await tx.select().from(cryptoInvoices).where(eq(cryptoInvoices.providerId, obs.providerId)).for("update");
     if (!inv) return "unknown";
+    if (obs.currency && obs.currency !== inv.currency) return "currency_mismatch";
+    if (inv.anomaly === "needs_review") {
+      // Held for a human: nothing more is booked automatically.
+      await tx.update(cryptoInvoices).set({ receivedMinor: obs.receivedMinor > inv.receivedMinor ? obs.receivedMinor : inv.receivedMinor, lastCheckedAt: now }).where(eq(cryptoInvoices.id, inv.id));
+      return "replayed";
+    }
+    // A huge overpayment is booked only up to the invoice amount; the rest is held for review.
+    const held = obs.receivedMinor > inv.amountMinor * OVERPAY_CAP_FACTOR;
+    const eff = held ? (inv.creditedMinor > inv.amountMinor ? inv.creditedMinor : inv.amountMinor) : obs.receivedMinor;
+    const o: Observation = { ...obs, receivedMinor: eff };
+    const res = await book(tx, inv, o);
+    if (held) {
+      const heldMinor = obs.receivedMinor - eff;
+      await tx.update(cryptoInvoices).set({ receivedMinor: obs.receivedMinor, anomaly: "needs_review", anomalyMinor: heldMinor }).where(eq(cryptoInvoices.id, inv.id));
+      await recordAudit(tx, { actor: null, system: true, action: "crypto.overpayment_held", entityType: "crypto_invoice", entityId: inv.id, after: { receivedMinor: obs.receivedMinor.toString(), heldMinor: heldMinor.toString(), currency: inv.currency } });
+    }
+    return res;
+  });
+  async function book(tx: Tx, inv: InvoiceRow, o: Observation): Promise<SettleResult> {
     const delta = o.receivedMinor - inv.creditedMinor;
     const lapsed = o.status === "expired" || inv.expiresAt <= now;
-    const late = inv.state === "expired" || (delta > 0n && ((o.lastPaymentAt !== null && o.lastPaymentAt > inv.expiresAt) || (lapsed && o.lastPaymentAt === null)));
+    // Lateness is the on-chain payment time when known (a payment made before expiry but confirmed after still counts).
+    const late = delta > 0n && (o.lastPaymentAt !== null ? o.lastPaymentAt > inv.expiresAt : inv.state === "expired" || lapsed);
     const patch = { receivedMinor: o.receivedMinor > inv.receivedMinor ? o.receivedMinor : inv.receivedMinor, lastCheckedAt: now, updatedAt: now };
 
     if (delta <= 0n) {
@@ -106,7 +137,8 @@ export async function applyObservation(db: Db, rails: Rails | undefined, o: Obse
         else if (o.receivedMinor > inv.amountMinor) [anomaly, anomalyMinor] = ["overpaid", o.receivedMinor - inv.amountMinor];
       } else {
         await creditWallet(tx, inv, delta, "additional payment");
-        [anomaly, anomalyMinor] = ["overpaid", (inv.anomalyMinor ?? 0n) + delta];
+        if (o.receivedMinor > inv.amountMinor) [anomaly, anomalyMinor] = ["overpaid", o.receivedMinor - inv.amountMinor];
+        else if (o.receivedMinor === inv.amountMinor) [anomaly, anomalyMinor] = [null, null];
       }
       await tx.update(cryptoInvoices).set({ ...patch, creditedMinor: o.receivedMinor, state: o.receivedMinor > inv.amountMinor ? "overpaid" : o.receivedMinor < inv.amountMinor ? "underpaid" : "paid", anomaly, anomalyMinor }).where(eq(cryptoInvoices.id, inv.id));
       return "credited";
@@ -133,7 +165,18 @@ export async function applyObservation(db: Db, rails: Rails | undefined, o: Obse
       await tx.update(cryptoInvoices).set({ ...patch, creditedMinor: o.receivedMinor, state: excess > 0n ? "overpaid" : "paid", ...(excess > 0n ? { anomaly: "overpaid", anomalyMinor: excess } : {}) }).where(eq(cryptoInvoices.id, inv.id));
       return "captured";
     }
-    if (inv.state === "open" || inv.state === "underpaid") {
+    if (inv.state === "underpaid" && inv.creditedMinor > 0n && o.receivedMinor >= inv.amountMinor) {
+      // The shortfall arrived (on chain before expiry): everything received sits in the wallet as cash, so the wallet pays the order
+      // after this commits. Balanced journals come from the two existing paths (crypto credit, wallet spend + capture); no double credit.
+      await creditWallet(tx, inv, delta, "shortfall payment");
+      const excess = o.receivedMinor - inv.amountMinor;
+      await tx.update(cryptoInvoices).set({ ...patch, creditedMinor: o.receivedMinor, state: excess > 0n ? "overpaid" : "paid", anomaly: excess > 0n ? "overpaid" : null, anomalyMinor: excess > 0n ? excess : null }).where(eq(cryptoInvoices.id, inv.id));
+      const [it] = await tx.select({ orderId: paymentIntents.orderId }).from(paymentIntents).where(eq(paymentIntents.id, inv.intentId!)).limit(1);
+      if (it) walletPay = { userId: inv.userId, orderId: it.orderId, amountMinor: inv.amountMinor, invoiceId: inv.id };
+      await recordAudit(tx, { actor: null, system: true, action: "crypto.shortfall_paid", entityType: "crypto_invoice", entityId: inv.id, after: { receivedMinor: o.receivedMinor.toString(), currency: inv.currency } });
+      return "credited";
+    }
+    if (inv.state === "open" || inv.state === "underpaid" || inv.state === "expired") {
       // Underpaid (or topping up an underpaid invoice): the money goes to the wallet as cash, the order stays unpaid.
       await creditWallet(tx, inv, delta, "underpayment");
       const short = inv.amountMinor - o.receivedMinor;
@@ -146,15 +189,20 @@ export async function applyObservation(db: Db, rails: Rails | undefined, o: Obse
     await creditWallet(tx, inv, delta, "extra payment");
     await tx.update(cryptoInvoices).set({ ...patch, creditedMinor: o.receivedMinor, state: "overpaid", anomaly: "overpaid", anomalyMinor: (inv.anomalyMinor ?? 0n) + delta }).where(eq(cryptoInvoices.id, inv.id));
     return "credited";
-  });
+  }
   // Auto-refund (to the wallet) after commit when the order could not take the capture; the reconciler retries failures.
   if (orphan && rails) await refundOrphanCapture(db, rails, orphan).catch(() => undefined);
+  const wp = walletPay as { userId: string; orderId: string; amountMinor: bigint; invoiceId: string } | null;
+  if (wp) {
+    // If the buyer already spent the credit (or the order moved on), the money stays in the wallet and the alert stands.
+    await payOrderFromWallet(db, { userId: wp.userId, orderId: wp.orderId, amountMinor: wp.amountMinor, idempotencyKey: `crypto:${wp.invoiceId}` }).catch(() => undefined);
+  }
   return { result, orphan };
 }
 
 /** Marks the invoice and its intent expired. Idempotent. */
 async function expireInvoice(tx: Tx, inv: InvoiceRow, now: Date): Promise<void> {
-  await tx.update(cryptoInvoices).set({ state: "expired", updatedAt: now, lastCheckedAt: now }).where(and(eq(cryptoInvoices.id, inv.id), eq(cryptoInvoices.state, inv.state)));
+  await tx.update(cryptoInvoices).set({ state: "expired", updatedAt: now, lastCheckedAt: now, expiresAt: sql`least(${cryptoInvoices.expiresAt}, ${now.toISOString()}::timestamptz)` }).where(and(eq(cryptoInvoices.id, inv.id), eq(cryptoInvoices.state, inv.state)));
   if (inv.intentId) {
     await tx.update(paymentIntents).set({ state: "expired", updatedAt: now }).where(and(eq(paymentIntents.id, inv.intentId), inArray(paymentIntents.state, ["created", "pending"])));
   }
@@ -168,7 +216,7 @@ export async function syncInvoice(db: Db, rails: Rails, inv: InvoiceRow): Promis
   if (!rails.has("crypto")) return "unknown";
   const rail = rails.get("crypto") as CryptoRail;
   const p = await rail.getInvoice(inv.providerId);
-  return (await applyObservation(db, rails, { providerId: p.providerId, receivedMinor: p.receivedMinor, lastPaymentAt: p.lastPaymentAt, status: p.status })).result;
+  return (await applyObservation(db, rails, { providerId: p.providerId, receivedMinor: p.receivedMinor, lastPaymentAt: p.lastPaymentAt, status: p.status, currency: p.amount.currency })).result;
 }
 
 /**
@@ -181,15 +229,17 @@ export async function pollOpenInvoices(db: Db, rails: Rails, opts: { limit?: num
     .select()
     .from(cryptoInvoices)
     .where(sql`(${cryptoInvoices.state} = 'open' or (${cryptoInvoices.state} in ('underpaid','expired') and ${cryptoInvoices.expiresAt} > now() - interval '24 hours'))`)
+    .orderBy(sql`${cryptoInvoices.lastCheckedAt} asc nulls first`)
     .limit(opts.limit ?? 200);
   let changed = 0;
   let failed = 0;
   for (const inv of rows) {
     try {
       const r = await syncInvoice(db, rails, inv);
-      if (r !== "replayed" && r !== "unknown") changed++;
+      if (r !== "replayed" && r !== "unknown" && r !== "currency_mismatch") changed++;
     } catch (e) {
       failed++;
+      await db.update(cryptoInvoices).set({ lastCheckedAt: new Date() }).where(eq(cryptoInvoices.id, inv.id)).catch(() => undefined);
       opts.log?.warn({ invoice: inv.id, err: (e as Error).message }, "crypto: poll failed for an invoice");
     }
   }
