@@ -401,6 +401,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "resolution_note": {
           "name": "resolution_note",
           "type": "text",
@@ -563,7 +570,7 @@
         },
         "alerts_resolution_chk": {
           "name": "alerts_resolution_chk",
-          "value": "\"alerts\".\"resolution\" is null or \"alerts\".\"resolution\" in ('manual','auto')"
+          "value": "\"alerts\".\"resolution\" is null or \"alerts\".\"resolution\" in ('manual','auto','wont_fix')"
         }
       },
       "isRLSEnabled": false
@@ -5580,6 +5587,22 @@
           ],
           "isUnique": true,
           "where": "\"refunds\".\"provider_refund_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "refunds_unsettled_idx": {
+          "name": "refunds_unsettled_idx",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"refunds\".\"state\" <> 'succeeded'",
           "concurrently": false,
           "method": "btree",
           "with": {}

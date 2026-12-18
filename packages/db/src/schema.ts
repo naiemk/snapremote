@@ -780,6 +780,7 @@ export const refunds = pgTable(
     index("refunds_order_idx").on(t.orderId),
     index("refunds_payment_idx").on(t.paymentId),
     index("refunds_care_issue_idx").on(t.careIssueId),
+    index("refunds_unsettled_idx").on(t.state).where(sql`${t.state} <> 'succeeded'`),
     uniqueIndex("refunds_provider_uq").on(t.rail, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
     currencyChk("refunds", t.currency),
     foreignKey({ name: "refunds_payment_currency_fk", columns: [t.paymentId, t.currency], foreignColumns: [payments.id, payments.currency] }),
@@ -1063,8 +1064,10 @@ export const alerts = pgTable(
     snoozedUntil: ts("snoozed_until"),
     ackedBy: uuid("acked_by").references(() => users.id),
     ackedAt: ts("acked_at"),
-    /** manual (staff) | auto (the condition cleared) */
+    /** manual (staff fixed it) | wont_fix (dismissed until the entity changes) | auto (the condition cleared) */
     resolution: text("resolution"),
+    /** Version of the entity at the last evaluation (state, updated_at, ...); a wont_fix dismissal holds until it differs. */
+    fingerprint: text("fingerprint").notNull().default(""),
     resolutionNote: text("resolution_note"),
     resolvedBy: uuid("resolved_by").references(() => users.id),
     resolvedAt: ts("resolved_at"),
@@ -1080,6 +1083,6 @@ export const alerts = pgTable(
     index("alerts_rule_idx").on(t.rule, t.status),
     check("alerts_status_chk", sql`${t.status} in ('open','acknowledged','snoozed','resolved')`),
     check("alerts_severity_chk", sql`${t.severity} in ('info','warn','critical')`),
-    check("alerts_resolution_chk", sql`${t.resolution} is null or ${t.resolution} in ('manual','auto')`),
+    check("alerts_resolution_chk", sql`${t.resolution} is null or ${t.resolution} in ('manual','auto','wont_fix')`),
   ],
 );

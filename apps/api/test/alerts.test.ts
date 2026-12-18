@@ -1,7 +1,7 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations,
+  productVariants, products, runMigrations, staffRoles, users,
 } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
 
@@ -164,7 +164,7 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
   const HOUR = 3600_000;
   const ago = (ms: number) => new Date(Date.now() - ms);
   const mine = (a: Json[], key: string) => a.find((x) => x.dedupKey === key);
-  const evaluate = (now?: Date) => evaluateAlerts(db, now ? { now } : {});
+  const evaluate = (now?: Date, force = true) => evaluateAlerts(db, { force, ...(now ? { now } : {}) });
   async function list(h: Record<string, string>, qs = "") {
     const r = await call("GET", `/v1/ops/alerts?limit=200${qs}`, h);
     expect(r.statusCode).toBe(200);
@@ -243,18 +243,59 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     expect(mine(await list(adminH), `care_refund_failed:${failed}`)).toBeUndefined();
   });
 
-  it("flags a payment captured on a closed order unless it was fully refunded", async () => {
+  async function markOrphan(paymentId: string, orderId: string) {
+    await db.execute(sql`insert into audit_log (action, entity_type, entity_id, after) values ('payment.orphan_capture', 'payment', ${paymentId}, ${JSON.stringify({ orderId })}::jsonb)`);
+    await db.execute(sql`update payments set captured_at = ${ago(HOUR).toISOString()} where id = ${paymentId}`);
+  }
+  const orphanRefund = async (orderId: string, paymentId: string, state: "pending" | "failed" | "succeeded", amount: number) =>
+    db.execute(sql`insert into refunds (payment_id, order_id, rail, state, amount_minor, currency, reason, idempotency_key)
+      values (${paymentId}, ${orderId}, ${(await paymentOf(orderId)).rail}, ${state}, ${amount}, 'USD', 'orphan', ${`${paymentId}:orphan:${paymentId}`})`);
+
+  it("flags an orphan capture (the system's own marker) until its orphan refund succeeds, whatever the order state", async () => {
     const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
     const pay = await paymentOf(p.order.id);
-    await db.execute(sql`update orders set state = 'cancelled' where id = ${p.order.id}`);
-    await db.execute(sql`update payments set captured_at = ${ago(HOUR).toISOString()} where id = ${pay.id}`);
+    await markOrphan(pay.id, p.order.id); // the order is still 'paid': the state does not matter
     await evaluate();
     const a = mine(await list(adminH), `payment_orphan:${pay.id}`)!;
     expect(a.rule).toBe("payment_orphan");
+    expect(a.severity).toBe("critical");
     const amount = Number((await db.execute(sql`select amount_minor::text as a from payments where id = ${pay.id}`)).rows[0]!.a);
-    await addRefund(p.order.id, "succeeded", { amount, ageMs: 1000 });
+    await orphanRefund(p.order.id, pay.id, "pending", amount);
+    await evaluate();
+    expect(mine(await list(adminH), `payment_orphan:${pay.id}`)).toBeDefined(); // a pending orphan refund is not enough
+    await db.execute(sql`update refunds set state = 'succeeded' where payment_id = ${pay.id}`);
     await evaluate();
     expect(mine(await list(adminH), `payment_orphan:${pay.id}`)).toBeUndefined();
+  });
+
+  it("does not call an unmarked capture on a cancelled order an orphan, and flags underpaid captures separately as a warning", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const pay = await paymentOf(p.order.id);
+    await db.execute(sql`update payments set captured_at = ${ago(HOUR).toISOString()} where id = ${pay.id}`);
+    await db.execute(sql`update orders set state = 'cancelled' where id = ${p.order.id}`);
+    await evaluate();
+    expect(mine(await list(adminH), `payment_orphan:${pay.id}`)).toBeUndefined();
+
+    const u = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const upay = await db.execute(sql`insert into payments (intent_id, order_id, rail, provider_payment_id, amount_minor, currency, captured_at)
+      select i.id, i.order_id, i.rail, ${`under-${RUN}-${seq}`}, 100, i.currency, ${ago(HOUR).toISOString()} from payment_intents i where i.order_id = ${u.order.id} limit 1 returning id, intent_id`);
+    const row = upay.rows[0] as { id: string; intent_id: string };
+    await db.execute(sql`update payment_intents set state = 'underpaid' where id = ${row.intent_id}`);
+    await evaluate();
+    const all = await list(adminH);
+    const a = mine(all, `payment_underpaid:${row.id}`)!;
+    expect(a.severity).toBe("warn");
+    expect(mine(all, `payment_orphan:${row.id}`)).toBeUndefined();
+    await db.execute(sql`update orders set state = 'cancelled' where id = ${u.order.id}`);
+    await evaluate();
+    expect(mine(await list(adminH), `payment_underpaid:${row.id}`)).toBeUndefined();
+  });
+
+  it("flags a stuck delivery on a partially refunded order", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    await db.execute(sql`update orders set state = 'partially_refunded' where id = ${p.order.id}`);
+    await evaluate(new Date(Date.now() + 12 * 86400000));
+    expect(mine(await list(adminH), `order_stuck:${p.deliveryId}`)).toBeDefined();
   });
 
   it("flags care issues open too long", async () => {
@@ -320,7 +361,7 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     expect(mine(await list(adminH), a.dedupKey).status).toBe("snoozed");
     const wake = await evaluate(new Date(Date.now() + 2 * HOUR));
     expect(wake.reopened).toBeGreaterThanOrEqual(1);
-    expect(mine(await list(adminH), a.dedupKey).status).toBe("open");
+    expect(mine(await list(adminH), a.dedupKey).status).toBe("acknowledged"); // the snooze kept the ack
 
     const key = idem();
     const res = await call("POST", `/v1/ops/alerts/${a.id}/resolve`, adminH, { idempotencyKey: key, note: "handled by phone" });
@@ -347,20 +388,158 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     const before = (await call("GET", "/v1/admin/alerts/thresholds", adminH)).json();
     expect(before.thresholds.careOpenHours).toBe(24);
     expect((await call("POST", "/v1/admin/alerts/thresholds", opsWriteH, { idempotencyKey: idem(), careOpenHours: 1 })).statusCode).toBe(403);
-    const set = await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), careOpenHours: 2 });
-    expect(set.statusCode).toBe(200);
-    expect(set.json().thresholds.careOpenHours).toBe(2);
-    expect(set.json().thresholds.orderStuckMinutes).toBe(60); // partial update keeps the rest
-    expect((await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), careOpenHours: 0 })).statusCode).toBe(400);
-
-    // A tighter threshold now catches a 3h-old issue.
-    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
-    const issue = await addIssue(p.order.id, "open", 3 * HOUR);
-    await evaluate();
-    expect(mine(await list(adminH), `care_open_too_long:${issue}`)).toBeDefined();
-    await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), careOpenHours: 24 });
+    try {
+      const set = await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), careOpenHours: 2 });
+      expect(set.statusCode).toBe(200);
+      expect(set.json().thresholds.careOpenHours).toBe(2);
+      expect(set.json().thresholds.orderStuckMinutes).toBe(60); // partial update keeps the rest
+      expect((await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), careOpenHours: 0 })).statusCode).toBe(400);
+      // A tighter threshold now catches a 3h-old issue.
+      const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+      const issue = await addIssue(p.order.id, "open", 3 * HOUR);
+      await evaluate();
+      expect(mine(await list(adminH), `care_open_too_long:${issue}`)).toBeDefined();
+    } finally {
+      await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), careOpenHours: 24 });
+    }
     const audits = await db.select().from(auditLog).where(eq(auditLog.action, "alert_thresholds.set"));
     expect(audits.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("caps thresholds at sane maxima", async () => {
+    for (const bad of [{ trialBalanceToleranceMinor: 101 }, { orderStuckMinutes: 1441 }, { refundStuckMinutes: 1441 }, { orphanPaymentMinutes: 1441 }, { careOpenHours: 169 }]) {
+      expect((await call("POST", "/v1/admin/alerts/thresholds", adminH, { idempotencyKey: idem(), ...bad })).statusCode).toBe(400);
+    }
+  });
+
+  async function humanHeaders(role: "ops" | "admin") {
+    const email = `human${++seq}@example.com`;
+    const { cookie } = await signIn(email);
+    const [u] = await db.update(users).set({ kind: "staff", twoFactorEnabled: true }).where(sql`lower(${users.email}) = ${email}`).returning();
+    await db.insert(staffRoles).values({ userId: u!.id, role });
+    return { cookie };
+  }
+  const auditCount = async (id: string, action: string) => (await db.select().from(auditLog).where(eq(auditLog.entityId, id))).filter((r) => r.action === action).length;
+
+  it("replaying an Idempotency-Key returns the result without a second audit row, and a snooze keeps the ack", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const issue = await addIssue(p.order.id, "open", 40 * HOUR);
+    await evaluate();
+    const a = mine(await list(adminH), `care_open_too_long:${issue}`)!;
+    const url = (x: string) => `/v1/ops/alerts/${a.id}/${x}`;
+    const ackKey = idem();
+    expect((await call("POST", url("ack"), adminH, { idempotencyKey: ackKey })).statusCode).toBe(200);
+    expect((await call("POST", url("ack"), adminH, { idempotencyKey: ackKey })).json().status).toBe("acknowledged");
+    expect(await auditCount(a.id, "alert.ack")).toBe(1);
+    const snKey = idem();
+    const sn1 = await call("POST", url("snooze"), adminH, { idempotencyKey: snKey, minutes: 30 });
+    const sn2 = await call("POST", url("snooze"), adminH, { idempotencyKey: snKey, minutes: 30 });
+    expect(sn1.statusCode).toBe(200);
+    expect(sn2.json().snoozedUntil).toBe(sn1.json().snoozedUntil);
+    expect(await auditCount(a.id, "alert.snooze")).toBe(1);
+    expect(sn1.json().ackedAt).toBeTruthy(); // the ack survives the snooze
+    const rKey = idem();
+    await call("POST", url("resolve"), adminH, { idempotencyKey: rKey });
+    expect((await call("POST", url("resolve"), adminH, { idempotencyKey: rKey })).json().status).toBe("resolved");
+    expect(await auditCount(a.id, "alert.resolve")).toBe(1);
+  });
+
+  it("only a human may snooze a critical alert; a token may snooze a warning", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const failed = await addRefund(p.order.id, "failed", { amount: 150 });
+    const issue = await addIssue(p.order.id, "open", 40 * HOUR);
+    await evaluate();
+    const all = await list(adminH);
+    const crit = mine(all, `refund_stuck:${failed}`)!;
+    expect(crit.severity).toBe("critical");
+    const warn = mine(all, `care_open_too_long:${issue}`)!;
+    const denied = await call("POST", `/v1/ops/alerts/${crit.id}/snooze`, adminH, { idempotencyKey: idem(), minutes: 60 });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().code ?? denied.json().error).toBeDefined();
+    expect((await call("POST", `/v1/ops/alerts/${warn.id}/snooze`, adminH, { idempotencyKey: idem(), minutes: 60 })).statusCode).toBe(200);
+    const human = await humanHeaders("ops");
+    const ok = await call("POST", `/v1/ops/alerts/${crit.id}/snooze`, human, { idempotencyKey: idem(), minutes: 60 });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().status).toBe("snoozed");
+  });
+
+  it("a rising severity reopens an acknowledged alert", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const pending = await addRefund(p.order.id, "pending", { ageMs: 45 * 60_000, amount: 111 });
+    await evaluate();
+    const a = mine(await list(adminH), `refund_stuck:${pending}`)!;
+    expect(a.severity).toBe("warn");
+    expect((await call("POST", `/v1/ops/alerts/${a.id}/ack`, adminH, { idempotencyKey: idem() })).statusCode).toBe(200);
+    await evaluate(new Date(Date.now() + 2 * HOUR)); // now 165 minutes old: >= 3x the threshold
+    const b = mine(await list(adminH), `refund_stuck:${pending}`)!;
+    expect(b.severity).toBe("critical");
+    expect(b.status).toBe("open");
+    expect(b.ackedAt).toBeNull();
+  });
+
+  it("wont_fix dismisses an alert until the entity changes", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const issue = await addIssue(p.order.id, "open", 40 * HOUR);
+    await evaluate();
+    const a = mine(await list(adminH), `care_open_too_long:${issue}`)!;
+    const r = await call("POST", `/v1/ops/alerts/${a.id}/resolve`, adminH, { idempotencyKey: idem(), resolution: "wont_fix", note: "known" });
+    expect(r.json().resolution).toBe("wont_fix");
+    await evaluate();
+    await evaluate();
+    expect(mine(await list(adminH), a.dedupKey)).toBeUndefined(); // suppressed
+    await db.execute(sql`update care_issues set status = 'in_progress' where id = ${issue}`); // entity changed
+    await evaluate();
+    const again = mine(await list(adminH), a.dedupKey)!;
+    expect(again.id).not.toBe(a.id);
+    expect(again.status).toBe("open");
+    // a plain fix is not a dismissal: it comes straight back
+    await call("POST", `/v1/ops/alerts/${again.id}/resolve`, adminH, { idempotencyKey: idem() });
+    await evaluate();
+    expect(mine(await list(adminH), a.dedupKey)).toBeDefined();
+  });
+
+  it("a failing rule is reported and does not roll back the others or auto-resolve its own alerts", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const issue = await addIssue(p.order.id, "open", 40 * HOUR);
+    const failed = await addRefund(p.order.id, "failed", { amount: 123 });
+    await evaluate();
+    expect(mine(await list(adminH), `care_open_too_long:${issue}`)).toBeDefined();
+    await db.execute(sql`alter table care_issues rename column category to category_x`);
+    try {
+      const res = await evaluate();
+      expect(res.failedRules.map((f) => f.rule)).toContain("care_open_too_long");
+      const body = (await call("GET", "/v1/ops/alerts?limit=200", adminH)).json();
+      expect(body.engine.failedRules.map((f: Json) => f.rule)).toContain("care_open_too_long");
+      expect(body.engine.lastRunAt).toBeTruthy();
+      expect(mine(body.alerts, `care_open_too_long:${issue}`)).toBeDefined(); // untouched, not auto-resolved
+      expect(mine(body.alerts, `refund_stuck:${failed}`)).toBeDefined(); // the other rules still committed
+    } finally {
+      await db.execute(sql`alter table care_issues rename column category_x to category`);
+    }
+    const ok = await evaluate();
+    expect(ok.failedRules).toEqual([]);
+    expect((await call("GET", "/v1/ops/alerts?limit=1", adminH)).json().engine.failedRules).toEqual([]);
+  });
+
+  it("two concurrent evaluations create no duplicates", async () => {
+    const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
+    const issue = await addIssue(p.order.id, "open", 50 * HOUR);
+    const [r1, r2] = await Promise.all([evaluate(), evaluate()]);
+    expect(r1.created + r2.created).toBeGreaterThanOrEqual(1);
+    const rows = await db.execute(sql`select count(*)::int as n from alerts where dedup_key = ${`care_open_too_long:${issue}`}`);
+    expect((rows.rows[0] as { n: number }).n).toBe(1);
+    const dups = await db.execute(sql`select dedup_key from alerts where status <> 'resolved' group by dedup_key having count(*) > 1`);
+    expect(dups.rows).toHaveLength(0);
+  });
+
+  it("runs the trial balance at most hourly unless forced", async () => {
+    const t0 = new Date(Date.now() + 30 * 86400000);
+    await evaluate(t0, true);
+    const soon = await evaluate(new Date(t0.getTime() + 10 * 60_000), false);
+    expect(soon.skippedRules).toContain("trial_balance");
+    const later = await evaluate(new Date(t0.getTime() + 61 * 60_000), false);
+    expect(later.skippedRules).not.toContain("trial_balance");
+    expect((await evaluate(new Date(t0.getTime() + 62 * 60_000), true)).skippedRules).toEqual([]);
   });
 
   it("filters by status and rule", async () => {

@@ -23,7 +23,7 @@ export async function snoozeAlert(_: ActionResult, fd: FormData) {
 
 export async function resolveAlert(_: ActionResult, fd: FormData) {
   return run(async () => {
-    const body: Record<string, string> = {}
+    const body: Record<string, string> = { resolution: s(fd, "resolution") === "wont_fix" ? "wont_fix" : "fixed" }
     if (s(fd, "note")) body.note = s(fd, "note")
     await apiJson("POST", `/v1/ops/alerts/${enc(fd, "id")}/resolve`, body, key(fd))
     revalidatePath("/ops/alerts")

@@ -6,7 +6,7 @@ const iso = z.string().datetime();
 /** Sent as the Idempotency-Key header over REST. Required. */
 const idempotencyKey = z.string().min(8).max(128);
 
-export const ALERT_RULES = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "trial_balance", "care_open_too_long"] as const;
+export const ALERT_RULES = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "trial_balance", "care_open_too_long"] as const;
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;
 export const ALERT_SEVERITIES = ["info", "warn", "critical"] as const;
@@ -17,15 +17,15 @@ export const alertStatusSchema = z.enum(ALERT_STATUSES);
 /** Admin-tunable thresholds. Stored under the `alerts.thresholds` setting; missing keys fall back to these defaults. */
 export const alertThresholdsSchema = z.object({
   /** A delivery that is not finished this long after its window closed. */
-  orderStuckMinutes: z.number().int().min(1).max(10_080),
+  orderStuckMinutes: z.number().int().min(1).max(1_440),
   /** A refund still pending (or failed with no retry) this long after its last update. */
-  refundStuckMinutes: z.number().int().min(1).max(10_080),
-  /** A captured payment whose order cannot take it, still unrefunded this long after capture. */
-  orphanPaymentMinutes: z.number().int().min(1).max(10_080),
+  refundStuckMinutes: z.number().int().min(1).max(1_440),
+  /** An orphan capture still unrefunded, or an underpaid capture still unresolved, this long after capture. */
+  orphanPaymentMinutes: z.number().int().min(1).max(1_440),
   /** A care issue not resolved this many hours after it was opened. */
-  careOpenHours: z.number().int().min(1).max(2_160),
+  careOpenHours: z.number().int().min(1).max(168),
   /** Trial balance difference (minor units, per currency) tolerated before alerting. */
-  trialBalanceToleranceMinor: z.number().int().min(0).max(1_000_000),
+  trialBalanceToleranceMinor: z.number().int().min(0).max(100),
 });
 export type AlertThresholds = z.infer<typeof alertThresholdsSchema>;
 export const DEFAULT_ALERT_THRESHOLDS: AlertThresholds = {
@@ -48,7 +48,7 @@ export const alertSchema = z.object({
   status: alertStatusSchema,
   snoozedUntil: iso.nullable(),
   ackedAt: iso.nullable(),
-  resolution: z.enum(["manual", "auto"]).nullable(),
+  resolution: z.enum(["manual", "auto", "wont_fix"]).nullable(),
   resolutionNote: z.string().nullable(),
   resolvedAt: iso.nullable(),
   occurrences: z.number().int(),
@@ -56,6 +56,13 @@ export const alertSchema = z.object({
   lastSeenAt: iso,
 });
 export type Alert = z.infer<typeof alertSchema>;
+
+/** Last scheduled evaluation: when it ran and which rules failed (their alerts are left untouched). */
+export const alertEngineStatusSchema = z.object({
+  lastRunAt: iso.nullable(),
+  failedRules: z.array(z.object({ rule: z.string(), error: z.string() })),
+});
+export type AlertEngineStatus = z.infer<typeof alertEngineStatusSchema>;
 
 export const listAlertsRoute = defineRoute({
   name: "list_alerts",
@@ -73,6 +80,7 @@ export const listAlertsRoute = defineRoute({
     alerts: z.array(alertSchema),
     /** Counts of unresolved alerts by severity. */
     counts: z.object({ info: z.number().int(), warn: z.number().int(), critical: z.number().int() }),
+    engine: alertEngineStatusSchema,
   }),
   scope: "alerts:read",
 });
@@ -91,7 +99,12 @@ export const resolveAlertRoute = defineRoute({
   name: "resolve_alert",
   method: "POST",
   path: "/v1/ops/alerts/:id/resolve",
-  input: z.object({ ...idParam, note: z.string().max(1000).optional() }),
+  input: z.object({
+    ...idParam,
+    /** fixed: the problem was dealt with. wont_fix: dismiss; the alert stays suppressed until the entity changes. */
+    resolution: z.enum(["fixed", "wont_fix"]).default("fixed"),
+    note: z.string().max(1000).optional(),
+  }),
   output: alertSchema,
   scope: "alerts:write",
 });
@@ -105,6 +118,8 @@ export const evaluateAlertsRoute = defineRoute({
     updated: z.number().int(),
     autoResolved: z.number().int(),
     reopened: z.number().int(),
+    failedRules: z.array(z.object({ rule: z.string(), error: z.string() })),
+    skippedRules: z.array(z.string()),
   }),
   scope: "alerts:write",
 });

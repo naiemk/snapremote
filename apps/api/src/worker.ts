@@ -52,8 +52,9 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
   // Alert rules: every 5 minutes. Dedup keys make the run idempotent; an advisory lock serialises overlapping runs.
   await boss.createQueue(ALERTS_EVALUATE_QUEUE);
   await boss.work(ALERTS_EVALUATE_QUEUE, async () => {
-    const r = await evaluateAlerts(db);
-    if (r.created || r.autoResolved) log.info(r, "alerts evaluated");
+    // Each rule runs in its own savepoint and try/catch (logged with log.error): one failing rule does not roll back the others.
+    const r = await evaluateAlerts(db, { log });
+    if (r.created || r.autoResolved) log.info({ created: r.created, updated: r.updated, autoResolved: r.autoResolved }, "alerts evaluated");
   });
   await boss.schedule(ALERTS_EVALUATE_QUEUE, "*/5 * * * *");
   return boss;

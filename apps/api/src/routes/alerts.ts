@@ -10,11 +10,11 @@ import {
   snoozeAlertRoute,
   type Alert,
 } from "@snapremote/schemas";
-import { alerts, settings, type Db } from "@snapremote/db";
+import { alerts, auditLog, settings, type Db } from "@snapremote/db";
 import { and, desc, eq, ne, sql, type SQL } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
-import { ALERT_THRESHOLDS_KEY, evaluateAlerts, loadThresholds } from "../alerts/engine.js";
+import { ALERT_THRESHOLDS_KEY, evaluateAlerts, loadEngineStatus, loadThresholds } from "../alerts/engine.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 
@@ -49,11 +49,26 @@ async function load(db: DbExec, id: string): Promise<Row> {
   if (!r) throw new ApiError(404, "not_found", "Alert not found");
   return r;
 }
-const beforeOf = async ({ db, input }: { db: DbExec; input: { id: string } }) => {
-  const [r] = await c(db).select().from(alerts).where(eq(alerts.id, input.id)).limit(1);
-  return r ? { status: r.status, snoozedUntil: iso(r.snoozedUntil) } : null;
+/** True when this Idempotency-Key already produced an audit row for the alert: the retry returns the current state and changes nothing. */
+async function isReplay(db: DbExec, id: string, action: string, key: string): Promise<boolean> {
+  const [r] = await c(db)
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(eq(auditLog.entityType, "alert"), eq(auditLog.entityId, id), eq(auditLog.action, action), sql`${auditLog.after}->>'idempotencyKey' = ${key}`))
+    .limit(1);
+  return Boolean(r);
+}
+/** Reads the audit `before` under the row lock, so concurrent actions see each other's result. */
+const beforeOf = (action: string) => async ({ db, input }: { db: DbExec; input: { id: string; idempotencyKey: string } }) => {
+  const [r] = await c(db).select().from(alerts).where(eq(alerts.id, input.id)).for("update").limit(1);
+  if (!r) return null;
+  return { status: r.status, snoozedUntil: iso(r.snoozedUntil), replay: await isReplay(db, r.id, action, input.idempotencyKey) };
 };
-const sameStatus = (before: unknown, out: { status: string }) => (before as { status?: string } | null)?.status === out.status;
+const noChange = (before: unknown, out: { status: string }) => {
+  const b = before as { status?: string; replay?: boolean } | null;
+  return Boolean(b?.replay) || b?.status === out.status;
+};
+const isReplayBefore = (before: unknown) => Boolean((before as { replay?: boolean } | null)?.replay);
 
 export const alertRoutes: RouteImpl[] = [
   implement(listAlertsRoute, {
@@ -71,7 +86,7 @@ export const alertRoutes: RouteImpl[] = [
         .offset(input.offset);
       const cnt = await c(db).select({ s: alerts.severity, n: sql<number>`count(*)::int` }).from(alerts).where(ne(alerts.status, "resolved")).groupBy(alerts.severity);
       const n = (s: string) => cnt.find((x) => x.s === s)?.n ?? 0;
-      return { alerts: rows.map(toAlertDto), counts: { info: n("info"), warn: n("warn"), critical: n("critical") } };
+      return { alerts: rows.map(toAlertDto), counts: { info: n("info"), warn: n("warn"), critical: n("critical") }, engine: await loadEngineStatus(c(db)) };
     },
   }),
 
@@ -79,24 +94,29 @@ export const alertRoutes: RouteImpl[] = [
     tags: ["alerts"],
     handler: async ({ db, input, principal }) => {
       const r = await load(db, input.id);
+      if (await isReplay(db, r.id, "alert.ack", input.idempotencyKey)) return toAlertDto(r);
       if (r.status === "resolved") throw new ApiError(409, "alert_resolved", "Alert is already resolved");
       if (r.status === "acknowledged") return toAlertDto(r);
       const [u] = await c(db).update(alerts).set({ status: "acknowledged", ackedBy: staffId(principal), ackedAt: new Date(), snoozedUntil: null, updatedAt: new Date() }).where(eq(alerts.id, r.id)).returning();
       return toAlertDto(u!);
     },
-    audit: { action: "alert.ack", entityType: "alert", entityId: (i) => i.id, before: beforeOf, skip: sameStatus },
+    audit: { action: "alert.ack", entityType: "alert", entityId: (i) => i.id, before: beforeOf("alert.ack"), skip: noChange, after: (o, i) => ({ status: o.status, idempotencyKey: i.idempotencyKey }) },
   }),
 
   implement(snoozeAlertRoute, {
     tags: ["alerts"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, principal }) => {
       const r = await load(db, input.id);
+      if (await isReplay(db, r.id, "alert.snooze", input.idempotencyKey)) return toAlertDto(r);
       if (r.status === "resolved") throw new ApiError(409, "alert_resolved", "Alert is already resolved");
+      // Silencing a critical alert is a human decision: an API token (or an agent holding one) cannot do it.
+      if (r.severity === "critical" && (!principal || principal.type === "token")) throw new ApiError(403, "human_required", "Snoozing a critical alert requires a signed-in staff member");
+      // The ack is kept: when the snooze lapses the alert returns to acknowledged, not open.
       const until = new Date(Date.now() + input.minutes * 60_000);
       const [u] = await c(db).update(alerts).set({ status: "snoozed", snoozedUntil: until, updatedAt: new Date() }).where(eq(alerts.id, r.id)).returning();
       return toAlertDto(u!);
     },
-    audit: { action: "alert.snooze", entityType: "alert", entityId: (i) => i.id, before: beforeOf, after: (o, i) => ({ status: o.status, minutes: i.minutes, snoozedUntil: o.snoozedUntil }) },
+    audit: { action: "alert.snooze", entityType: "alert", entityId: (i) => i.id, before: beforeOf("alert.snooze"), skip: isReplayBefore, after: (o, i) => ({ status: o.status, minutes: i.minutes, snoozedUntil: o.snoozedUntil, idempotencyKey: i.idempotencyKey }) },
   }),
 
   implement(resolveAlertRoute, {
@@ -105,21 +125,22 @@ export const alertRoutes: RouteImpl[] = [
       const r = await load(db, input.id);
       if (r.status === "resolved") return toAlertDto(r);
       const now = new Date();
+      const resolution = input.resolution === "wont_fix" ? "wont_fix" : "manual";
       const [u] = await c(db)
         .update(alerts)
-        .set({ status: "resolved", resolution: "manual", resolutionNote: input.note ?? null, resolvedBy: staffId(principal), resolvedAt: now, snoozedUntil: null, updatedAt: now })
+        .set({ status: "resolved", resolution, resolutionNote: input.note ?? null, resolvedBy: staffId(principal), resolvedAt: now, snoozedUntil: null, updatedAt: now })
         .where(eq(alerts.id, r.id))
         .returning();
       return toAlertDto(u!);
     },
-    audit: { action: "alert.resolve", entityType: "alert", entityId: (i) => i.id, before: beforeOf, skip: sameStatus, after: (o) => ({ status: o.status, resolution: o.resolution, note: o.resolutionNote }) },
+    audit: { action: "alert.resolve", entityType: "alert", entityId: (i) => i.id, before: beforeOf("alert.resolve"), skip: noChange, after: (o, i) => ({ status: o.status, resolution: o.resolution, note: o.resolutionNote, idempotencyKey: i.idempotencyKey }) },
   }),
 
   implement(evaluateAlertsRoute, {
     tags: ["alerts"],
     // Opens its own transaction (advisory lock); the audit row is written once it returns.
     handler: async ({ db, principal }) => {
-      const out = await evaluateAlerts(c(db));
+      const out = await evaluateAlerts(c(db), { force: true });
       await recordAudit(db, { actor: principal, action: "alert.evaluate", entityType: "alert", after: out });
       return out;
     },

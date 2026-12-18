@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { randomUUID } from "node:crypto"
-import { ALERT_STATUSES, type Alert } from "@snapremote/schemas"
+import { ALERT_STATUSES, type Alert, type AlertEngineStatus } from "@snapremote/schemas"
 import { Input } from "@snapremote/ui"
 import { getT } from "../../../lib/locale"
 import { can, requireScope } from "../../../lib/auth"
@@ -19,7 +19,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
   const status = (ALERT_STATUSES as readonly string[]).includes(sp.status ?? "") ? sp.status! : ""
   const qs = new URLSearchParams({ limit: "100" })
   if (status) qs.set("status", status)
-  const { alerts } = await apiJson<{ alerts: Alert[] }>("GET", `/v1/ops/alerts?${qs}`)
+  const { alerts, engine } = await apiJson<{ alerts: Alert[]; engine: AlertEngineStatus }>("GET", `/v1/ops/alerts?${qs}`)
   const write = can(staff, "alerts:write")
   return (
     <div className="space-y-4">
@@ -31,6 +31,14 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
           </ActionForm>
         )}
       </div>
+      <p className="text-xs text-ink-600" data-testid="alerts-engine">
+        {engine.lastRunAt ? t("bo.alerts.engine.lastRun", { when: when(engine.lastRunAt) }) : t("bo.alerts.engine.never")}
+      </p>
+      {engine.failedRules.length > 0 && (
+        <p role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-800" data-testid="alerts-engine-failed">
+          {t("bo.alerts.engine.failed", { rules: engine.failedRules.map((f) => f.rule).join(", ") })}
+        </p>
+      )}
       <nav className="flex flex-wrap gap-2 text-sm">
         {[["", t("bo.alerts.filter.all")], ...ALERT_STATUSES.map((x) => [x, t(`bo.alerts.status.${x}`)])].map(([v, l]) => (
           <Link key={v} href={v ? `/ops/alerts?status=${v}` : "/ops/alerts"} className={`min-h-11 rounded-full border px-3 py-2 ${status === v ? "border-brand-600 bg-brand-50" : "border-line-200 bg-white"}`}>{l}</Link>
@@ -62,10 +70,16 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
                     <input type="hidden" name="idempotencyKey" value={randomUUID()} />
                   </ActionForm>
                 ))}
-                <ActionForm action={resolveAlert} submit={t("bo.alerts.resolve")}>
+                <ActionForm action={resolveAlert} submit={t("bo.alerts.resolve.fixed")}>
                   <input type="hidden" name="id" value={a.id} />
+                  <input type="hidden" name="resolution" value="fixed" />
                   <input type="hidden" name="idempotencyKey" value={randomUUID()} />
                   <Input name="note" placeholder={t("bo.alerts.note")} maxLength={500} className="h-8 w-48 max-w-full" />
+                </ActionForm>
+                <ActionForm action={resolveAlert} submit={t("bo.alerts.wontfix")} variant="outline">
+                  <input type="hidden" name="id" value={a.id} />
+                  <input type="hidden" name="resolution" value="wont_fix" />
+                  <input type="hidden" name="idempotencyKey" value={randomUUID()} />
                 </ActionForm>
               </div>
             )}

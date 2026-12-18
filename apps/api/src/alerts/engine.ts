@@ -12,6 +12,8 @@ export interface Finding {
   entityType: string;
   entityId: string;
   title: string;
+  /** Version of the entity (state, updated_at, ...): a wont_fix dismissal holds only while it is unchanged. */
+  fingerprint: string;
   detail: Record<string, unknown>;
 }
 
@@ -20,6 +22,25 @@ export interface EvaluationResult {
   updated: number;
   autoResolved: number;
   reopened: number;
+  /** Rules that threw: their alerts are left untouched this run. */
+  failedRules: { rule: string; error: string }[];
+  /** Rules not due yet (trial balance runs at most hourly unless forced). */
+  skippedRules: string[];
+}
+
+export const ENGINE_STATE_KEY = "alerts.engine";
+/** The trial balance scans the whole ledger, so the scheduled job runs it at most this often. */
+const TRIAL_BALANCE_EVERY_MS = 3600_000;
+interface EngineState {
+  lastRunAt: string | null;
+  failedRules: { rule: string; error: string }[];
+  trialBalanceAt: string | null;
+}
+
+export async function loadEngineStatus(db: Conn): Promise<{ lastRunAt: string | null; failedRules: { rule: string; error: string }[] }> {
+  const [row] = await db.select().from(settings).where(eq(settings.key, ENGINE_STATE_KEY)).limit(1);
+  const v = (row?.value ?? {}) as Partial<EngineState>;
+  return { lastRunAt: v.lastRunAt ?? null, failedRules: v.failedRules ?? [] };
 }
 
 type Conn = Pick<Db, "select" | "execute">;
@@ -44,7 +65,7 @@ async function orderStuck(db: Conn, now: string, t: AlertThresholds): Promise<Fi
       join orders o on o.id = d.order_id
       left join delivery_windows w on w.id = d.window_id
       left join service_areas a on a.id = d.service_area_id
-      where o.state in ('paid', 'in_progress')
+      where o.state in ('paid', 'in_progress', 'partially_refunded')
         and d.state not in ('delivered', 'cancelled')
         and ((d.delivery_date + coalesce(w.ends_at, time '23:59:59')) at time zone coalesce(a.timezone, 'UTC')) + make_interval(mins => ${t.orderStuckMinutes}) < ${now}::timestamptz`,
   );
@@ -55,6 +76,7 @@ async function orderStuck(db: Conn, now: string, t: AlertThresholds): Promise<Fi
     entityType: "delivery",
     entityId: r.delivery_id,
     title: `Delivery ${r.delivery_ref} (order ${r.order_ref}) is ${r.state} and ${r.overdue_min} minutes past its window`,
+    fingerprint: r.state,
     detail: { deliveryRef: r.delivery_ref, orderRef: r.order_ref, state: r.state, overdueMinutes: Number(r.overdue_min) },
   }));
 }
@@ -64,9 +86,9 @@ const superseded = sql`exists (select 1 from refunds r2 where r2.id <> r.id and 
   and r2.amount_minor = r.amount_minor and r2.created_at >= r.created_at and r2.care_issue_id is not distinct from r.care_issue_id)`;
 
 async function refundStuck(db: Conn, now: string, t: AlertThresholds): Promise<Finding[]> {
-  const rows = await rowsOf<{ id: string; state: string; order_ref: string; amount: string; currency: string; age_min: string }>(
+  const rows = await rowsOf<{ id: string; state: string; fp: string; order_ref: string; amount: string; currency: string; age_min: string }>(
     db,
-    sql`select r.id, r.state::text as state, o.ref as order_ref, r.amount_minor::text as amount, r.currency::text as currency,
+    sql`select r.id, r.state::text as state, r.updated_at::text as fp, o.ref as order_ref, r.amount_minor::text as amount, r.currency::text as currency,
         floor(extract(epoch from (${now}::timestamptz - r.updated_at)) / 60)::text as age_min
       from refunds r join orders o on o.id = r.order_id
       where r.state in ('pending', 'failed')
@@ -80,15 +102,16 @@ async function refundStuck(db: Conn, now: string, t: AlertThresholds): Promise<F
     entityType: "refund",
     entityId: r.id,
     title: `Refund of ${r.amount} ${r.currency} on order ${r.order_ref} is ${r.state} for ${r.age_min} minutes`,
+    fingerprint: `${r.state}:${r.fp}`,
     detail: { orderRef: r.order_ref, state: r.state, amountMinor: r.amount, currency: r.currency, ageMinutes: Number(r.age_min) },
   }));
 }
 
 /** A support credit that failed after its issue was already marked resolved: the buyer was told they were credited. */
 async function careRefundFailed(db: Conn): Promise<Finding[]> {
-  const rows = await rowsOf<{ id: string; issue_ref: string; issue_id: string; order_ref: string; amount: string; currency: string }>(
+  const rows = await rowsOf<{ id: string; fp: string; issue_ref: string; issue_id: string; order_ref: string; amount: string; currency: string }>(
     db,
-    sql`select r.id, c.ref as issue_ref, c.id as issue_id, o.ref as order_ref, r.amount_minor::text as amount, r.currency::text as currency
+    sql`select r.id, r.updated_at::text as fp, c.ref as issue_ref, c.id as issue_id, o.ref as order_ref, r.amount_minor::text as amount, r.currency::text as currency
       from refunds r
       join care_issues c on c.id = r.care_issue_id
       join orders o on o.id = r.order_id
@@ -101,21 +124,25 @@ async function careRefundFailed(db: Conn): Promise<Finding[]> {
     entityType: "refund",
     entityId: r.id,
     title: `Credit of ${r.amount} ${r.currency} for resolved issue ${r.issue_ref} (order ${r.order_ref}) failed`,
+    fingerprint: r.fp,
     detail: { issueId: r.issue_id, issueRef: r.issue_ref, orderRef: r.order_ref, amountMinor: r.amount, currency: r.currency },
   }));
 }
 
-/** Money was captured but the order cannot take it (closed or never confirmed) and it has not been refunded. */
+/**
+ * Money captured on an order that could not take it. The payment service marks these itself (`payment.orphan_capture` audit row) and
+ * refunds them in full under the key `<pid>:orphan:<pid>`; alert when that refund has not succeeded N minutes after capture, whatever the order state.
+ */
 async function paymentOrphan(db: Conn, now: string, t: AlertThresholds): Promise<Finding[]> {
-  const rows = await rowsOf<{ id: string; order_ref: string; order_state: string; amount: string; currency: string; open: string; age_min: string }>(
+  const rows = await rowsOf<{ id: string; order_ref: string; order_state: string; amount: string; currency: string; refund_state: string; age_min: string }>(
     db,
     sql`select p.id, o.ref as order_ref, o.state::text as order_state, p.amount_minor::text as amount, p.currency::text as currency,
-        (p.amount_minor - coalesce((select sum(r.amount_minor) from refunds r where r.payment_id = p.id and r.state <> 'failed'), 0))::text as open,
+        coalesce((select r.state::text from refunds r where r.payment_id = p.id and r.idempotency_key = p.id::text || ':orphan:' || p.id::text), 'none') as refund_state,
         floor(extract(epoch from (${now}::timestamptz - p.captured_at)) / 60)::text as age_min
       from payments p join orders o on o.id = p.order_id
-      where o.state in ('draft', 'awaiting_payment', 'expired', 'cancelled')
-        and p.captured_at + make_interval(mins => ${t.orphanPaymentMinutes}) < ${now}::timestamptz
-        and p.amount_minor > coalesce((select sum(r.amount_minor) from refunds r where r.payment_id = p.id and r.state <> 'failed'), 0)`,
+      where exists (select 1 from audit_log a where a.action = 'payment.orphan_capture' and a.entity_type = 'payment' and a.entity_id = p.id::text)
+        and not exists (select 1 from refunds r where r.payment_id = p.id and r.idempotency_key = p.id::text || ':orphan:' || p.id::text and r.state = 'succeeded')
+        and p.captured_at + make_interval(mins => ${t.orphanPaymentMinutes}) < ${now}::timestamptz`,
   );
   return rows.map((r) => ({
     rule: "payment_orphan",
@@ -123,8 +150,33 @@ async function paymentOrphan(db: Conn, now: string, t: AlertThresholds): Promise
     dedupKey: `payment_orphan:${r.id}`,
     entityType: "payment",
     entityId: r.id,
-    title: `Payment of ${r.amount} ${r.currency} captured on ${r.order_state} order ${r.order_ref}; ${r.open} still unrefunded`,
-    detail: { orderRef: r.order_ref, orderState: r.order_state, amountMinor: r.amount, unrefundedMinor: r.open, currency: r.currency, ageMinutes: Number(r.age_min) },
+    title: `Payment of ${r.amount} ${r.currency} captured on ${r.order_state} order ${r.order_ref} was not refunded (refund ${r.refund_state}) after ${r.age_min} minutes`,
+    fingerprint: r.refund_state,
+    detail: { orderRef: r.order_ref, orderState: r.order_state, amountMinor: r.amount, refundState: r.refund_state, currency: r.currency, ageMinutes: Number(r.age_min) },
+  }));
+}
+
+/** A capture below the order total on an order still waiting for payment: the order is not paid and the buyer's money is held. */
+async function paymentUnderpaid(db: Conn, now: string, t: AlertThresholds): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; order_ref: string; amount: string; expected: string; currency: string; age_min: string }>(
+    db,
+    sql`select p.id, o.ref as order_ref, p.amount_minor::text as amount, i.amount_minor::text as expected, p.currency::text as currency,
+        floor(extract(epoch from (${now}::timestamptz - p.captured_at)) / 60)::text as age_min
+      from payments p
+      join payment_intents i on i.id = p.intent_id
+      join orders o on o.id = p.order_id
+      where i.state = 'underpaid' and o.state in ('draft', 'awaiting_payment')
+        and p.captured_at + make_interval(mins => ${t.orphanPaymentMinutes}) < ${now}::timestamptz`,
+  );
+  return rows.map((r) => ({
+    rule: "payment_underpaid",
+    severity: "warn",
+    dedupKey: `payment_underpaid:${r.id}`,
+    entityType: "payment",
+    entityId: r.id,
+    title: `Order ${r.order_ref} received ${r.amount} of ${r.expected} ${r.currency} and is still unpaid after ${r.age_min} minutes`,
+    fingerprint: r.id,
+    detail: { orderRef: r.order_ref, amountMinor: r.amount, expectedMinor: r.expected, currency: r.currency, ageMinutes: Number(r.age_min) },
   }));
 }
 
@@ -141,6 +193,7 @@ async function trialBalance(db: Conn, t: AlertThresholds): Promise<Finding[]> {
     entityType: "currency",
     entityId: r.currency,
     title: `Trial balance for ${r.currency} is off by ${r.diff} minor units`,
+    fingerprint: r.diff,
     detail: { currency: r.currency, debitMinor: r.debit, creditMinor: r.credit, differenceMinor: r.diff },
   }));
 }
@@ -158,57 +211,127 @@ async function careOpenTooLong(db: Conn, now: string, t: AlertThresholds): Promi
     entityType: "care_issue",
     entityId: r.id,
     title: `Care issue ${r.ref} (${r.category}) has been ${r.status} for ${r.age_h} hours`,
+    fingerprint: r.status,
     detail: { issueRef: r.ref, status: r.status, category: r.category, ageHours: Number(r.age_h) },
   }));
 }
 
-export const EVALUATED_RULES: readonly AlertRule[] = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "trial_balance", "care_open_too_long"];
+export const EVALUATED_RULES: readonly AlertRule[] = [
+  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "trial_balance", "care_open_too_long",
+];
 
-/** Pure read: every condition that currently holds. */
-export async function findAlerts(db: Conn, now: Date, t: AlertThresholds): Promise<Finding[]> {
-  const n = now.toISOString();
-  const all = await Promise.all([orderStuck(db, n, t), refundStuck(db, n, t), careRefundFailed(db), paymentOrphan(db, n, t), trialBalance(db, t), careOpenTooLong(db, n, t)]);
-  return all.flat();
+type RuleFn = (db: Conn, now: string, t: AlertThresholds) => Promise<Finding[]>;
+const RULE_FNS: Record<AlertRule, RuleFn> = {
+  order_stuck: orderStuck,
+  refund_stuck: refundStuck,
+  care_refund_failed: (db) => careRefundFailed(db),
+  payment_orphan: paymentOrphan,
+  payment_underpaid: paymentUnderpaid,
+  trial_balance: (db, _n, t) => trialBalance(db, t),
+  care_open_too_long: careOpenTooLong,
+};
+
+/** Runs one rule inside a savepoint when the handle is a transaction, so a failing query cannot poison the others. */
+function guarded<T>(db: Conn, fn: (c: Conn) => Promise<T>): Promise<T> {
+  const tx = (db as Partial<Db>).transaction;
+  return tx ? (db as Db).transaction((sp) => fn(sp as unknown as Conn)) : fn(db);
 }
+
+export interface RuleRun {
+  findings: Finding[];
+  /** Rules that completed: only their alerts may be auto-resolved. */
+  ran: AlertRule[];
+  failed: { rule: AlertRule; error: string }[];
+}
+
+/** Pure read: every condition that currently holds. One failing rule is reported, not thrown. */
+export async function findAlerts(db: Conn, now: Date, t: AlertThresholds, opts: { skip?: ReadonlySet<AlertRule>; log?: EngineLog } = {}): Promise<RuleRun> {
+  const n = now.toISOString();
+  const out: RuleRun = { findings: [], ran: [], failed: [] };
+  for (const rule of EVALUATED_RULES) {
+    if (opts.skip?.has(rule)) continue;
+    try {
+      out.findings.push(...(await guarded(db, (c) => RULE_FNS[rule](c, n, t))));
+      out.ran.push(rule);
+    } catch (e) {
+      const error = (e as Error).message.slice(0, 500);
+      out.failed.push({ rule, error });
+      opts.log?.error({ rule, err: error }, "alerts: rule failed");
+    }
+  }
+  return out;
+}
+
+export interface EngineLog {
+  error: (obj: object, msg: string) => void;
+}
+
+const rank = (col: ReturnType<typeof sql>) => sql`(case ${col} when 'critical' then 2 when 'warn' then 1 else 0 end)`;
 
 /**
  * Upserts one alert per dedup key, wakes expired snoozes and resolves (auto) the open alerts whose condition has cleared.
  * Serialised by an advisory lock so overlapping runs (cron plus a manual run) cannot interleave.
+ * A rule that throws is recorded and skipped; the others still commit. `force` also runs the hourly trial balance.
  */
-export async function evaluateAlerts(db: Db, opts: { now?: Date } = {}): Promise<EvaluationResult> {
+export async function evaluateAlerts(db: Db, opts: { now?: Date; force?: boolean; log?: EngineLog } = {}): Promise<EvaluationResult> {
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${LOCK_KEY}))`);
     const thresholds = await loadThresholds(tx);
-    const findings = await findAlerts(tx, now, thresholds);
+    const [stateRow] = await tx.select().from(settings).where(eq(settings.key, ENGINE_STATE_KEY)).limit(1);
+    const state = (stateRow?.value ?? {}) as Partial<EngineState>;
+    const skip = new Set<AlertRule>();
+    if (!opts.force && state.trialBalanceAt && now.getTime() - new Date(state.trialBalanceAt).getTime() < TRIAL_BALANCE_EVERY_MS) skip.add("trial_balance");
+    const run = await findAlerts(tx, now, thresholds, { skip, ...(opts.log ? { log: opts.log } : {}) });
     const n = now.toISOString();
+
+    // wont_fix dismissals: the latest resolution of a key suppresses it while the entity fingerprint is unchanged.
+    const keys = JSON.stringify(run.findings.map((f) => f.dedupKey));
+    const dismissed = (await tx.execute(sql`select distinct on (dedup_key) dedup_key, resolution, fingerprint from alerts
+      where status = 'resolved' and dedup_key in (select jsonb_array_elements_text(${keys}::jsonb)) order by dedup_key, resolved_at desc nulls last`)).rows as { dedup_key: string; resolution: string; fingerprint: string }[];
+    const suppressed = new Map(dismissed.filter((d) => d.resolution === "wont_fix").map((d) => [d.dedup_key, d.fingerprint]));
+    const findings = run.findings.filter((f) => suppressed.get(f.dedupKey) !== f.fingerprint);
+    const liveKeys = JSON.stringify(findings.map((f) => f.dedupKey));
+
     let created = 0;
     let updated = 0;
     // Snoozes that expired while the condition still holds are reopened by the upsert below.
     const [wake] = (await tx.execute(sql`select count(*)::int as n from alerts where status = 'snoozed' and snoozed_until <= ${n}::timestamptz
-      and dedup_key in (select jsonb_array_elements_text(${JSON.stringify(findings.map((f) => f.dedupKey))}::jsonb))`)).rows as { n: number }[];
+      and dedup_key in (select jsonb_array_elements_text(${liveKeys}::jsonb))`)).rows as { n: number }[];
     const reopened = wake?.n ?? 0;
+    const raised = sql`${rank(sql`excluded.severity`)} > ${rank(sql`alerts.severity`)}`;
+    const expired = sql`alerts.status = 'snoozed' and alerts.snoozed_until <= excluded.last_seen_at`;
     for (const f of findings) {
       const res = await tx.execute(sql`
-        insert into alerts (rule, severity, dedup_key, entity_type, entity_id, title, detail, first_seen_at, last_seen_at)
-        values (${f.rule}, ${f.severity}, ${f.dedupKey}, ${f.entityType}, ${f.entityId}, ${f.title}, ${JSON.stringify(f.detail)}::jsonb, ${n}::timestamptz, ${n}::timestamptz)
+        insert into alerts (rule, severity, dedup_key, entity_type, entity_id, title, fingerprint, detail, first_seen_at, last_seen_at)
+        values (${f.rule}, ${f.severity}, ${f.dedupKey}, ${f.entityType}, ${f.entityId}, ${f.title}, ${f.fingerprint}, ${JSON.stringify(f.detail)}::jsonb, ${n}::timestamptz, ${n}::timestamptz)
         on conflict (dedup_key) where status <> 'resolved' do update set
-          severity = excluded.severity, title = excluded.title, detail = excluded.detail, last_seen_at = excluded.last_seen_at,
+          severity = excluded.severity, title = excluded.title, fingerprint = excluded.fingerprint, detail = excluded.detail, last_seen_at = excluded.last_seen_at,
           occurrences = alerts.occurrences + 1, updated_at = now(),
-          status = case when alerts.status = 'snoozed' and alerts.snoozed_until <= excluded.last_seen_at then 'open' else alerts.status end,
-          snoozed_until = case when alerts.status = 'snoozed' and alerts.snoozed_until <= excluded.last_seen_at then null else alerts.snoozed_until end
+          -- A higher severity is a new situation: back to open with the snooze and ack cleared. An expired snooze restores the ack, if any.
+          status = case when ${raised} then 'open' when ${expired} then (case when alerts.acked_at is not null then 'acknowledged' else 'open' end) else alerts.status end,
+          snoozed_until = case when ${raised} or ${expired} then null else alerts.snoozed_until end,
+          acked_at = case when ${raised} then null else alerts.acked_at end,
+          acked_by = case when ${raised} then null else alerts.acked_by end
         returning (xmax = 0) as inserted`);
       const row = res.rows[0] as { inserted: boolean } | undefined;
       if (row?.inserted) created++;
       else updated++;
     }
-    const keys = JSON.stringify(findings.map((f) => f.dedupKey));
-    const rules = JSON.stringify(EVALUATED_RULES);
+    // Only rules that ran to completion may auto-resolve: a failed or skipped rule says nothing about its alerts.
+    const ranRules = JSON.stringify(run.ran);
     const res = await tx.execute(sql`
       update alerts set status = 'resolved', resolution = 'auto', resolved_at = ${n}::timestamptz, updated_at = now()
-      where status <> 'resolved' and rule in (select jsonb_array_elements_text(${rules}::jsonb))
+      where status <> 'resolved' and rule in (select jsonb_array_elements_text(${ranRules}::jsonb))
         and dedup_key not in (select jsonb_array_elements_text(${keys}::jsonb))
       returning id`);
-    return { created, updated, autoResolved: res.rows.length, reopened };
+
+    const next: EngineState = {
+      lastRunAt: n,
+      failedRules: run.failed,
+      trialBalanceAt: run.ran.includes("trial_balance") ? n : (state.trialBalanceAt ?? null),
+    };
+    await tx.insert(settings).values({ key: ENGINE_STATE_KEY, value: next }).onConflictDoUpdate({ target: settings.key, set: { value: next, updatedAt: new Date() } });
+    return { created, updated, autoResolved: res.rows.length, reopened, failedRules: run.failed, skippedRules: [...skip] };
   });
 }
