@@ -3,6 +3,7 @@ import {
   cartDeliveries,
   cartItems,
   carts,
+  deliveries,
   orders,
   productVariants,
   products,
@@ -13,10 +14,13 @@ import {
   users,
   type Db,
 } from "@snapremote/db";
-import { SUBSCRIPTION_LEAD_DAYS, type OpsSubscriptionDto, type SubscriptionDto } from "@snapremote/schemas";
-import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
-import type { Principal } from "../auth/principal.js";
+import { addDays, nextDateFor, SUBSCRIPTION_LEAD_DAYS, type OpsSubscriptionDto, type SubscriptionDto } from "@snapremote/schemas";
+import type { EmailLocale } from "@snapremote/emails";
+import { and, asc, desc, eq, inArray, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
+import { recordAudit, type DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
+import { enqueueNotification } from "../notifications/enqueue.js";
+import { serviceCheck } from "../routes/recipients.js";
 import { createOrder, createQuote } from "../orders/service.js";
 import { priceVariants, validateDeliveryTarget } from "../orders/pricing.js";
 import { capturePayment } from "../payments/service.js";
@@ -34,29 +38,13 @@ export interface Logger {
 /** A processing claim older than this is considered abandoned (the worker died) and can be re-claimed. */
 export const CLAIM_STALE_MS = 10 * 60 * 1000;
 export const MAX_CYCLE_ATTEMPTS = 3;
+/** This many failed cycles in a row pause the subscription (pause_reason 'failures'). */
+export const MAX_FAILED_CYCLES = 3;
 const CURRENCY = "USD";
 
-// ---- dates (calendar arithmetic on YYYY-MM-DD, UTC, no timezone drift) -------------------------------------------
-const parse = (s: string) => {
-  const [y, m, d] = s.split("-").map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d!));
-};
+// ---- dates (calendar arithmetic lives in @snapremote/schemas so the shop uses the same rules) ------------------------
+export { addDays, addMonth, nextDateFor } from "@snapremote/schemas";
 export const ymd = (d: Date) => d.toISOString().slice(0, 10);
-export const addDays = (s: string, n: number) => {
-  const d = parse(s);
-  d.setUTCDate(d.getUTCDate() + n);
-  return ymd(d);
-};
-/** Same day next month, clamped to the end of a shorter month (Jan 31 -> Feb 28/29). */
-export const addMonth = (s: string) => {
-  const d = parse(s);
-  const day = d.getUTCDate();
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
-  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
-  t.setUTCDate(Math.min(day, last));
-  return ymd(t);
-};
-export const nextDateFor = (cadence: Cadence, from: string) => (cadence === "weekly" ? addDays(from, 7) : cadence === "biweekly" ? addDays(from, 14) : addMonth(from));
 
 // ---- read model --------------------------------------------------------------------------------------------------
 async function toDtos(db: Db, subs: Sub[]): Promise<SubscriptionDto[]> {
@@ -84,6 +72,8 @@ async function toDtos(db: Db, subs: Sub[]): Promise<SubscriptionDto[]> {
     countryCode: addrs.find((a) => a.id === s.addressId)?.country ?? "",
     giftMessage: s.giftMessage,
     substitutionRule: s.substitutionRule,
+    pausedBy: (s.pausedBy as SubscriptionDto["pausedBy"]) ?? null,
+    pauseReason: s.pauseReason,
     items: items.filter((i) => i.subscriptionId === s.id).map((i) => ({ variantId: i.variantId, sku: i.sku, name: i.name, qty: i.qty })),
     cycles: cycles
       .filter((c) => c.subscriptionId === s.id)
@@ -144,6 +134,30 @@ async function checkItems(db: Db | Tx, country: string, items: { variantId: stri
   for (const i of items) if (!priced.get(i.variantId)) throw new ApiError(409, "item_unavailable", "An item is not available for this delivery");
 }
 
+/** The first valid delivery date on or after `date` for this subscription's address, and the window to use (an active one of the area when the saved one is gone). */
+async function settle(db: DbExec, sub: Sub, date: string): Promise<{ date: string; windowId: string | null }> {
+  const [addr] = await db.select().from(addresses).where(eq(addresses.id, sub.addressId)).limit(1);
+  if (!addr) return { date, windowId: sub.windowId };
+  const sc = await serviceCheck(db, addr.countryCode, addr.lat === null ? null : Number(addr.lat), addr.lng === null ? null : Number(addr.lng));
+  // Not served (or the country is off): keep the plain cadence date, the cycle itself records the failure.
+  if (!sc.served) return { date, windowId: sub.windowId };
+  const windowId = sc.deliveryWindows.some((w) => w.id === sub.windowId) ? sub.windowId : (sc.deliveryWindows[0]?.id ?? null);
+  let d = date;
+  if (sc.deliveryDays.length) for (let i = 0; i < 7 && !sc.deliveryDays.some((x) => x.weekday === new Date(`${d}T00:00:00Z`).getUTCDay()); i++) d = addDays(d, 1);
+  return { date: d, windowId };
+}
+
+/** Throws unless windowId is an active window of the address's service area (null only when the area has none). */
+async function checkWindow(db: DbExec, addressId: string, windowId: string | null) {
+  const [addr] = await db.select().from(addresses).where(eq(addresses.id, addressId)).limit(1);
+  if (!addr) return;
+  const sc = await serviceCheck(db, addr.countryCode, addr.lat === null ? null : Number(addr.lat), addr.lng === null ? null : Number(addr.lng));
+  if (!sc.served) return;
+  if (windowId === null) {
+    if (sc.deliveryWindows.length) throw new ApiError(409, "window_required", "Choose a delivery window");
+  } else if (!sc.deliveryWindows.some((w) => w.id === windowId)) throw new ApiError(409, "invalid_window", "That delivery window is not available for this area");
+}
+
 export interface CreateArgs {
   recipientId: string;
   addressId: string;
@@ -162,6 +176,14 @@ export async function createSubscription(db: Db, uid: string, a: CreateArgs): Pr
   // Same rules as checkout: ownership, enabled country, service area, delivery day, window. Re-checked at every cycle.
   const target = await validateDeliveryTarget(db, uid, { recipientId: a.recipientId, addressId: a.addressId, deliveryDate: a.firstDeliveryDate, windowId: a.windowId ?? null });
   await checkItems(db, target.countryCode, a.items);
+  // The cart's own one-off delivery on that date is a separate order: a first cycle on the same day would deliver twice.
+  const [clash] = await db
+    .select({ id: orders.id })
+    .from(deliveries)
+    .innerJoin(orders, eq(orders.id, deliveries.orderId))
+    .where(and(eq(orders.userId, uid), eq(deliveries.recipientId, a.recipientId), eq(deliveries.deliveryDate, a.firstDeliveryDate), ne(deliveries.state, "cancelled"), notInArray(orders.state, ["cancelled", "expired"])))
+    .limit(1);
+  if (clash) throw new ApiError(409, "delivery_date_taken", "You already have an order for this recipient on that date. Start the subscription on the next delivery date instead.");
   try {
     const id = await db.transaction(async (tx) => {
       const [s] = await tx
@@ -189,6 +211,7 @@ export async function updateSubscription(
   await db.transaction(async (tx) => {
     const s = await lockSub(tx, id, uid);
     if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
+    if (p.windowId !== undefined) await checkWindow(tx, s.addressId, p.windowId);
     if (p.items) {
       const [addr] = await tx.select({ country: addresses.countryCode }).from(addresses).where(eq(addresses.id, s.addressId)).limit(1);
       await checkItems(tx, addr!.country, p.items);
@@ -200,6 +223,12 @@ export async function updateSubscription(
     if (p.windowId !== undefined) set.windowId = p.windowId;
     if (p.giftMessage !== undefined) set.giftMessage = p.giftMessage;
     await tx.update(subscriptions).set(set).where(eq(subscriptions.id, s.id));
+    // A cycle that is waiting for its retry may already hold a cart built from the old basket: drop it so the next attempt rebuilds.
+    const stale = await tx.select({ id: subscriptionCycles.id, cartId: subscriptionCycles.cartId }).from(subscriptionCycles).where(and(eq(subscriptionCycles.subscriptionId, s.id), eq(subscriptionCycles.status, "pending")));
+    for (const c of stale) {
+      if (c.cartId) await tx.update(carts).set({ status: "abandoned", updatedAt: new Date() }).where(and(eq(carts.id, c.cartId), eq(carts.status, "open")));
+      await tx.update(subscriptionCycles).set({ cartId: null, updatedAt: new Date() }).where(eq(subscriptionCycles.id, c.id));
+    }
   });
 }
 
@@ -212,17 +241,23 @@ export async function skipNext(db: Db, uid: string, id: string, key: string): Pr
     if (s.status !== "active") throw new ApiError(409, "subscription_not_active", `Subscription is ${s.status}`);
     const ins = await tx.insert(subscriptionCycles).values({ subscriptionId: s.id, cycleDate: s.nextDate, status: "skipped", skipKey: key }).onConflictDoNothing().returning({ id: subscriptionCycles.id });
     if (!ins.length) throw new ApiError(409, "cycle_in_progress", "The next delivery is already being processed and can no longer be skipped");
-    await tx.update(subscriptions).set({ nextDate: nextDateFor(s.cadence as Cadence, s.nextDate), updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
+    const nxt = await settle(tx, s, nextDateFor(s.cadence as Cadence, s.nextDate));
+    await tx.update(subscriptions).set({ nextDate: nxt.date, windowId: nxt.windowId, updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
     return { replayed: false };
   });
 }
 
-export async function pauseSubscription(db: Db, id: string, uid?: string): Promise<Sub> {
+/** Buyer pause (uid given) or ops pause. An ops pause also takes over a buyer pause, so the buyer cannot undo it. */
+export async function pauseSubscription(db: Db, id: string, uid?: string, reason?: string): Promise<Sub> {
   return db.transaction(async (tx) => {
     const s = await lockSub(tx, id, uid);
-    if (s.status === "paused") return s;
     if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
-    const [u] = await tx.update(subscriptions).set({ status: "paused", pausedAt: new Date(), updatedAt: new Date() }).where(eq(subscriptions.id, s.id)).returning();
+    if (s.status === "paused" && (uid !== undefined || (s.pausedBy !== "buyer" && s.pausedBy !== null))) return s;
+    const [u] = await tx
+      .update(subscriptions)
+      .set({ status: "paused", pausedAt: s.pausedAt ?? new Date(), pausedBy: uid ? "buyer" : "ops", pauseReason: uid ? null : (reason ?? null), updatedAt: new Date() })
+      .where(eq(subscriptions.id, s.id))
+      .returning();
     return u!;
   });
 }
@@ -232,11 +267,13 @@ export async function resumeSubscription(db: Db, uid: string, id: string, today 
     const s = await lockSub(tx, id, uid);
     if (s.status === "active") return;
     if (s.status === "cancelled") throw new ApiError(409, "subscription_cancelled", "This subscription is cancelled");
+    if (s.pausedBy === "ops" || s.pausedBy === "system") throw new ApiError(409, "paused_by_ops", "This subscription was paused by our team. Please contact support to resume it.");
     // Deliveries missed while paused are not back-filled: roll forward to the first date after today.
     let next = s.nextDate;
     const earliest = addDays(today, 1);
     while (next < earliest) next = nextDateFor(s.cadence as Cadence, next);
-    await tx.update(subscriptions).set({ status: "active", nextDate: next, pausedAt: null, updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
+    const nxt = await settle(tx, s, next);
+    await tx.update(subscriptions).set({ status: "active", nextDate: nxt.date, windowId: nxt.windowId, pausedAt: null, pausedBy: null, pauseReason: null, updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
   });
 }
 
@@ -251,8 +288,6 @@ export async function cancelSubscription(db: Db, uid: string, id: string): Promi
 // ---- the cycle job -----------------------------------------------------------------------------------------------
 export type CycleOutcome = "ordered" | "blocked" | "failed" | "busy" | "stale" | "retry" | "closed";
 
-const systemActor = (uid: string): Principal => ({ type: "user", id: uid, email: null, roles: [], scopes: [] });
-
 /** Claims the cycle under the subscription row lock. Returns the claimed cycle, or the reason it was not claimed. */
 async function claim(db: Db, subId: string, cycleDate: string): Promise<{ sub: Sub; cycle: Cycle } | CycleOutcome> {
   return db.transaction(async (tx) => {
@@ -264,7 +299,7 @@ async function claim(db: Db, subId: string, cycleDate: string): Promise<{ sub: S
     if (!c) return "busy" as const;
     if (c.status === "ordered" || c.status === "skipped" || c.status === "failed" || c.status === "blocked") {
       // Done earlier but next_date was not advanced (crash between the two): finish the advance only.
-      await tx.update(subscriptions).set({ nextDate: nextDateFor(s.cadence as Cadence, cycleDate), updatedAt: new Date() }).where(and(eq(subscriptions.id, s.id), eq(subscriptions.nextDate, cycleDate)));
+      await advance(tx, s, cycleDate);
       return "closed" as const;
     }
     const stale = c.status === "processing" && (!c.claimedAt || c.claimedAt.getTime() < Date.now() - CLAIM_STALE_MS);
@@ -274,8 +309,10 @@ async function claim(db: Db, subId: string, cycleDate: string): Promise<{ sub: S
   });
 }
 
-async function advance(db: Db | Tx, sub: Sub, cycleDate: string) {
-  await db.update(subscriptions).set({ nextDate: nextDateFor(sub.cadence as Cadence, cycleDate), updatedAt: new Date() }).where(and(eq(subscriptions.id, sub.id), eq(subscriptions.nextDate, cycleDate)));
+async function advance(db: DbExec, sub: Sub, cycleDate: string) {
+  // Next date on the cadence, rolled forward to a day (and window) the area still delivers.
+  const nxt = await settle(db, sub, nextDateFor(sub.cadence as Cadence, cycleDate));
+  await db.update(subscriptions).set({ nextDate: nxt.date, windowId: nxt.windowId, updatedAt: new Date() }).where(and(eq(subscriptions.id, sub.id), eq(subscriptions.nextDate, cycleDate)));
 }
 
 /** A dedicated cart (not the buyer's open cart) holding exactly this cycle's items. */
@@ -297,12 +334,56 @@ async function cycleCart(db: Db, sub: Sub, cycle: Cycle): Promise<string> {
   });
 }
 
-async function closeCycle(db: Db, sub: Sub, cycle: Cycle, set: Partial<typeof subscriptionCycles.$inferInsert>, abandonCart: boolean) {
-  await db.transaction(async (tx) => {
-    await tx.update(subscriptionCycles).set({ ...set, claimedAt: null, updatedAt: new Date() }).where(eq(subscriptionCycles.id, cycle.id));
+/**
+ * Closes the cycle this worker claimed. Only the current claim holder may close it (status 'processing' and the same
+ * claimed_at): a worker whose claim went stale and was taken over closes nothing. Returns false in that case.
+ */
+async function closeCycle(db: Db, sub: Sub, cycle: Cycle, set: Partial<typeof subscriptionCycles.$inferInsert>, abandonCart: boolean, after?: (tx: Tx) => Promise<void>): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const mine = and(eq(subscriptionCycles.id, cycle.id), eq(subscriptionCycles.status, "processing"), cycle.claimedAt ? eq(subscriptionCycles.claimedAt, cycle.claimedAt) : isNull(subscriptionCycles.claimedAt));
+    const upd = await tx.update(subscriptionCycles).set({ ...set, claimedAt: null, updatedAt: new Date() }).where(mine).returning({ id: subscriptionCycles.id });
+    if (!upd.length) return false;
     if (abandonCart && cycle.cartId) await tx.update(carts).set({ status: "abandoned", updatedAt: new Date() }).where(and(eq(carts.id, cycle.cartId), eq(carts.status, "open")));
     await advance(tx, sub, cycle.cycleDate);
+    if (after) await after(tx);
+    if (set.status === "failed") await autoPauseOnFailures(tx, sub);
+    return true;
   });
+}
+
+/** After MAX_FAILED_CYCLES failed cycles in a row the subscription pauses itself, so it stops hammering and ops/buyer can look. */
+async function autoPauseOnFailures(tx: Tx, sub: Sub) {
+  const last = await tx.select({ status: subscriptionCycles.status }).from(subscriptionCycles).where(eq(subscriptionCycles.subscriptionId, sub.id)).orderBy(desc(subscriptionCycles.cycleDate)).limit(MAX_FAILED_CYCLES);
+  if (last.length < MAX_FAILED_CYCLES || !last.every((c) => c.status === "failed")) return;
+  const [p] = await tx
+    .update(subscriptions)
+    .set({ status: "paused", pausedAt: new Date(), pausedBy: "system", pauseReason: "failures", updatedAt: new Date() })
+    .where(and(eq(subscriptions.id, sub.id), eq(subscriptions.status, "active")))
+    .returning({ id: subscriptions.id });
+  if (p) await recordAudit(tx, { actor: null, action: "subscription.auto_pause", entityType: "subscription", entityId: sub.id, after: { pausedBy: "system", reason: "failures", failedCycles: MAX_FAILED_CYCLES } });
+}
+
+const shopBase = () => (process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "");
+
+/** Tells the buyer an order is waiting for payment, with a link to pay it. Same transaction as closing the cycle. */
+async function notifyAwaitingPayment(tx: Tx, sub: Sub, cycle: Cycle, orderId: string) {
+  const [o] = await tx.select({ ref: orders.ref, total: orders.totalMinor }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  const [u] = await tx.select({ email: users.email, name: users.name, locale: users.locale }).from(users).where(eq(users.id, sub.userId)).limit(1);
+  if (!o || !u) return;
+  const total = `$${(Number(o.total ?? 0n) / 100).toFixed(2)}`;
+  await enqueueNotification(tx, {
+    type: "payment_failed",
+    to: u.email,
+    locale: (["en", "sv", "fa", "tr"].includes(u.locale) ? u.locale : "en") as EmailLocale,
+    data: { name: u.name ?? u.email.split("@")[0]!, orderRef: o.ref, total, retryUrl: `${shopBase()}/checkout/return?order=${orderId}` },
+    dedupeKey: `sub-awaiting-payment:${cycle.id}`,
+  });
+}
+
+/** Closes the cycle as ordered with the order that exists, queueing the pay-link email when it is not paid. */
+async function closeOrdered(db: Db, sub: Sub, cycle: Cycle, orderId: string, paymentState: "captured" | "awaiting_payment"): Promise<CycleOutcome> {
+  const done = await closeCycle(db, sub, cycle, { status: "ordered", orderId, paymentState, errorCode: null, errorMessage: null }, false, paymentState === "awaiting_payment" ? (tx) => notifyAwaitingPayment(tx, sub, cycle, orderId) : undefined);
+  return done ? "ordered" : "stale";
 }
 
 async function processClaimed(db: Db, rails: Rails, sub: Sub, cycle0: Cycle, log?: Logger): Promise<CycleOutcome> {
@@ -317,8 +398,8 @@ async function processClaimed(db: Db, rails: Rails, sub: Sub, cycle0: Cycle, log
       // The normal checkout path: re-validates the address, kill switch, service area, delivery day and window, and prices the basket.
       quoteId = (await createQuote(db, sub.userId, cartId)).quoteId;
     }
-    // Replays (same key) return the existing order, so a re-claimed cycle never orders twice.
-    const out = await createOrder(db, rails, { uid: sub.userId, actor: systemActor(sub.userId), quoteId, idempotencyKey: key });
+    // Replays (same key) return the existing order, so a re-claimed cycle never orders twice. actor null = the system.
+    const out = await createOrder(db, rails, { uid: sub.userId, actor: null, quoteId, idempotencyKey: key });
     const order = { id: out.order.id };
     let paymentState: "captured" | "awaiting_payment" = "awaiting_payment";
     if (out.payment.rail === "fake") {
@@ -330,24 +411,33 @@ async function processClaimed(db: Db, rails: Rails, sub: Sub, cycle0: Cycle, log
         log?.warn({ subscriptionId: sub.id, orderId: order.id, code: e.code }, "subscription payment not captured");
       }
     }
-    // PayPal saved payment methods are out of scope: with no saved method the order waits for the buyer.
-    if (paymentState === "awaiting_payment") log?.info({ subscriptionId: sub.id, orderId: order.id, userId: sub.userId }, "notify: subscription order awaiting payment");
-    await closeCycle(db, sub, cycle, { status: "ordered", orderId: order.id, paymentState, errorCode: null, errorMessage: null }, false);
-    return "ordered";
+    // PayPal saved payment methods are out of scope: with no saved method the order waits for the buyer (who is emailed a pay link).
+    return await closeOrdered(db, sub, cycle, order.id, paymentState);
   } catch (e) {
+    // Whatever went wrong, if this cycle's order already exists the cycle is ordered: never fail or retry a cycle into a second order.
+    const [existing] = await db.select({ id: orders.id, state: orders.state }).from(orders).where(and(eq(orders.userId, sub.userId), eq(orders.idempotencyKey, key))).limit(1);
+    if (existing) {
+      log?.warn({ subscriptionId: sub.id, orderId: existing.id, err: e instanceof Error ? e.message : String(e) }, "subscription cycle recovered with its existing order");
+      return closeOrdered(db, sub, cycle, existing.id, existing.state === "awaiting_payment" || existing.state === "draft" ? "awaiting_payment" : "captured");
+    }
     if (e instanceof ApiError && e.status < 500) {
       const blocked = e.code === "country_disabled";
       log?.warn({ subscriptionId: sub.id, cycleDate: cycle.cycleDate, code: e.code }, blocked ? "subscription cycle blocked" : "subscription cycle failed");
-      await closeCycle(db, sub, cycle, { status: blocked ? "blocked" : "failed", errorCode: e.code, errorMessage: e.message.slice(0, 300) }, true);
-      return blocked ? "blocked" : "failed";
+      const done = await closeCycle(db, sub, cycle, { status: blocked ? "blocked" : "failed", errorCode: e.code, errorMessage: e.message.slice(0, 300) }, true);
+      return !done ? "stale" : blocked ? "blocked" : "failed";
     }
     // Transient: release the claim for the next run, give up after a few attempts.
     const msg = e instanceof Error ? e.message.slice(0, 300) : "unknown error";
     if (cycle.attempts >= MAX_CYCLE_ATTEMPTS) {
-      await closeCycle(db, sub, cycle, { status: "failed", errorCode: "attempts_exhausted", errorMessage: msg }, true);
-      return "failed";
+      const done = await closeCycle(db, sub, cycle, { status: "failed", errorCode: "attempts_exhausted", errorMessage: msg }, true);
+      return done ? "failed" : "stale";
     }
-    await db.update(subscriptionCycles).set({ status: "pending", claimedAt: null, errorCode: "transient", errorMessage: msg, updatedAt: new Date() }).where(eq(subscriptionCycles.id, cycle.id));
+    const rel = await db
+      .update(subscriptionCycles)
+      .set({ status: "pending", claimedAt: null, errorCode: "transient", errorMessage: msg, updatedAt: new Date() })
+      .where(and(eq(subscriptionCycles.id, cycle.id), eq(subscriptionCycles.status, "processing"), cycle.claimedAt ? eq(subscriptionCycles.claimedAt, cycle.claimedAt) : isNull(subscriptionCycles.claimedAt)))
+      .returning({ id: subscriptionCycles.id });
+    if (!rel.length) return "stale";
     log?.warn({ subscriptionId: sub.id, err: msg }, "subscription cycle will retry");
     return "retry";
   }

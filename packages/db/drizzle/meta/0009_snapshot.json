@@ -6063,6 +6063,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "paused_by": {
+          "name": "paused_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pause_reason": {
+          "name": "pause_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "cancelled_at": {
           "name": "cancelled_at",
           "type": "timestamp with time zone",
@@ -6215,6 +6227,10 @@
         "subscriptions_status_chk": {
           "name": "subscriptions_status_chk",
           "value": "\"subscriptions\".\"status\" in ('active','paused','cancelled')"
+        },
+        "subscriptions_paused_by_chk": {
+          "name": "subscriptions_paused_by_chk",
+          "value": "\"subscriptions\".\"paused_by\" in ('buyer','ops','system')"
         }
       },
       "isRLSEnabled": false

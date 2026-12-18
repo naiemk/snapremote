@@ -90,9 +90,9 @@ export const QUOTE_TERMS = [
 /** Re-validates the whole cart and prices it. Throws 409 with a specific code for anything that is no longer true. */
 export async function buildQuote(db: DbExec, uid: string, cartId?: string): Promise<{ cart: typeof carts.$inferSelect; body: QuoteBody }> {
   // cartId is for trusted internal callers only (subscription cycles use a dedicated cart that is not the buyer's open cart).
-  const cart = cartId
-    ? ((await db.select().from(carts).where(and(eq(carts.id, cartId), eq(carts.status, "open"))).limit(1))[0] ?? null)
-    : await openCart(db, uid, false);
+  // A cart must belong to the caller (or be a user-less system cart): another buyer's cart id is treated as no cart.
+  const byId = cartId ? ((await db.select().from(carts).where(and(eq(carts.id, cartId), eq(carts.status, "open"))).limit(1))[0] ?? null) : null;
+  const cart = cartId ? (byId && (byId.userId === null || byId.userId === uid) ? byId : null) : await openCart(db, uid, false);
   if (!cart) throw new ApiError(409, "cart_empty", "Your cart is empty");
   const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
   if (!ds.length) throw new ApiError(409, "cart_empty", "Your cart is empty");
@@ -170,7 +170,8 @@ async function orderByKey(db: DbExec, uid: string, key: string) {
 
 export interface CreateOrderArgs {
   uid: string;
-  actor: Principal;
+  /** null = the system (e.g. the subscription job). */
+  actor: Principal | null;
   quoteId: string;
   idempotencyKey: string;
   rail?: RailName;
@@ -275,7 +276,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
   }
   await tx.update(carts).set({ status: "converted", version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(eq(carts.id, cart.id));
   await tx.update(checkoutQuotes).set({ consumedAt: new Date() }).where(eq(checkoutQuotes.id, quote.id));
-  await tx.insert(orderEvents).values({ orderId: order!.id, type: "order_created", toState: "draft", actorId: a.actor.id, actorType: a.actor.type, data: { quoteId: quote.id } });
+  await tx.insert(orderEvents).values({ orderId: order!.id, type: "order_created", toState: "draft", actorId: a.actor?.id ?? null, actorType: a.actor?.type ?? "system", data: { quoteId: quote.id } });
   await recordAudit(tx, { actor: a.actor, action: "order.create", entityType: "order", entityId: order!.id, after: { ref, totalMinor: body.totalMinor, deliveries: n, quoteId: quote.id } });
   return order!;
 }

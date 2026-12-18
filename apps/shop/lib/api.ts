@@ -50,10 +50,10 @@ export const api = {
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
   createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
-  createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }) =>
-    call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey: crypto.randomUUID() }),
+  createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }, idempotencyKey: string) =>
+    call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey }),
   listSubscriptions: () => call<{ subscriptions: SubscriptionDto[] }>("GET", "/v1/subscriptions"),
-  skipSubscription: (id: string) => call<{ subscription: SubscriptionDto }>("POST", `/v1/subscriptions/${id}/skip`, { idempotencyKey: crypto.randomUUID() }),
+  skipSubscription: (id: string, idempotencyKey: string) => call<{ subscription: SubscriptionDto }>("POST", `/v1/subscriptions/${id}/skip`, { idempotencyKey }),
   pauseSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/pause`, {}),
   resumeSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/resume`, {}),
   cancelSubscription: (id: string) => call<SubscriptionDto>("POST", `/v1/subscriptions/${id}/cancel`, {}),

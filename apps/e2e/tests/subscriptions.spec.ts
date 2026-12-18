@@ -37,6 +37,27 @@ test("buyer subscribes from the cart and manages it", async ({ browser }) => {
   await page.getByTestId("subscribe-btn").first().click()
   await expect(page.getByTestId("subscribe-done")).toBeVisible({ timeout: 15_000 })
 
+  // The first cycle starts one cadence after the cart's own delivery date, so checking out the same cart adds exactly one order
+  // on that date and the subscription does not also order for it.
+  const ordersBefore = ((await (await ctx.request.get(`${SHOP}/v1/orders`)).json()) as { orders: { id: string }[] }).orders.length
+  const cartDate = ((await (await ctx.request.get(`${SHOP}/v1/cart`)).json()) as { deliveries: { deliveryDate: string | null }[] }).deliveries[0]?.deliveryDate
+  const nextDate = ((await (await ctx.request.get(`${SHOP}/v1/subscriptions`)).json()) as { subscriptions: { nextDate: string }[] }).subscriptions[0]?.nextDate
+  expect(cartDate).toBeTruthy()
+  expect(nextDate).not.toBe(cartDate)
+  await page.goto(`${SHOP}/checkout?lang=en`)
+  await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
+  await page.getByTestId("pay").click()
+  await page.getByTestId("fake-approve").click()
+  await expect(page.getByTestId("order")).toBeVisible({ timeout: 20_000 })
+  const list = ((await (await ctx.request.get(`${SHOP}/v1/orders`)).json()) as { orders: { id: string }[] }).orders
+  expect(list.length).toBe(ordersBefore + 1)
+  const dates: string[] = []
+  for (const o of list) {
+    const full = (await (await ctx.request.get(`${SHOP}/v1/orders/${o.id}`)).json()) as { deliveries: { deliveryDate: string }[] }
+    dates.push(...full.deliveries.map((d) => d.deliveryDate))
+  }
+  expect(dates.filter((d) => d === nextDate)).toHaveLength(0)
+
   await page.goto(`${SHOP}/account/subscriptions?lang=en`)
   const sub = page.getByTestId("subscription").first()
   await expect(sub).toContainText("Active")

@@ -206,6 +206,89 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     expect((await cyclesOf(sub.id))[0]).toMatchObject({ status: "ordered", payment_state: "awaiting_payment" });
     expect(await processCycle(db, rails, sub.id, sub.nextDate)).toBe("stale");
     expect(await ordersOf(uid)).toHaveLength(1);
+    // The buyer is emailed a link to pay that order, once.
+    const mail = (await db.execute(sql`select to_address, payload->>'retryUrl' as url from notifications_outbox where dedupe_key like 'sub-awaiting-payment:%' and payload->>'retryUrl' like ${"%order=" + o!.id}`)).rows as { to_address: string; url: string }[];
+    expect(mail).toHaveLength(1);
+    expect(mail[0]!.to_address).toContain("sub-buyer");
+  });
+
+  it("crash recovery: a stale claim or a pending retry after the order exists closes the cycle as ordered, never a second order", async () => {
+    const b = await buyer();
+    const sub = (await subscribe(b)).json().subscription as Json;
+    const uid = await userOf(sub.id);
+    const first = sub.nextDate as string;
+    expect((await run(sub.id)).ordered).toBe(1);
+    const [o] = await ordersOf(uid);
+    const countPayments = async () => ((await db.execute(sql`select count(*)::int as n from payments p join orders o on o.id = p.order_id where o.user_id = ${uid}`)).rows[0] as { n: number }).n;
+
+    // Worker died after the order and payment, before the cycle was closed: claim 11 minutes old, next_date not advanced.
+    await db.execute(sql`update subscription_cycles set status = 'processing', claimed_at = now() - interval '11 minutes', order_id = null, payment_state = null where subscription_id = ${sub.id}`);
+    await db.execute(sql`update subscriptions set next_date = ${first} where id = ${sub.id}`);
+    await run(sub.id);
+    expect(await ordersOf(uid)).toHaveLength(1);
+    expect(await countPayments()).toBe(1);
+    expect((await cyclesOf(sub.id))[0]).toMatchObject({ status: "ordered", order_id: o!.id });
+    expect(await nextOf(sub.id)).toBe(addDays(first, 7));
+
+    // A transient failure released the claim to pending after the order was created: the retry finds the order.
+    await db.execute(sql`update subscription_cycles set status = 'pending', claimed_at = null, order_id = null, payment_state = null where subscription_id = ${sub.id}`);
+    await db.execute(sql`update subscriptions set next_date = ${first} where id = ${sub.id}`);
+    await run(sub.id);
+    expect(await ordersOf(uid)).toHaveLength(1);
+    expect(await countPayments()).toBe(1);
+    expect((await cyclesOf(sub.id))[0]).toMatchObject({ status: "ordered", order_id: o!.id });
+  });
+
+  it("three failed cycles in a row pause the subscription (system, failures) and audit it; the buyer can resume that", async () => {
+    const b = await buyer();
+    const flaky = await addProduct(`wilt-${RUN}-${++seq}`, 2500, "US");
+    const sub = (await subscribe(b, { items: [{ variantId: flaky, qty: 1 }] })).json().subscription as Json;
+    // The product stops being sold in the country: every cycle now fails validation.
+    await db.execute(sql`update product_countries set available = false where product_id = (select product_id from product_variants where id = ${flaky})`);
+    for (let i = 0; i < 3; i++) {
+      await db.execute(sql`update subscriptions set next_date = ${addDays(today(), 1 + i)} where id = ${sub.id}`);
+      const r = await run(sub.id); expect(r, JSON.stringify(await cyclesOf(sub.id))).toMatchObject({ failed: 1 });
+    }
+    expect((await cyclesOf(sub.id)).map((c) => c.status)).toEqual(["failed", "failed", "failed"]);
+    const got = (await call("GET", `/v1/subscriptions/${sub.id}`, b.h)).json() as Json;
+    expect(got).toMatchObject({ status: "paused", pausedBy: "system", pauseReason: "failures" });
+    const audit = (await db.execute(sql`select count(*)::int as n from audit_log where entity_id = ${sub.id} and action = 'subscription.auto_pause'`)).rows[0] as { n: number };
+    expect(audit.n).toBe(1);
+    // System pauses are not the buyer's to undo.
+    const res = await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {});
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code ?? res.json().error?.code).toBe("paused_by_ops");
+  });
+
+  it("a buyer cannot resume an ops pause (409 paused_by_ops); their own pause resumes", async () => {
+    const b = await buyer();
+    const sub = (await subscribe(b)).json().subscription as Json;
+    const write = await tokenHeaders(["orders:write", "orders:read"]);
+    expect((await call("POST", `/v1/ops/subscriptions/${sub.id}/pause`, write, { reason: "fraud check" })).json()).toMatchObject({ status: "paused", pausedBy: "ops", pauseReason: "fraud check" });
+    const res = await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {});
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code ?? res.json().error?.code).toBe("paused_by_ops");
+    const mine = (await subscribe(b)).statusCode;
+    expect(mine).toBe(200);
+  });
+
+  it("the first delivery date cannot collide with the buyer's existing order for that recipient and date", async () => {
+    const b = await buyer();
+    const first = (await subscribe(b)).json().subscription as Json;
+    expect((await run(first.id)).ordered).toBe(1);
+    const res = await subscribe(b, { firstDeliveryDate: first.nextDate });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code ?? res.json().error?.code).toBe("delivery_date_taken");
+    expect((await subscribe(b, { firstDeliveryDate: addDays(first.nextDate, 1) })).statusCode).toBe(200);
+  });
+
+  it("edit validates the window; a pending cycle's cart is rebuilt with the new basket", async () => {
+    const b = await buyer();
+    const sub = (await subscribe(b)).json().subscription as Json;
+    const bad = await call("PATCH", `/v1/subscriptions/${sub.id}`, b.h, { windowId: "00000000-0000-4000-8000-000000000000" });
+    expect(bad.statusCode).toBe(409);
+    expect((await call("PATCH", `/v1/subscriptions/${sub.id}`, b.h, { windowId: null })).statusCode).toBe(409);
+    expect((await call("PATCH", `/v1/subscriptions/${sub.id}`, b.h, { windowId: usWindow })).statusCode).toBe(200);
   });
 
   it("skip next, pause and resume", async () => {

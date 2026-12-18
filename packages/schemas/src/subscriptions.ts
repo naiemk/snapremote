@@ -18,6 +18,31 @@ export const subscriptionCycleStatusSchema = z.enum(SUBSCRIPTION_CYCLE_STATUSES)
 /** Each cycle's order is created this many hours before delivery (the story says "charge at T-72h"). */
 export const SUBSCRIPTION_LEAD_DAYS = 3;
 
+// ---- calendar arithmetic on YYYY-MM-DD (UTC, no timezone drift); shared by the API job and the shop ------------------
+const parseYmd = (s: string) => {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!));
+};
+const fmtYmd = (d: Date) => d.toISOString().slice(0, 10);
+export const addDays = (s: string, n: number) => {
+  const d = parseYmd(s);
+  d.setUTCDate(d.getUTCDate() + n);
+  return fmtYmd(d);
+};
+/** Same day next month, clamped to the end of a shorter month (Jan 31 -> Feb 28/29). */
+export const addMonth = (s: string) => {
+  const d = parseYmd(s);
+  const day = d.getUTCDate();
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(day, last));
+  return fmtYmd(t);
+};
+export const nextDateFor = (cadence: (typeof SUBSCRIPTION_CADENCES)[number], from: string) =>
+  cadence === "weekly" ? addDays(from, 7) : cadence === "biweekly" ? addDays(from, 14) : addMonth(from);
+
+export const SUBSCRIPTION_PAUSED_BY = ["buyer", "ops", "system"] as const;
+
 const itemInput = z.object({ variantId: uuid, qty: z.number().int().min(1).max(99) });
 const itemsInput = z.array(itemInput).min(1).max(50);
 
@@ -42,6 +67,9 @@ export const subscriptionSchema = z.object({
   countryCode: z.string(),
   giftMessage: z.string().nullable(),
   substitutionRule: z.enum(["best_match", "contact_me", "refund"]),
+  /** Who paused it and why; a buyer cannot resume an ops or system pause. */
+  pausedBy: z.enum(SUBSCRIPTION_PAUSED_BY).nullable(),
+  pauseReason: z.string().nullable(),
   items: z.array(z.object({ variantId: uuid, sku: z.string(), name: z.string(), qty: z.number().int() })),
   cycles: z.array(subscriptionCycleSchema),
   createdAt: iso,

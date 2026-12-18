@@ -1063,6 +1063,10 @@ export const subscriptions = pgTable(
     substitutionRule: substitutionRule("substitution_rule").notNull().default("best_match"),
     idempotencyKey: text("idempotency_key"),
     pausedAt: ts("paused_at"),
+    /** buyer | ops | system; a buyer can only resume their own pause. */
+    pausedBy: text("paused_by"),
+    /** Free text for ops, 'failures' for the automatic pause after repeated failed cycles. */
+    pauseReason: text("pause_reason"),
     cancelledAt: ts("cancelled_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1073,6 +1077,7 @@ export const subscriptions = pgTable(
     uniqueIndex("subscriptions_idem_uq").on(t.userId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     check("subscriptions_cadence_chk", sql`${t.cadence} in ('weekly','biweekly','monthly')`),
     check("subscriptions_status_chk", sql`${t.status} in ('active','paused','cancelled')`),
+    check("subscriptions_paused_by_chk", sql`${t.pausedBy} in ('buyer','ops','system')`),
   ],
 );
 

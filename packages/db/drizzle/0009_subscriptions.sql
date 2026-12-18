@@ -37,11 +37,14 @@ CREATE TABLE "subscriptions" (
 	"substitution_rule" "substitution_rule" DEFAULT 'best_match' NOT NULL,
 	"idempotency_key" text,
 	"paused_at" timestamp with time zone,
+	"paused_by" text,
+	"pause_reason" text,
 	"cancelled_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "subscriptions_cadence_chk" CHECK ("subscriptions"."cadence" in ('weekly','biweekly','monthly')),
-	CONSTRAINT "subscriptions_status_chk" CHECK ("subscriptions"."status" in ('active','paused','cancelled'))
+	CONSTRAINT "subscriptions_status_chk" CHECK ("subscriptions"."status" in ('active','paused','cancelled')),
+	CONSTRAINT "subscriptions_paused_by_chk" CHECK ("subscriptions"."paused_by" in ('buyer','ops','system'))
 );
 --> statement-breakpoint
 ALTER TABLE "subscription_cycles" ADD CONSTRAINT "subscription_cycles_subscription_id_subscriptions_id_fk" FOREIGN KEY ("subscription_id") REFERENCES "public"."subscriptions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

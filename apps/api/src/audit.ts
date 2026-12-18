@@ -16,7 +16,7 @@ export interface AuditEntry {
 export async function recordAudit(db: DbExec, e: AuditEntry): Promise<void> {
   await db.insert(auditLog).values({
     actorId: e.actor?.id ?? null,
-    actorType: e.actor?.type ?? null,
+    actorType: e.actor?.type ?? "system",
     action: e.action,
     entityType: e.entityType,
     entityId: e.entityId ?? null,

@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useCallback, useEffect, useState } from "react"
-import type { CartDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { nextDateFor, type CartDto, type RecipientDto, type ServiceCheck } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type DeliveryEdit, type SubRule } from "../../lib/api"
@@ -176,15 +176,18 @@ function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"]
   const t = createT(locale)
   const [cadence, setCadence] = useState<Cadence>("weekly")
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle")
+  // One key per subscribe intent: a retry after a network error replays instead of creating a second subscription.
+  const key = useRef<string | null>(null)
   const ready = !!(d.recipientId && d.addressId && d.deliveryDate && d.items.length > 0)
   if (!ready) return null
   async function go() {
     setState("busy")
     try {
       await api.createSubscription({
-        recipientId: d.recipientId!, addressId: d.addressId!, windowId: d.windowId ?? undefined, cadence, firstDeliveryDate: d.deliveryDate!,
+        recipientId: d.recipientId!, addressId: d.addressId!, windowId: d.windowId ?? undefined, cadence, firstDeliveryDate: nextDateFor(cadence, d.deliveryDate!),
         items: d.items.map((l) => ({ variantId: l.variantId, qty: l.qty })), giftMessage: d.giftMessage ?? undefined, substitutionRule: d.substitutionRule,
-      })
+      }, (key.current ??= crypto.randomUUID()))
+      key.current = null
       setState("done")
     } catch { setState("error") }
   }

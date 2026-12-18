@@ -105,7 +105,7 @@ export const subscriptionRoutes: RouteImpl[] = [
   implement(opsPauseSubscriptionRoute, {
     tags: ["subscriptions"],
     handler: async ({ db, input }) => {
-      await pauseSubscription(pool(db), input.id);
+      await pauseSubscription(pool(db), input.id, undefined, input.reason);
       return getOps(pool(db), input.id);
     },
     audit: { action: "subscription.ops_pause", entityType: "subscription", entityId: (i) => i.id, after: (_o, i) => ({ reason: i.reason }) },
