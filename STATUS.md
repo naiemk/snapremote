@@ -10,16 +10,18 @@
 | Hardening | Security review, load, backups, runbooks, Lighthouse/axe | Not started |
 
 ## Merged
-#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse.
+#1 scaffold, #2 auth/RBAC/tokens/audit/MCP, #3 web shells, #4 commerce data model, #5 dev deploy + e2e, #6 CLAUDE.md, #7 notifications, #8 payments (fake + PayPal, refunds, ledger), #9 recipients/areas/IR switch, #10 catalog/media/shop browse, #11 status, #12 orders API, #13 shop checkout, #14 demo service areas, #15 staff sign-in + ops/admin screens, #16 delivery-window ids, #17 staff post-2FA redirect, #18 uploads perms (compose `user:`) + staff e2e.
 
 ## Dev box
-Deployed 2026-12-18 at 296e4d7, migrations 0000-0005 applied, e2e smoke 18/18. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
+Deployed 2026-12-18 after #17; e2e 20/20 incl. buyer checkout and ops claim -> placed -> out for delivery -> POD -> delivered. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
+- E2E staff: account e2e-ops@example.com (ops). Credentials in `~/.config/snapremote/e2e-staff.env` on the dev machine (never commit/print).
+- Run: `cd apps/e2e && set -a && . ~/.config/snapremote/e2e-staff.env && set +a && E2E_DOMAIN=snapremote.57-131-150-182.sslip.io npx playwright test --workers=1` (staff tests need the paid order checkout.spec creates).
+- sr-api runs as host uid 1001 so it can write ./uploads.
 
 ## Next
-1. `m1/orders`: cart, checkout quote, orders, state machine (revenue recognition on delivered), fulfilment API, POD, tracking, reconcile cron. (in progress)
-2. Shop cart/checkout UI + ops board UI.
-3. Staff sign-in, then restore back-office mutations.
-4. E2E money path on dev.
+1. #19 refunds UI + admin finance/trial balance + refund-ledger e2e (in review).
+2. PayPal sandbox (needs credentials), then docs/09 remainder: IR map pin, free-delivery threshold, country picker polish.
+3. M1.5.
 
 ## Follow-ups
 
