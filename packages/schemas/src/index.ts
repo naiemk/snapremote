@@ -86,7 +86,7 @@ export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
     "vendors:read", "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "proposals:decide", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read", "disputes:read", "disputes:write", "reviews:read", "reviews:moderate", "referrals:read", "referrals:write", "compliance:read",
   ],
   finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "disputes:read", "disputes:write", "disputes:decide", "proposals:decide", "ledger:read", "ledger:write", "ledger:approve", "ledger:close", "orders:read", "reports:read", "audit:read", "alerts:read", "compliance:read"],
-  support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read", "disputes:read", "reviews:read", "reviews:moderate", "referrals:read", "privacy:process"],
+  support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read", "disputes:read", "reviews:read", "reviews:moderate", "referrals:read"],
 };
 
 export function scopesForRoles(roles: readonly string[]): Scope[] {

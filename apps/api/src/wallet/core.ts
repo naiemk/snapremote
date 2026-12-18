@@ -2,6 +2,7 @@ import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { walletPromoLots, walletTransactions, wallets } from "@snapremote/db";
 import { money } from "@snapremote/money";
 import type { DbExec } from "../audit.js";
+import { assertAccountLive } from "../account/guard.js";
 import { ApiError } from "../errors.js";
 import { postJournal } from "../ledger/post.js";
 import { walletExpiryEntry } from "../ledger/rules.js";
@@ -80,6 +81,7 @@ export interface WalletMoveResult {
  * Does not post the journal: the caller posts the matching entry in the same transaction.
  */
 export async function applyWalletMove(tx: Q, m: WalletMove): Promise<WalletMoveResult> {
+  if (m.amountMinor > 0n) await assertAccountLive(tx, m.userId);
   let wallet = await lockWallet(tx, m.userId, m.currency);
   const [prior] = await tx.select().from(walletTransactions).where(eq(walletTransactions.postingKey, m.postingKey)).limit(1);
   if (prior) return { wallet, transaction: prior, replayed: true };

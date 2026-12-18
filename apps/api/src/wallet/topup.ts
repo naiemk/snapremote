@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { addresses, recipients, walletTopups, type Db } from "@snapremote/db";
 import { money, type Money } from "@snapremote/money";
 import { recordAudit } from "../audit.js";
+import { assertAccountLive } from "../account/guard.js";
 import { ApiError } from "../errors.js";
 import { postJournal } from "../ledger/post.js";
 import { topupEntry, topupFeeEntry } from "../ledger/rules.js";
@@ -71,6 +72,7 @@ export async function creditTopup(tx: Tx, a: { topupId: string; providerPaymentI
   const [t] = await tx.select().from(walletTopups).where(eq(walletTopups.id, a.topupId)).for("update");
   if (!t) throw new ApiError(404, "not_found", "Top-up not found");
   if (t.state === "credited") return { topup: t, credited: false };
+  await assertAccountLive(tx, t.userId);
   if (a.amount.currency !== t.currency) throw new ApiError(409, "currency_mismatch", "Captured currency differs from the top-up");
   if (a.amount.amountMinor <= 0n) throw new ApiError(409, "invalid_amount", "Captured amount must be positive");
   if (a.fee && a.fee.currency !== a.amount.currency) throw new ApiError(409, "currency_mismatch", "Fee currency differs from the capture");
