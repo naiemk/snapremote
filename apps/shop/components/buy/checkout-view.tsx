@@ -33,7 +33,7 @@ function Checkout({ locale }: { locale: Locale }) {
   const [wallet, setWallet] = useState<WalletDto | null>(null)
   const [useWallet, setUseWallet] = useState(false)
   const [rails, setRails] = useState<string[] | null>(null)
-    const key = useRef<{ quoteId: string; value: string } | null>(null)
+  const key = useRef<{ quoteId: string; value: string } | null>(null)
 
   const load = useCallback(async () => {
     setErr(null)

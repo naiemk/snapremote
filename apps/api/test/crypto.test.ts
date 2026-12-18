@@ -522,4 +522,104 @@ describe.skipIf(!available)("crypto rail", () => {
     await expectInvariant();
     await expectBalanced();
   });
+
+  const gets = () => chain.calls.filter((c) => c.op === "get").length;
+
+  it("shortfall: the wallet payment fails once, the invoice stays shortfall_pending, a retry pays the order once", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    chain.payUnder(inv.provider_id, 100n);
+    await cwebhook(inv.provider_id);
+    const before = await orderState(p.h, p.order.id);
+    await db.execute(sql`update orders set state = 'cancelled' where id = ${p.order.id}`);
+    try {
+      chain.pay(inv.provider_id, 100n);
+      await cwebhook(inv.provider_id);
+      let row = await one<{ state: string; anomaly: string | null }>(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`);
+      expect(row).toMatchObject({ state: "underpaid", anomaly: "shortfall_pending" });
+      await pollOpenInvoices(db, rails);
+      row = await one(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`);
+      expect(row.anomaly).toBe("shortfall_pending");
+      expect(await paymentCount(p.order.id)).toBe(0);
+      // Pending for over an hour: the alert engine raises it.
+      await db.execute(sql`update crypto_invoices set updated_at = now() - interval '2 hours' where id = ${inv.id}`);
+      await evaluateAlerts(db, { force: true });
+      expect(await alertsFor(inv.id)).toBe("1");
+    } finally {
+      await db.execute(sql`update orders set state = ${before}::order_state where id = ${p.order.id}`);
+    }
+    await pollOpenInvoices(db, rails);
+    await pollOpenInvoices(db, rails);
+    await cwebhook(inv.provider_id);
+    expect(await orderState(p.h, p.order.id)).toBe("paid");
+    expect(await paymentCount(p.order.id)).toBe(1);
+    expect((await walletOf(p.h)).balanceMinor).toBe(0);
+    expect((await one<{ state: string; anomaly: string | null }>(sql`select state, anomaly from crypto_invoices where id = ${inv.id}`))).toMatchObject({ state: "paid", anomaly: null });
+    await expectInvariant();
+    await expectBalanced();
+  });
+
+  it("expired with nothing received, then a webhook: paid before the cut captures, paid after goes to the wallet as late", async () => {
+    for (const late of [false, true]) {
+      const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+      const inv = await invoiceOf(p.order.id);
+      chain.expire(inv.provider_id);
+      await pollOpenInvoices(db, rails);
+      expect((await invoiceOf(p.order.id)).state).toBe("expired");
+      chain.pay(inv.provider_id, BigInt(p.order.totalMinor), new Date(Date.now() + (late ? 60_000 : -60_000)));
+      await cwebhook(inv.provider_id);
+      if (late) {
+        expect(await orderState(p.h, p.order.id)).not.toBe("paid");
+        expect((await walletOf(p.h)).balanceMinor).toBe(p.order.totalMinor);
+        expect((await one<{ anomaly: string }>(sql`select anomaly from crypto_invoices where id = ${inv.id}`)).anomaly).toBe("late");
+      } else {
+        expect(await orderState(p.h, p.order.id)).toBe("paid");
+        expect(await paymentCount(p.order.id)).toBe(1);
+      }
+      await expectInvariant();
+      await expectBalanced();
+    }
+  });
+
+  it("the poll checks never-checked invoices first, and a currency mismatch still stamps lastCheckedAt", async () => {
+    await pollOpenInvoices(db, rails);
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    const n = gets();
+    await pollOpenInvoices(db, rails, { limit: 1 });
+    expect(gets() - n).toBe(1);
+    expect(chain.calls.filter((c) => c.op === "get").at(-1)!.input).toBe(inv.provider_id);
+    expect((await one<{ c: string | null }>(sql`select last_checked_at as c from crypto_invoices where id = ${inv.id}`)).c).not.toBeNull();
+    await db.execute(sql`update crypto_invoices set last_checked_at = null where id = ${inv.id}`);
+    const w = chain.webhookFor(inv.provider_id);
+    const body = JSON.stringify({ ...JSON.parse(w.body), id: `evt_cur2_${++seq}`, currency: "EUR" });
+    await app.inject({ method: "POST", url: "/v1/webhooks/crypto", headers: { ...w.headers, "x-crypto-signature": signBody(FAKE_CHAIN_WEBHOOK_SECRET, body) }, payload: body });
+    expect((await one<{ c: string | null }>(sql`select last_checked_at as c from crypto_invoices where id = ${inv.id}`)).c).not.toBeNull();
+  });
+
+  it("a status read re-syncs with the provider at most every 15 seconds", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const inv = await invoiceOf(p.order.id);
+    await db.execute(sql`update crypto_invoices set last_checked_at = null where id = ${inv.id}`);
+    const n = gets();
+    expect((await call("GET", `/v1/crypto-invoices/${inv.provider_id}`, p.h)).statusCode).toBe(200);
+    expect(gets() - n).toBe(1);
+    expect((await call("GET", `/v1/crypto-invoices/${inv.provider_id}`, p.h)).statusCode).toBe(200);
+    expect(gets() - n).toBe(1);
+    await db.execute(sql`update crypto_invoices set last_checked_at = now() - interval '20 seconds' where id = ${inv.id}`);
+    expect((await call("GET", `/v1/crypto-invoices/${inv.provider_id}`, p.h)).statusCode).toBe(200);
+    expect(gets() - n).toBe(2);
+  });
+
+  it("a wallet part-payment cuts the old crypto invoice's expiry", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    const old = await invoiceOf(p.order.id);
+    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    const tpid = (s.json().approvalUrl as string).split("/").pop()!;
+    chain.payExact(tpid);
+    await cwebhook(tpid);
+    expect((await call("POST", `/v1/orders/${p.order.id}/pay-with-wallet`, p.h, { amountMinor: 1000, idempotencyKey: idem() })).statusCode).toBe(200);
+    const r = await one<{ cut: boolean }>(sql`select expires_at <= now() as cut from crypto_invoices where id = ${old.id}`);
+    expect(r.cut).toBe(true);
+  });
 });

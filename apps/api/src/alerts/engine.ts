@@ -223,7 +223,8 @@ async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
     sql`select c.id, c.provider_id, c.anomaly, c.anomaly_minor::text as anomaly_minor, c.amount_minor::text as amount, c.currency::text as currency,
         (select o.ref from payment_intents i join orders o on o.id = i.order_id where i.id = c.intent_id) as ref
       from crypto_invoices c
-      where c.anomaly is not null and c.updated_at > ${now}::timestamptz - interval '14 days'`,
+      where c.anomaly is not null and c.updated_at > ${now}::timestamptz - interval '14 days'
+        and (c.anomaly <> 'shortfall_pending' or c.updated_at < ${now}::timestamptz - interval '1 hour')`,
   );
   return rows.map((r) => ({
     rule: "crypto_payment_anomaly",
@@ -231,7 +232,7 @@ async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
     dedupKey: `crypto_payment_anomaly:${r.id}:${r.anomaly}`,
     entityType: "crypto_invoice",
     entityId: r.id,
-    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), ${r.anomaly === "needs_review" ? "held for manual review, not credited" : "credited to the wallet"}`,
+    title: `Crypto invoice ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""}: ${r.anomaly} payment of ${r.anomaly_minor ?? "?"} ${r.currency} (invoice ${r.amount}), ${r.anomaly === "needs_review" ? "held for manual review, not credited" : r.anomaly === "shortfall_pending" ? "credited to the wallet but the order payment from the wallet is still pending after retries" : "credited to the wallet"}`,
     fingerprint: `${r.anomaly}:${r.anomaly_minor ?? ""}`,
     detail: { providerId: r.provider_id, anomaly: r.anomaly, anomalyMinor: r.anomaly_minor, amountMinor: r.amount, currency: r.currency, orderRef: r.ref },
   }));

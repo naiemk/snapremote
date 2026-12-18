@@ -14,6 +14,7 @@ import { creditTopup, findTopupByProviderId } from "../wallet/topup.js";
 import { RailError, type RailName, type WebhookEvent } from "./rail.js";
 import { applyObservation, hostedUrlOf, insertInvoice } from "./crypto-settle.js";
 import { assertRailAllowed } from "./rail-settings.js";
+import type { CryptoRail } from "./crypto.js";
 import type { Rails } from "./rails.js";
 
 type Logger = Pick<FastifyBaseLogger, "warn">;
@@ -66,8 +67,8 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     const due = order.totalMinor - (await netPaidMinor(tx, order.id));
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
 
-    const [dl] = await tx.select({ c: deliveries.countryCode }).from(deliveries).where(eq(deliveries.orderId, order.id)).limit(1);
-    await assertRailAllowed(tx, railName, dl?.c ?? null);
+    const dls = await tx.selectDistinct({ c: deliveries.countryCode }).from(deliveries).where(eq(deliveries.orderId, order.id));
+    await assertRailAllowed(tx, railName, dls.flatMap((d) => (d.c ? [d.c] : [])));
     const urlFor = async (i: IntentRow) => (railName === "crypto" ? hostedUrlOf(tx, { intentId: i.id }) : i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
 
     if (args.idempotencyKey) {
@@ -766,8 +767,18 @@ async function flag(db: DbExec, log: Logger | undefined, rail: RailName, ev: Web
 export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEvent, log?: Logger, rails?: Rails): Promise<WebhookResult> {
   if (ev.kind === "ignored") return "ignored";
   if (ev.kind === "invoice_update") {
-    const { result } = await applyObservation(db, rails, { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status, currency: ev.currency });
-    if (result === "currency_mismatch") return flag(db, log, rail, ev, "crypto webhook currency differs from the invoice", { providerId: ev.providerId, currency: ev.currency ?? null });
+    // A webhook without a currency cannot be checked against the invoice: use what the provider reports now, or refuse.
+    let currency = ev.currency ?? null;
+    if (!currency) {
+      try {
+        currency = rails && rails.has("crypto") ? (await (rails.get("crypto") as CryptoRail).getInvoice(ev.providerId)).amount.currency : null;
+      } catch {
+        currency = null;
+      }
+      if (!currency) return flag(db, log, rail, ev, "crypto webhook without a currency and the provider could not confirm it", { providerId: ev.providerId });
+    }
+    const { result } = await applyObservation(db, rails, { providerId: ev.providerId, receivedMinor: ev.receivedMinor, lastPaymentAt: ev.lastPaymentAt, status: ev.status, currency });
+    if (result === "currency_mismatch") return flag(db, log, rail, ev, "crypto webhook currency differs from the invoice", { providerId: ev.providerId, currency });
     if (result === "unknown") return flag(db, log, rail, ev, "unknown crypto invoice", { providerId: ev.providerId });
     return result === "captured" || result === "credited" ? "captured" : "replayed";
   }

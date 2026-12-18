@@ -27,7 +27,7 @@ export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promi
   if (a.amountMinor <= 0n) throw new ApiError(400, "invalid_amount", "Top-up amount must be positive");
   const railName = a.rail ?? rails.defaultRail;
   const rail = rails.get(railName);
-  // The buyer's country, when we know it (their latest address); otherwise only the kill switch applies.
+  // The buyer's country, when we know it (their latest address); otherwise the rail must be enabled in the default market (most restrictive reading).
   const [adr] = await db.select({ c: addresses.countryCode }).from(addresses).innerJoin(recipients, eq(recipients.id, addresses.recipientId)).where(eq(recipients.userId, a.userId)).orderBy(desc(addresses.createdAt)).limit(1);
   await assertRailAllowed(db, railName, adr?.c ?? null);
   const find = async () => (await db.select().from(walletTopups).where(and(eq(walletTopups.userId, a.userId), eq(walletTopups.idempotencyKey, a.idempotencyKey))).limit(1))[0];
