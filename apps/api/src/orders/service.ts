@@ -15,6 +15,7 @@ import {
   refunds,
   substitutions,
   type Db,
+  auditLog,
 } from "@snapremote/db";
 import type { CartDto, OrderDto, QuoteDto } from "@snapremote/schemas";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -394,6 +395,8 @@ async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ ord
 }
 
 /** Refunds a cancelled delivery to the original payment. No payment (never paid) means nothing to refund. */
+const CANCEL_ALLOCATED = "delivery.cancel_refund_allocated";
+
 async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: Principal | null, reason: string): Promise<bigint> {
   const { orderId, amount } = await deliveryRefundable(db, deliveryId);
   if (amount <= 0n) return 0n;
@@ -405,6 +408,11 @@ async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: 
     reason,
     deliveryId,
     actor,
+    // Marker: every payment's share has a refund row. Without it a cancelled delivery is re-driven (crash after the first refund).
+    onAllocated: async () => {
+      const [m] = await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.action, CANCEL_ALLOCATED), eq(auditLog.entityId, deliveryId))).limit(1);
+      if (!m) await recordAudit(db, { actor, system: true, action: CANCEL_ALLOCATED, entityType: "delivery", entityId: deliveryId, after: { orderId } });
+    },
     onCreated: (tx, r, paymentId) => recordAudit(tx, { actor, action: "payment.refund", entityType: "payment", entityId: paymentId, after: { refundId: r.id, amountMinor: r.amountMinor.toString(), deliveryId, reason } }),
   });
 }
@@ -459,7 +467,7 @@ export async function cancelOrder(db: Db, rails: Rails, a: { orderId: string; ac
   return { refundedMinor: refunded };
 }
 
-/** Cancelled deliveries of paid orders with no `cancel:<deliveryId>` refund row yet (a declined one replays as failed, so it is not retried). */
+/** Cancelled deliveries of paid orders without the `delivery.cancel_refund_allocated` marker (a refund row may exist for only some payments; re-driving reuses stored amounts). */
 async function unrefundedCancelled(db: DbExec, orderId: string | null, olderThanMs: number, limit = 50): Promise<string[]> {
   const rows = await db
     .select({ id: deliveries.id })
@@ -472,7 +480,7 @@ async function unrefundedCancelled(db: DbExec, orderId: string | null, olderThan
         olderThanMs > 0 ? sql`${deliveries.updatedAt} < ${new Date(Date.now() - olderThanMs)}` : undefined,
         sql`${orders.paidAt} is not null`,
         sql`exists (select 1 from payments p where p.order_id = ${deliveries.orderId})`,
-        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text || ':%')`,
+        sql`not exists (select 1 from audit_log al where al.action = ${CANCEL_ALLOCATED} and al.entity_id = ${deliveries.id}::text)`,
       ),
     )
     .orderBy(asc(deliveries.updatedAt))

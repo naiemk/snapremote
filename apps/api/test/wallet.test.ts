@@ -14,7 +14,10 @@ import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { careRefundCapMinor } from "../src/routes/care.js";
 import { Rails } from "../src/payments/rails.js";
+import { RailError } from "../src/payments/rail.js";
+import { reconcileCancelRefunds } from "../src/orders/service.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+import { refundPayment, reconcilePendingRefunds } from "../src/payments/service.js";
 import { expirePromoCredits } from "../src/wallet/service.js";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -448,6 +451,53 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect(again.statusCode).toBe(200);
     expect((await one<{ n: number }>(sql`select count(*)::int as n from refunds where order_id = ${p.order.id}`)).n).toBe(2);
     await expectInvariant();
+  });
+
+  const refundRows = async (orderId: string) => (await db.execute(sql`select p.rail, r.amount_minor::int as a, r.state from refunds r join payments p on p.id = r.payment_id where r.order_id = ${orderId} order by p.rail`)).rows as Json[];
+  const markers = async (orderId: string) => (await one<{ n: number }>(sql`select count(*)::int as n from audit_log where action = 'delivery.cancel_refund_allocated' and entity_id in (select id::text from deliveries where order_id = ${orderId})`)).n;
+
+  it("a timed-out card refund does not strand the wallet share; the retry settles the card without duplicates", async () => {
+    const p = await splitPaid();
+    fake.failNext("refund", new RailError("transient", "timeout"));
+    const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, { reason: "x" });
+    expect(c.statusCode).toBe(502);
+    expect(await refundRows(p.order.id)).toEqual([{ rail: "fake", a: p.total - 1000, state: "pending" }, { rail: "wallet", a: 1000, state: "succeeded" }]);
+    expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+    expect(await markers(p.order.id)).toBe(1);
+    const again = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, { reason: "x" });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(await refundRows(p.order.id)).toHaveLength(2);
+    await db.execute(sql`update refunds set created_at = now() - interval '1 hour', attempt_at = now() - interval '1 hour' where order_id = ${p.order.id}`);
+    await reconcilePendingRefunds(db as never, rails, { olderThanMs: 1 });
+    expect((await refundRows(p.order.id)).map((r) => r.state)).toEqual(["succeeded", "succeeded"]);
+    expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+    await expectInvariant();
+  });
+
+  it("a declined card refund still refunds the wallet share and is flagged for review", async () => {
+    const p = await splitPaid();
+    fake.failNext("refund", new RailError("declined", "no"));
+    const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, { reason: "x" });
+    expect(c.statusCode).toBe(402);
+    expect(await refundRows(p.order.id)).toEqual([{ rail: "fake", a: p.total - 1000, state: "failed" }, { rail: "wallet", a: 1000, state: "succeeded" }]);
+    const r = await reconcileCancelRefunds(db as never, rails, { olderThanMs: 1 });
+    expect(r.needsReview).toBeGreaterThanOrEqual(1);
+    expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+  });
+
+  it("crash after the first refund: reconcile creates the missing wallet refund once", async () => {
+    // Simulate the crash: a paid split order whose delivery is cancelled with only the card refund written.
+    const p = await splitPaid();
+    const d = await one<{ id: string }>(sql`select id from deliveries where order_id = ${p.order.id}`);
+    const card = await one<{ id: string }>(sql`select id from payments where order_id = ${p.order.id} and rail = 'fake'`);
+    await refundPayment(db as never, rails, { paymentId: card.id, amountMinor: BigInt(p.total - 1000), reason: "delivery cancelled", deliveryId: d.id, idempotencyKey: `cancel:${d.id}:${card.id}` });
+    await db.execute(sql`update deliveries set state = 'cancelled', updated_at = now() - interval '1 hour' where id = ${d.id}`);
+    expect(await refundRows(p.order.id)).toHaveLength(1);
+    await reconcileCancelRefunds(db as never, rails);
+    expect((await refundRows(p.order.id)).map((r) => r.state)).toEqual(["succeeded", "succeeded"]);
+    await reconcileCancelRefunds(db as never, rails);
+    expect(await refundRows(p.order.id)).toHaveLength(2);
+    expect(await markers(p.order.id)).toBe(1);
   });
 
   it("a cheaper substitution larger than the wallet part still refunds in full across payments", async () => {

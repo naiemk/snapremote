@@ -344,17 +344,21 @@ async function promoShareOfRefund(tx: Tx, refund: RefundRow): Promise<{ expiresA
  * first (oldest first), the wallet last, so money goes back to the buyer's card before it becomes wallet credit.
  * Idempotent: a payment that already has a refund under its key replays that refund's amount; only the rest is allocated.
  * A payment whose refund was declined keeps its share (it is not shifted to another payment). Returns what was refunded (not declined).
+ * A payment whose refund throws (timeout: 502 refund_pending, or any error) does not stop the others: the first error is rethrown
+ * after every payment was tried. `onAllocated` runs once every share has a refund row (the crash-safety marker for callers).
  */
 export async function refundAcrossPayments(
   db: Db,
   rails: Rails,
-  a: { orderId: string; amountMinor: bigint; keyBase: string; reason: string; deliveryId?: string | null; actor?: Principal | null; onCreated?: (tx: Tx, refund: RefundRow, paymentId: string) => Promise<void> },
+  a: { orderId: string; amountMinor: bigint; keyBase: string; reason: string; deliveryId?: string | null; actor?: Principal | null; onCreated?: (tx: Tx, refund: RefundRow, paymentId: string) => Promise<void>; onAllocated?: () => Promise<void> },
 ): Promise<bigint> {
   if (a.amountMinor <= 0n) return 0n;
   const pays = await db.select().from(payments).where(eq(payments.orderId, a.orderId)).orderBy(asc(payments.createdAt));
   const ordered = [...pays.filter((p) => p.rail !== "wallet"), ...pays.filter((p) => p.rail === "wallet")];
   let remaining = a.amountMinor;
   let refunded = 0n;
+  let firstError: unknown;
+  const allocatedKeys: string[] = [];
   for (const p of ordered) {
     if (remaining <= 0n) break;
     const key = `${a.keyBase}:${p.id}`;
@@ -368,9 +372,19 @@ export async function refundAcrossPayments(
     }
     if (ask <= 0n) continue;
     remaining -= ask;
-    const out = await refundPayment(db, rails, { paymentId: p.id, amountMinor: ask, reason: a.reason, deliveryId: a.deliveryId, idempotencyKey: key, actor: a.actor, onCreated: a.onCreated ? (tx, r) => a.onCreated!(tx, r, p.id) : undefined });
-    if (out.refund.state !== "failed") refunded += out.refund.amountMinor;
+    allocatedKeys.push(`${p.id}:${key}`);
+    try {
+      const out = await refundPayment(db, rails, { paymentId: p.id, amountMinor: ask, reason: a.reason, deliveryId: a.deliveryId, idempotencyKey: key, actor: a.actor, onCreated: a.onCreated ? (tx, r) => a.onCreated!(tx, r, p.id) : undefined });
+      if (out.refund.state !== "failed") refunded += out.refund.amountMinor;
+    } catch (e) {
+      firstError ??= e;
+    }
   }
+  if (a.onAllocated && remaining <= 0n && allocatedKeys.length > 0) {
+    const [have] = await db.select({ n: sql<number>`count(*)::int` }).from(refunds).where(inArray(refunds.idempotencyKey, allocatedKeys));
+    if ((have?.n ?? 0) === allocatedKeys.length) await a.onAllocated();
+  }
+  if (firstError !== undefined) throw firstError;
   return refunded;
 }
 
