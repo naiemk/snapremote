@@ -359,7 +359,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       const names = ((await call("tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
       expect(names).toEqual(
         [
-          "browse_categories", "browse_product", "browse_products",
+          "browse_categories", "browse_content_page", "browse_content_pages", "browse_product", "browse_products",
           "check_address_service_area", "create_address", "create_address_confirm_link", "create_recipient", "delete_address", "delete_recipient",
           "get_recipient", "list_countries", "list_recipients", "update_address", "update_recipient", "whoami",
           "get_cart", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery", "add_cart_item", "update_cart_item", "remove_cart_item",
