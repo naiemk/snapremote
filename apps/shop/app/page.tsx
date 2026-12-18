@@ -2,12 +2,14 @@ import Link from "next/link"
 import { Button } from "@snapremote/ui"
 import { ProductCard } from "../components/product-card"
 import { getCountry, listCategories, listProducts } from "../lib/catalog"
+import { listContent } from "../lib/content"
 import { getT } from "../lib/locale"
 
 export default async function Home() {
   const { locale, t } = await getT()
   const country = await getCountry(locale)
   let failed = false
+  const occasions = await listContent(country, locale, "occasion").catch(() => [])
   const [categories, featured] = await Promise.all([
     listCategories(country, locale).catch(() => ((failed = true), [])),
     listProducts(country, locale, { limit: 8 }).catch(() => ((failed = true), { products: [], total: 0 })),
@@ -21,6 +23,22 @@ export default async function Home() {
           <Link href="/onboarding">{t("shop.home.cta")}</Link>
         </Button>
       </section>
+      {occasions.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">{t("shop.occ.title")}</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {occasions.map((o) => (
+              <Link key={o.id} href={`/o/${o.slug}`} className="flex items-center gap-3 rounded-2xl bg-brand-50 p-4">
+                <span className="text-3xl" aria-hidden>{o.heroEmoji ?? ""}</span>
+                <span className="min-w-0">
+                  <span className="block break-words font-medium">{o.title}</span>
+                  {o.summary && <span className="block truncate text-xs text-ink-600">{o.summary}</span>}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       {failed && <p className="rounded-xl bg-surface-100 p-3 text-sm text-ink-600">{t("shop.catalog.error")}</p>}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">{t("shop.home.categories")}</h2>

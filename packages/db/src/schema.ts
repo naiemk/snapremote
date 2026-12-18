@@ -932,3 +932,46 @@ export const idempotencyKeys = pgTable(
   },
   (t) => [primaryKey({ columns: [t.scope, t.principalId, t.key] }), index("idempotency_keys_expires_idx").on(t.expiresAt)],
 );
+
+// ---- content: occasion landing pages and static content pages (SHOP-04) ----------------------------
+export const contentPages = pgTable(
+  "content_pages",
+  {
+    id: id(),
+    /** "occasion" (collection landing page) or "page" (static content). */
+    kind: text("kind").notNull(),
+    slug: text("slug").notNull(),
+    /** {en, sv, fa, tr} */
+    title: jsonb("title").notNull().default(sql`'{}'::jsonb`),
+    summary: jsonb("summary").notNull().default(sql`'{}'::jsonb`),
+    /** Plain text per locale; blank lines separate paragraphs. */
+    body: jsonb("body").notNull().default(sql`'{}'::jsonb`),
+    heroEmoji: text("hero_emoji"),
+    /** Empty = every country. */
+    countryCodes: text("country_codes").array().notNull().default(sql`'{}'::text[]`),
+    status: text("status").notNull().default("draft"),
+    /** Scheduled publishing: live when status = published and publish_at <= now < unpublish_at. */
+    publishAt: timestamp("publish_at", { withTimezone: true }),
+    unpublishAt: timestamp("unpublish_at", { withTimezone: true }),
+    /** "Order by" cut-off shown on occasion pages. */
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("content_pages_kind_slug_uq").on(t.kind, t.slug),
+    check("content_pages_kind_chk", sql`${t.kind} in ('occasion','page')`),
+    check("content_pages_status_chk", sql`${t.status} in ('draft','published')`),
+    check("content_pages_window_chk", sql`${t.unpublishAt} is null or ${t.publishAt} is null or ${t.unpublishAt} > ${t.publishAt}`),
+  ],
+);
+
+export const contentPageProducts = pgTable(
+  "content_page_products",
+  {
+    pageId: uuid("page_id").notNull().references(() => contentPages.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").notNull().references(() => products.id),
+    sort: integer("sort").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.productId] }), index("content_page_products_product_idx").on(t.productId)],
+);

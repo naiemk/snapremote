@@ -249,7 +249,7 @@ function pickLocale(trs: Row<typeof productTranslations>[], locale: Locale): { t
 
 const pickName = (n: LocText, locale: Locale): string => n[locale] ?? n.en ?? Object.values(n)[0] ?? "";
 
-async function publicDtos(db: DbExec, ids: string[], country: string, locale: Locale): Promise<PublicProduct[]> {
+export async function publicDtos(db: DbExec, ids: string[], country: string, locale: Locale): Promise<PublicProduct[]> {
   const b = await loadBundle(db, ids);
   const lists = await pricingLists(db, country);
   const cats = await db.select().from(categories).where(isNull(categories.archivedAt));
@@ -295,7 +295,7 @@ async function publicDtos(db: DbExec, ids: string[], country: string, locale: Lo
 }
 
 /** Visible = published, not archived, in an enabled country, available there, with an approved translation. */
-function visibleWhere(country: string): SQL {
+export function visibleWhere(country: string): SQL {
   return and(
     eq(products.status, "published"),
     isNull(products.archivedAt),
