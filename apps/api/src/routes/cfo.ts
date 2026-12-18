@@ -58,7 +58,7 @@ export const cfoRouteImpls: RouteImpl[] = [
       const inRange = and(gte(journalEntries.postedAt, from), lt(journalEntries.postedAt, end));
       const dayExpr = sql<string>`to_char(timezone('UTC', ${journalEntries.postedAt}), 'YYYY-MM-DD')`;
       /** Refunds of orphan captures (payment for an order that can no longer be paid) are not customer refunds. */
-      const orphanExpr = sql<boolean>`(${journalEntries.sourceType} = 'refund' and exists (select 1 from refunds rf where rf.id::text = ${journalEntries.sourceId} and (rf.idempotency_key like 'orphan:%' or rf.idempotency_key like '%:orphan:%')))`;
+      const orphanExpr = sql<boolean>`(${refunds.id} is not null and ${refunds.idempotencyKey} = ${refunds.paymentId}::text || ':orphan:' || ${refunds.paymentId}::text)`;
       const paidDay = sql<string>`to_char(timezone('UTC', ${payments.capturedAt}), 'YYYY-MM-DD')`;
 
       const lineRows = await c
@@ -74,6 +74,7 @@ export const cfoRouteImpls: RouteImpl[] = [
         .from(journalLines)
         .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, journalLines.accountId))
         .innerJoin(journalEntries, eq(journalEntries.id, journalLines.entryId))
+        .leftJoin(refunds, sql`${journalEntries.sourceType} = 'refund' and ${refunds.id}::text = ${journalEntries.sourceId}`)
         .where(inRange)
         .groupBy(dayExpr, journalLines.currency, ledgerAccounts.code, journalEntries.sourceType, orphanExpr);
 
