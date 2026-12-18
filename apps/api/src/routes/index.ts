@@ -33,6 +33,7 @@ import { reportRoutes } from "./reports.js";
 import { subscriptionRoutes } from "./subscriptions.js";
 import { walletRouteImpls } from "./wallet.js";
 import { cryptoRouteImpls } from "./crypto.js";
+import { finControlRouteImpls } from "./fincontrols.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -151,6 +152,7 @@ export const routeImpls: RouteImpl[] = [
   ...careRoutes,
   ...walletRouteImpls,
   ...cryptoRouteImpls,
+  ...finControlRouteImpls,
   ...subscriptionRoutes,
   ...alertRoutes,
   ...contentRoutes,

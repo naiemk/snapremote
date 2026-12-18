@@ -37,9 +37,12 @@ Deployed 2026-12-18 after #36; e2e 35 passed, 2 skipped (E2E_REQUIRE=1). After #
 - Proposals (#35): the concurrent-approve test does not force different payments; the cumulative care-cap test is satisfied by the early check.
 - DB roles: the app currently runs as the table owner, so append-only/no-delete triggers can be dropped by the app role. Hardening will split a migrate-owner role from a restricted app role.
 
+## Finance controls (m2/fin-controls)
+- Daily reconciliation, period close and manual journal entries (migration 0014_fin_controls; main's journal skips 0013, the merger renumbers). `reconcilePendingRefunds` was already scheduled every 5 min in the worker (stale TODO removed).
+- TODO: a real `ProcessorBalanceSource` (PayPal balances API); the default mirrors the ledger.
+
 ## Payments follow-ups (M1 review)
 - TODO: PAYMENT.CAPTURE.REVERSED/DENIED are audit-only (`payment.webhook_unapplied`). `payments` has no state column; add one plus a ledger reversal when disputes are scoped.
-- TODO: schedule `reconcilePendingRefunds` (apps/api/src/payments/service.ts) in the worker; refunds left `pending` by a provider timeout are only resumed by a same-key retry or a webhook until then.
 - TODO: the order state machine must call `postRevenueRecognition(tx, deliveryId)` when a delivery is delivered; refunds debit 4200 only after that entry exists.
 - Deploy: non-dev starts now require PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID (the fake rail is dev-only).
 ## M1 catalog

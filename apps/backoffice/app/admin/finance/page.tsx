@@ -21,7 +21,12 @@ export default async function Page() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t("bo.fin.title")}</h1>
-      <Link data-testid="cfo-daily-link" className="text-sm text-brand-700 underline" href="/admin/finance/daily">{t("bo.fin.daily.link")}</Link>
+      <div className="flex flex-wrap gap-4">
+        <Link data-testid="cfo-daily-link" className="text-sm text-brand-700 underline" href="/admin/finance/daily">{t("bo.fin.daily.link")}</Link>
+        <Link data-testid="fin-recon-link" className="text-sm text-brand-700 underline" href="/admin/finance/reconciliation">{t("bo.fin.recon.link")}</Link>
+        <Link data-testid="fin-period-link" className="text-sm text-brand-700 underline" href="/admin/finance/periods">{t("bo.fin.period.link")}</Link>
+        <Link data-testid="fin-manual-link" className="text-sm text-brand-700 underline" href="/admin/finance/manual-entries">{t("bo.fin.manual.link")}</Link>
+      </div>
       <p className="text-sm text-ink-600">{t("bo.fin.asOf")} {when(tb.asOf)}</p>
       {currencies.length === 0 && <p className="text-sm text-ink-600">{t("bo.fin.empty")}</p>}
       {currencies.map((cur) => {

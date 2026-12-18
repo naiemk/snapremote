@@ -1359,3 +1359,71 @@ export const cryptoInvoices = pgTable(
     check("crypto_invoices_amount_chk", sql`${t.amountMinor} > 0 and ${t.receivedMinor} >= 0 and ${t.creditedMinor} >= 0`),
   ],
 );
+
+// ---- finance controls: reconciliation runs, period close, manual journal entries (migration 0014) ----
+export const reconciliationRuns = pgTable(
+  "reconciliation_runs",
+  {
+    id: id(),
+    status: text("status").notNull(),
+    /** "cron" (worker) or "manual" (run_reconciliation). */
+    trigger: text("trigger").notNull().default("manual"),
+    /** Per-check results: [{ check, currency, expectedMinor, actualMinor, diffMinor, ok, detail }]. */
+    checks: jsonb("checks").notNull(),
+    mismatches: integer("mismatches").notNull().default(0),
+    startedBy: uuid("started_by"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("reconciliation_runs_idem_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    index("reconciliation_runs_created_idx").on(t.createdAt),
+    check("reconciliation_runs_status_chk", sql`${t.status} in ('ok','mismatch')`),
+  ],
+);
+
+/** Entries dated on or before the latest `period_end` cannot be inserted (trigger on journal_entries). Rows are never changed. */
+export const closedPeriods = pgTable(
+  "closed_periods",
+  {
+    id: id(),
+    periodEnd: date("period_end").notNull(),
+    note: text("note"),
+    closedBy: uuid("closed_by").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("closed_periods_end_uq").on(t.periodEnd), uniqueIndex("closed_periods_idem_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`)],
+);
+
+export const manualEntries = pgTable(
+  "manual_entries",
+  {
+    id: id(),
+    state: text("state").notNull().default("pending"),
+    currency: currency(),
+    memo: text("memo").notNull(),
+    /** [{ account, debitMinor?, creditMinor? }] as strings of integers. */
+    lines: jsonb("lines").notNull(),
+    totalMinor: money("total_minor"),
+    /** The principal that proposed it (user id, or the token id for an API token). */
+    proposedBy: uuid("proposed_by").notNull(),
+    /** The human owner of the proposer: the user itself, or the creator at the root of the token chain. The two-person rule compares against this. */
+    proposedByUser: uuid("proposed_by_user").notNull(),
+    approvedBy: uuid("approved_by"),
+    rejectedBy: uuid("rejected_by"),
+    entryId: uuid("entry_id").references(() => journalEntries.id),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("manual_entries_idem_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    index("manual_entries_state_idx").on(t.state, t.createdAt),
+    currencyChk("manual_entries", t.currency),
+    check("manual_entries_state_chk", sql`${t.state} in ('pending','posted','rejected')`),
+    check("manual_entries_total_chk", sql`${t.totalMinor} > 0`),
+    check("manual_entries_two_person_chk", sql`${t.approvedBy} is null or ${t.approvedBy} <> ${t.proposedByUser}`),
+    index("manual_entries_owner_idx").on(t.proposedByUser, t.createdAt),
+  ],
+);

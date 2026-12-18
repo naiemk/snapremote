@@ -237,8 +237,41 @@ async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
   }));
 }
 
+/** The latest reconciliation run: every failed check is a critical alert until a later run passes it. */
+async function reconciliation(db: Conn, now: string): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; stale: boolean; checks: { check: string; currency: string; expectedMinor: string; actualMinor: string; diffMinor: string; ok: boolean; detail?: unknown }[] }>(
+    db,
+    sql`select id, checks, created_at < ${now}::timestamptz - interval '26 hours' as stale from reconciliation_runs order by created_at desc, id desc limit 1`,
+  );
+  const run = rows[0];
+  const stale: Finding[] = !run || run.stale ? [{
+      rule: "reconciliation",
+      severity: "critical",
+      dedupKey: "reconciliation:stale",
+      entityType: "reconciliation_run",
+      entityId: run?.id ?? "none",
+      title: "No reconciliation run in the last 26 hours: the daily job is not running",
+      fingerprint: run?.id ?? "none",
+      detail: { latestRunId: run?.id ?? null },
+    }] : [];
+  if (!run) return stale;
+  // A stale run's failed checks stay open: the mismatch has not been shown to be fixed.
+  return stale.concat(run.checks
+    .filter((c) => !c.ok)
+    .map((c) => ({
+      rule: "reconciliation" as const,
+      severity: "critical" as const,
+      dedupKey: `reconciliation:${c.check}:${c.currency}`,
+      entityType: "reconciliation_run",
+      entityId: run.id,
+      title: `Reconciliation ${c.check} for ${c.currency} is off by ${c.diffMinor} minor units`,
+      fingerprint: String(c.diffMinor),
+      detail: { check: c.check, currency: c.currency, expectedMinor: c.expectedMinor, actualMinor: c.actualMinor, differenceMinor: c.diffMinor, runId: run.id },
+    })));
+}
+
 export const EVALUATED_RULES: readonly AlertRule[] = [
-  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long",
+  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation",
 ];
 
 type RuleFn = (db: Conn, now: string, t: AlertThresholds) => Promise<Finding[]>;
@@ -251,6 +284,7 @@ const RULE_FNS: Record<AlertRule, RuleFn> = {
   crypto_payment_anomaly: (db, n) => cryptoPaymentAnomaly(db, n),
   trial_balance: (db, _n, t) => trialBalance(db, t),
   care_open_too_long: careOpenTooLong,
+  reconciliation: (db, n) => reconciliation(db, n),
 };
 
 /** Runs one rule inside a savepoint when the handle is a transaction, so a failing query cannot poison the others. */

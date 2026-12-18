@@ -14,6 +14,9 @@ const EXPONENTS: Record<string, number> = {
   USD: 2, CAD: 2, SEK: 2, AED: 2, TRY: 2, EUR: 2, GBP: 2, IRR: 0, JPY: 0,
 };
 
+/** Currencies the platform can book (the keys of the exponent table). */
+export const SUPPORTED_CURRENCIES: readonly Currency[] = Object.keys(EXPONENTS);
+
 export function exponent(currency: Currency): number {
   return EXPONENTS[currency] ?? 2;
 }
