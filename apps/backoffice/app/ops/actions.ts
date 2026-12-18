@@ -1,6 +1,8 @@
 "use server"
 import { revalidatePath } from "next/cache"
-import { apiJson } from "../../lib/session"
+import { fromDecimalString } from "@snapremote/money"
+import { ApiError, apiJson } from "../../lib/session"
+import { getT } from "../../lib/locale"
 import { enc, run } from "../../lib/action"
 import type { ActionResult } from "../../components/action-form"
 
@@ -46,5 +48,28 @@ export async function cancelOrder(_: ActionResult, fd: FormData) {
     await apiJson("POST", `/v1/ops/orders/${enc(fd, "orderId")}/cancel`, { reason: s(fd, "reason") })
     done(s(fd, "orderId"))
     revalidatePath("/ops")
+  })
+}
+
+export async function refundPayment(_: ActionResult, fd: FormData) {
+  const t = await getT()
+  return run(async () => {
+    const currency = s(fd, "currency")
+    let minor: bigint
+    try {
+      minor = fromDecimalString(s(fd, "amount"), currency).amountMinor
+    } catch {
+      throw new ApiError(400, t.t("bo.ops.refundBadAmount"), "invalid_amount")
+    }
+    if (minor <= 0n || minor > BigInt(Number.MAX_SAFE_INTEGER)) throw new ApiError(400, t.t("bo.ops.refundBadAmount"), "invalid_amount")
+    const deliveryId = s(fd, "deliveryId")
+    const r = await apiJson<{ replayed: boolean }>(
+      "POST",
+      `/v1/payments/${enc(fd, "paymentId")}/refunds`,
+      { amountMinor: Number(minor), reason: s(fd, "reason"), ...(deliveryId ? { deliveryId } : {}) },
+      { "idempotency-key": s(fd, "idempotencyKey") },
+    )
+    done(s(fd, "orderId"))
+    return t.t(r.replayed ? "bo.ops.refundReplayed" : "bo.ops.refundDone")
   })
 }

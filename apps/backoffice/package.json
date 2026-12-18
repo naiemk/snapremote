@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@snapremote/i18n": "workspace:*",
+    "@snapremote/money": "workspace:*",
     "@snapremote/schemas": "workspace:*",
     "@snapremote/ui": "workspace:*",
     "lucide-react": "^0.545.0",
