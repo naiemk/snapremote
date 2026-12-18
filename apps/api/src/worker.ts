@@ -5,6 +5,7 @@ import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
 import { getRails } from "./payments/rails.js";
 import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
+import { runReconciliation } from "./finance/reconcile.js";
 import { evaluateAlerts } from "./alerts/engine.js";
 import { reconcileCancelRefunds } from "./orders/service.js";
 import { expirePromoCredits } from "./wallet/service.js";
@@ -17,6 +18,7 @@ export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
 export const SUBSCRIPTIONS_CYCLE_QUEUE = "subscriptions-cycle";
 export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
 export const CRYPTO_POLL_QUEUE = "crypto-invoice-poll";
+export const FIN_RECONCILE_QUEUE = "fin-reconcile";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
@@ -55,6 +57,14 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (review > 0) log.warn({ needsReview: review, pendingRefunds: r.needsReview, cancelRefunds: c.needsReview, orphanCaptures: o.needsReview }, "refund reconcile: rows need manual review");
   });
   await boss.schedule(REFUND_RECONCILE_QUEUE, "*/5 * * * *");
+  // Daily financial reconciliation (wallets vs ledger, processor vs ledger, trial balance); a mismatch raises a critical alert.
+  await boss.createQueue(FIN_RECONCILE_QUEUE);
+  await boss.work(FIN_RECONCILE_QUEUE, async () => {
+    const { run } = await runReconciliation(db, { trigger: "cron", actor: null });
+    await evaluateAlerts(db, { force: true, log });
+    log.info({ runId: run.id, status: run.status, mismatches: run.mismatches }, "reconciliation run");
+  });
+  await boss.schedule(FIN_RECONCILE_QUEUE, "15 3 * * *");
   // Recurring orders: each cycle's order is created through checkout 3 days before delivery. Idempotent per (subscription, date).
   await boss.createQueue(SUBSCRIPTIONS_CYCLE_QUEUE);
   await boss.work(SUBSCRIPTIONS_CYCLE_QUEUE, async () => {

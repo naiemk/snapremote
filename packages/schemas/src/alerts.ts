@@ -6,7 +6,7 @@ const iso = z.string().datetime();
 /** Sent as the Idempotency-Key header over REST. Required. */
 const idempotencyKey = z.string().min(8).max(128);
 
-export const ALERT_RULES = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long"] as const;
+export const ALERT_RULES = ["order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation"] as const;
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;
 export const ALERT_SEVERITIES = ["info", "warn", "critical"] as const;
