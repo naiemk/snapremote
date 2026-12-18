@@ -118,6 +118,7 @@ function Cart({ locale }: { locale: Locale }) {
                     {!d.windowId && <option value="" disabled />}
                     {windows.map((w) => <option key={w.id} value={w.id}>{w.label} ({w.startsAt.slice(0, 5)}-{w.endsAt.slice(0, 5)})</option>)}
                   </select>
+                <span className="mt-1 block text-xs text-ink-600" data-testid="window-note">{t("buy.cart.windowNote")}</span>
                 </label>
               )}
               <GiftField key={d.giftMessage ?? ""} label={t("buy.cart.gift")} initial={d.giftMessage ?? ""} onSave={(v) => edit({ giftMessage: v || null })} />
