@@ -6,7 +6,6 @@ import type { DeliveryWindowDto, RecipientDto } from "@snapremote/schemas"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
-import { candidateDates } from "../../lib/dates"
 import { AuthGate } from "./auth-gate"
 import { errorText, field, okText } from "./styles"
 
@@ -60,7 +59,7 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
       let delivery = cart.deliveries.find((d) => d.recipientId === r.id)
       if (!delivery) {
         const check = await api.serviceArea(addr.id)
-        const date = candidateDates(check.deliveryDays, new Date())[0]
+        const date = check.orderableDates[0]
         if (!date) return setMsg({ ok: false, text: t("buy.add.noDates") })
         cart = await api.addDelivery({ recipientId: r.id, addressId: addr.id, deliveryDate: date, windowId: windowId || (check.deliveryWindows[0]?.id ?? null) })
         delivery = cart.deliveries.find((d) => d.recipientId === r.id)

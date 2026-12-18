@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "./money"
-import { candidateDates } from "./dates"
 
 describe("formatMinor", () => {
   it("formats integer cents per locale", () => {
@@ -23,20 +22,6 @@ describe("free delivery copy", () => {
     expect(thresholdPercent(0, 5000)).toBe(0)
     expect(thresholdPercent(5000, 0)).toBe(100)
     expect(thresholdPercent(100, null)).toBe(0)
-  })
-})
-
-describe("candidateDates", () => {
-  const days = [{ weekday: 5, cutoffTime: "12:00", leadDays: 2, active: true }, { weekday: 2, cutoffTime: "12:00", leadDays: 0, active: false }]
-  it("returns active weekdays past lead time", () => {
-    // Mon 2026-01-05: Friday is the 9th
-    const r = candidateDates(days, new Date("2026-01-05T08:00:00Z"), 14)
-    expect(r).toEqual(["2026-01-09", "2026-01-16"])
-  })
-  it("skips same-day when cutoff passed", () => {
-    const d = [{ weekday: 1, cutoffTime: "12:00", leadDays: 0, active: true }]
-    expect(candidateDates(d, new Date("2026-01-05T13:00:00Z"), 7)).toEqual(["2026-01-12"])
-    expect(candidateDates(d, new Date("2026-01-05T08:00:00Z"), 7)[0]).toBe("2026-01-05")
   })
 })
 

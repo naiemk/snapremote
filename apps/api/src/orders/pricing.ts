@@ -5,6 +5,7 @@ import { ADDRESS_FORMS, type DeliveryCountry } from "@snapremote/schemas";
 import { ApiError } from "../errors.js";
 import { pricingLists } from "../routes/catalog.js";
 import { assertEnabled, serviceCheck } from "../routes/recipients.js";
+import { earliestDate } from "./orderable.js";
 
 // ---- delivery fee and free-delivery threshold -----------------------------------------------------------
 export interface DeliveryPricing {
@@ -98,13 +99,6 @@ export interface DeliveryTarget {
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
-/** Local calendar date and "HH:MM" in a timezone. */
-export function localNow(timezone: string, now = new Date()): { date: string; time: string } {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
-  const g = (t: string) => parts.find((p) => p.type === t)!.value;
-  return { date: `${g("year")}-${g("month")}-${g("day")}`, time: `${g("hour")}:${g("minute")}` };
-}
-
 /**
  * Everything that must hold for one cart delivery, re-checked at quote and order time:
  * owned recipient and address, country enabled (the IR kill switch), address in an active service area,
@@ -133,10 +127,8 @@ export async function validateDeliveryTarget(
   const day = sc.deliveryDays.find((x) => x.weekday === target.getUTCDay());
   if (!day) throw new ApiError(409, "invalid_delivery_date", "We do not deliver to this area on that day");
   const [area] = await db.select().from(serviceAreas).where(eq(serviceAreas.id, sc.area.id)).limit(1);
-  const local = localNow(area!.timezone, now);
-  const [ly, lm, ld] = local.date.split("-").map(Number);
-  const earliest = new Date(Date.UTC(ly!, lm! - 1, ld!) + (day.leadDays + (local.time >= day.cutoffTime ? 1 : 0)) * 86400000);
-  if (t.deliveryDate < ymd(earliest)) throw new ApiError(409, "invalid_delivery_date", `The earliest delivery date for this area is ${ymd(earliest)}`);
+  const earliest = earliestDate(day, area!.timezone, now);
+  if (t.deliveryDate < earliest) throw new ApiError(409, "invalid_delivery_date", `The earliest delivery date for this area is ${earliest}`);
 
   const wins = await db.select().from(deliveryWindows).where(and(eq(deliveryWindows.serviceAreaId, sc.area.id), eq(deliveryWindows.active, true)));
   let windowId: string | null = null;
