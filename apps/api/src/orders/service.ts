@@ -396,10 +396,21 @@ async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ ord
 
 /** Refunds a cancelled delivery to the original payment. No payment (never paid) means nothing to refund. */
 const CANCEL_ALLOCATED = "delivery.cancel_refund_allocated";
+const CANCEL_SHORT = "delivery.cancel_refund_short";
 
 async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: Principal | null, reason: string): Promise<bigint> {
   const { orderId, amount } = await deliveryRefundable(db, deliveryId);
-  if (amount <= 0n) return 0n;
+  const mark = async (shortMinor: bigint) => {
+    const [m] = await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.action, CANCEL_ALLOCATED), eq(auditLog.entityId, deliveryId))).limit(1);
+    if (m) return;
+    await recordAudit(db, { actor, system: true, action: CANCEL_ALLOCATED, entityType: "delivery", entityId: deliveryId, after: { orderId, shortMinor: shortMinor.toString() } });
+    // The order's payments had no room left for the whole cancel amount: a human must settle the rest.
+    if (shortMinor > 0n) await recordAudit(db, { actor, system: true, action: CANCEL_SHORT, entityType: "delivery", entityId: deliveryId, after: { orderId, shortMinor: shortMinor.toString() } });
+  };
+  if (amount <= 0n) {
+    await mark(0n);
+    return 0n;
+  }
   // Spread over every payment with room (card first, wallet last): a split-paid order goes back to each source.
   return refundAcrossPayments(db, rails, {
     orderId,
@@ -409,10 +420,7 @@ async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: 
     deliveryId,
     actor,
     // Marker: every payment's share has a refund row. Without it a cancelled delivery is re-driven (crash after the first refund).
-    onAllocated: async () => {
-      const [m] = await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.action, CANCEL_ALLOCATED), eq(auditLog.entityId, deliveryId))).limit(1);
-      if (!m) await recordAudit(db, { actor, system: true, action: CANCEL_ALLOCATED, entityType: "delivery", entityId: deliveryId, after: { orderId } });
-    },
+    onAllocated: mark,
     onCreated: (tx, r, paymentId) => recordAudit(tx, { actor, action: "payment.refund", entityType: "payment", entityId: paymentId, after: { refundId: r.id, amountMinor: r.amountMinor.toString(), deliveryId, reason } }),
   });
 }
@@ -497,6 +505,12 @@ async function declinedCancelRefunds(db: DbExec): Promise<number> {
   return r?.n ?? 0;
 }
 
+/** Cancelled deliveries whose payments had no room for the full cancel refund: needs a human. */
+async function shortCancelRefunds(db: DbExec): Promise<number> {
+  const [r] = await db.select({ n: sql<number>`count(distinct ${auditLog.entityId})::int` }).from(auditLog).where(eq(auditLog.action, CANCEL_SHORT));
+  return r?.n ?? 0;
+}
+
 /** Cron sweep: refund cancelled deliveries of paid orders that never got their refund row. */
 export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { olderThanMs?: number; log?: { warn: (o: object, m: string) => void } } = {}): Promise<{ checked: number; refunded: number; needsReview: number }> {
   const ids = await unrefundedCancelled(db, null, opts.olderThanMs ?? 10 * 60 * 1000);
@@ -510,7 +524,7 @@ export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { older
       opts.log?.warn({ deliveryId: id, err: (e as Error).message }, "orders: cancel refund still failing");
     }
   }
-  return { checked: ids.length, refunded, needsReview: needsReview + (await declinedCancelRefunds(db)) };
+  return { checked: ids.length, refunded, needsReview: needsReview + (await declinedCancelRefunds(db)) + (await shortCancelRefunds(db)) };
 }
 
 /** The buyer's own unpaid order: reuses its open payment intent or starts one, and returns where to approve it. */

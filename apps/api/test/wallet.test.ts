@@ -476,13 +476,35 @@ describe.skipIf(!available)("wallet and credits", () => {
 
   it("a declined card refund still refunds the wallet share and is flagged for review", async () => {
     const p = await splitPaid();
+    const before = (await reconcileCancelRefunds(db as never, rails, { olderThanMs: 1 })).needsReview;
     fake.failNext("refund", new RailError("declined", "no"));
     const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, { reason: "x" });
     expect(c.statusCode).toBe(402);
     expect(await refundRows(p.order.id)).toEqual([{ rail: "fake", a: p.total - 1000, state: "failed" }, { rail: "wallet", a: 1000, state: "succeeded" }]);
     const r = await reconcileCancelRefunds(db as never, rails, { olderThanMs: 1 });
-    expect(r.needsReview).toBeGreaterThanOrEqual(1);
+    expect(r.needsReview).toBe(before + 1);
     expect((await walletOf(p.h)).balanceMinor).toBe(1000);
+  });
+
+  it("a cancel whose payments have no room left is marked once, flagged short, and not re-driven", async () => {
+    const p = await splitPaid();
+    const before = (await reconcileCancelRefunds(db as never, rails, { olderThanMs: 1 })).needsReview;
+    // An order-level care refund already used the card's room.
+    const card = await one<{ id: string }>(sql`select id from payments where order_id = ${p.order.id} and rail = 'fake'`);
+    await refundPayment(db as never, rails, { paymentId: card.id, amountMinor: BigInt(p.total - 1000), reason: "care", idempotencyKey: `care-test:${card.id}` });
+    const c = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, { reason: "x" });
+    expect(c.statusCode, c.body).toBe(200);
+    expect(await markers(p.order.id)).toBe(1);
+    const shorts = async () => (await one<{ n: number }>(sql`select count(*)::int as n from audit_log where action = 'delivery.cancel_refund_short' and entity_id in (select id::text from deliveries where order_id = ${p.order.id})`)).n;
+    expect(await shorts()).toBe(1);
+    const n = (await refundRows(p.order.id)).length;
+    await db.execute(sql`update deliveries set updated_at = now() - interval '1 hour' where order_id = ${p.order.id}`);
+    const r = await reconcileCancelRefunds(db as never, rails, { olderThanMs: 1 });
+    expect(r.needsReview).toBe(before + 1);
+    expect(await refundRows(p.order.id)).toHaveLength(n);
+    expect(await markers(p.order.id)).toBe(1);
+    expect(await shorts()).toBe(1);
+    await expectInvariant();
   });
 
   it("crash after the first refund: reconcile creates the missing wallet refund once", async () => {

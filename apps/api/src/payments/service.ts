@@ -350,10 +350,18 @@ async function promoShareOfRefund(tx: Tx, refund: RefundRow): Promise<{ expiresA
 export async function refundAcrossPayments(
   db: Db,
   rails: Rails,
-  a: { orderId: string; amountMinor: bigint; keyBase: string; reason: string; deliveryId?: string | null; actor?: Principal | null; onCreated?: (tx: Tx, refund: RefundRow, paymentId: string) => Promise<void>; onAllocated?: () => Promise<void> },
+  a: { orderId: string; amountMinor: bigint; keyBase: string; reason: string; deliveryId?: string | null; actor?: Principal | null; onCreated?: (tx: Tx, refund: RefundRow, paymentId: string) => Promise<void>; onAllocated?: (shortMinor: bigint) => Promise<void> },
 ): Promise<bigint> {
-  if (a.amountMinor <= 0n) return 0n;
+  if (a.amountMinor <= 0n) {
+    await a.onAllocated?.(0n);
+    return 0n;
+  }
   const pays = await db.select().from(payments).where(eq(payments.orderId, a.orderId)).orderBy(asc(payments.createdAt));
+  // Never paid: nothing to refund and no shortfall (a late capture is refunded by the orphan-capture path).
+  if (pays.length === 0) {
+    await a.onAllocated?.(0n);
+    return 0n;
+  }
   const ordered = [...pays.filter((p) => p.rail !== "wallet"), ...pays.filter((p) => p.rail === "wallet")];
   let remaining = a.amountMinor;
   let refunded = 0n;
@@ -380,9 +388,10 @@ export async function refundAcrossPayments(
       firstError ??= e;
     }
   }
-  if (a.onAllocated && remaining <= 0n && allocatedKeys.length > 0) {
-    const [have] = await db.select({ n: sql<number>`count(*)::int` }).from(refunds).where(inArray(refunds.idempotencyKey, allocatedKeys));
-    if ((have?.n ?? 0) === allocatedKeys.length) await a.onAllocated();
+  // Every share has a row. `remaining > 0` means the payments had no more room (e.g. a care refund used it): the caller flags that shortfall.
+  if (a.onAllocated) {
+    const [have] = allocatedKeys.length > 0 ? await db.select({ n: sql<number>`count(*)::int` }).from(refunds).where(inArray(refunds.idempotencyKey, allocatedKeys)) : [{ n: 0 }];
+    if ((have?.n ?? 0) === allocatedKeys.length) await a.onAllocated(remaining > 0n ? remaining : 0n);
   }
   if (firstError !== undefined) throw firstError;
   return refunded;
