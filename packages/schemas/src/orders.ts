@@ -437,3 +437,32 @@ export const trackingSchema = z.object({
   deliveredAt: iso.nullable(),
 });
 export const getTrackingRoute = defineRoute({ name: "get_tracking", method: "GET", path: "/v1/tracking/:token", input: z.object({ token: z.string().min(16).max(100) }), output: trackingSchema, scope: "public" });
+
+// ---- unpaid-order expiry ---------------------------------------------------------------------------------------
+export const orderExpirySettingsSchema = z.object({ unpaidOrderTtlHours: z.number().int().min(1).max(24 * 90) });
+export type OrderExpirySettings = z.infer<typeof orderExpirySettingsSchema>;
+
+export const getOrderExpirySettingsRoute = defineRoute({
+  name: "get_order_expiry_settings",
+  method: "GET",
+  path: "/v1/admin/orders/expiry-settings",
+  input: z.object({}),
+  output: orderExpirySettingsSchema,
+  scope: "orders:read",
+});
+export const updateOrderExpirySettingsRoute = defineRoute({
+  name: "update_order_expiry_settings",
+  method: "PUT",
+  path: "/v1/admin/orders/expiry-settings",
+  input: orderExpirySettingsSchema.extend({ reason: z.string().trim().min(3).max(500) }),
+  output: orderExpirySettingsSchema,
+  scope: "countries:write",
+});
+export const runOrderExpirySweepRoute = defineRoute({
+  name: "run_order_expiry_sweep",
+  method: "POST",
+  path: "/v1/admin/orders/expiry-sweep",
+  input: z.object({}),
+  output: z.object({ expired: z.number().int().nonnegative(), ttlHours: z.number().int() }),
+  scope: "orders:write",
+});

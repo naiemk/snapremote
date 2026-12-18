@@ -5,6 +5,9 @@ import {
   createOrderRoute,
   createTrackingLinkRoute,
   getDeliveryPricingRoute,
+  getOrderExpirySettingsRoute,
+  runOrderExpirySweepRoute,
+  updateOrderExpirySettingsRoute,
   getOpsOrderRoute,
   getOrderRoute,
   getTrackingRoute,
@@ -23,6 +26,7 @@ import { recordAudit } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { DEFAULT_DELIVERY_PRICING, DELIVERY_PRICING_KEY, loadPricingMap, pricingFor, type DeliveryPricing } from "../orders/pricing.js";
+import { loadOrderExpirySettings, ORDER_EXPIRY_KEY, saveOrderExpirySettings, sweepExpiredOrders } from "../orders/expiry.js";
 import { cancelOrder, createOrder, createQuote, hashTrackingToken, latestIntent, newTrackingToken, orderDto, orderSummary, ownOrder, payOrder, refundedTotal } from "../orders/service.js";
 import { capturePayment } from "../payments/service.js";
 import { getRails } from "../payments/rails.js";
@@ -230,6 +234,36 @@ export const orderRoutes: RouteImpl[] = [
       return { order: await orderDto(db, input.id), refundedMinor: num(out.refundedMinor) };
     },
     audit: { manual: true, action: "order.ops_cancel", entityType: "order", entityId: (i) => i.id },
+  }),
+
+  // ---- admin: unpaid-order expiry --------------------------------------------------------------------------
+  implement(getOrderExpirySettingsRoute, { tags: ["orders"], handler: async ({ db }) => loadOrderExpirySettings(db) }),
+
+  implement(updateOrderExpirySettingsRoute, {
+    tags: ["orders"],
+    handler: async ({ db, input }) => {
+      const next = { unpaidOrderTtlHours: input.unpaidOrderTtlHours };
+      await saveOrderExpirySettings(db, next);
+      return next;
+    },
+    audit: {
+      action: "orders.expiry_settings_update",
+      entityType: "settings",
+      entityId: () => ORDER_EXPIRY_KEY,
+      before: async ({ db }) => loadOrderExpirySettings(db),
+      after: (o, i) => ({ ...o, reason: i.reason }),
+    },
+  }),
+
+  implement(runOrderExpirySweepRoute, {
+    tags: ["orders"],
+    handler: async ({ db, principal }) => {
+      const out = await sweepExpiredOrders(db as unknown as Db);
+      // Per-order audit rows are written by the sweep; this one records who triggered it.
+      if (out.expired > 0) await recordAudit(db, { actor: principal, action: "orders.expiry_sweep", entityType: "settings", entityId: ORDER_EXPIRY_KEY, after: out });
+      return out;
+    },
+    audit: { manual: true, action: "orders.expiry_sweep", entityType: "settings", entityId: () => ORDER_EXPIRY_KEY },
   }),
 
   // ---- admin: delivery pricing ----------------------------------------------------------------------------
