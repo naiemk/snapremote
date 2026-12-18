@@ -9,4 +9,5 @@ export default {
   outputFileTracingRoot: path.join(here, "../../"),
   transpilePackages: ["@snapremote/ui", "@snapremote/i18n"],
   poweredByHeader: false,
+  experimental: { serverActions: { bodySizeLimit: "12mb" } },
 }

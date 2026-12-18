@@ -1,28 +1,14 @@
 import "server-only"
 
-/**
- * Server-side API client for the back office. Staff sign-in UI is not built yet, so calls carry a
- * service token from BACKOFFICE_API_TOKEN (scopes: notifications:*, areas:read, countries:read).
- * This is the only module that reads the token. Replace it when staff sessions land.
- * Do not expose mutations of money/availability through server actions while the token is shared.
- */
+import { apiJson } from "./session"
+
+/** Kept for callers; auth is the staff session (or the DEV_MODE token) resolved in lib/session.ts. */
 export function apiConfigured(): boolean {
-  return Boolean((process.env.INTERNAL_API_URL ?? process.env.API_URL) && process.env.BACKOFFICE_API_TOKEN)
+  return true
 }
 
 export async function apiFetch<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const base = (process.env.INTERNAL_API_URL ?? process.env.API_URL ?? "").replace(/\/$/, "")
-  const token = process.env.BACKOFFICE_API_TOKEN
-  if (!base || !token) throw new Error("API_URL and BACKOFFICE_API_TOKEN must be set")
-  const method = init.method ?? "GET"
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: init.body !== undefined ? JSON.stringify(init.body) : method === "POST" ? "{}" : undefined,
-    cache: "no-store",
-  })
-  if (!res.ok) throw new Error(`API ${res.status} ${path}`)
-  return (await res.json()) as T
+  return apiJson<T>(init.method ?? "GET", path, init.body)
 }
 
 export interface OutboxItem {

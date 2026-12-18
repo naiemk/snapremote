@@ -1,30 +1,29 @@
 import type { MessageKey } from "@snapremote/i18n"
 
 export type Area = "admin" | "ops"
-export type AreaItem = { slug: string; label: MessageKey; icon: string }
+export type AreaItem = { slug: string; label: MessageKey; icon: string; scopes?: string[] }
 
-export const AREAS: Record<Area, { title: MessageKey; items: AreaItem[] }> = {
+/** Entry scopes per area (any-of) and nav items. Items without scopes are visible to anyone in the area. */
+export const AREAS: Record<Area, { title: MessageKey; enter: string[]; items: AreaItem[] }> = {
   admin: {
     title: "bo.admin.title",
+    enter: ["catalog:read", "areas:read", "countries:read", "pricing:read", "staff:manage"],
     items: [
       { slug: "", label: "bo.admin.dashboard", icon: "dashboard" },
-      { slug: "catalog", label: "bo.admin.catalog", icon: "catalog" },
-      { slug: "pricing", label: "bo.admin.pricing", icon: "pricing" },
-      { slug: "countries", label: "bo.admin.countries", icon: "countries" },
-      { slug: "staff", label: "bo.admin.staff", icon: "staff" },
-      { slug: "finance", label: "bo.admin.finance", icon: "finance" },
-      { slug: "alerts", label: "bo.admin.alerts", icon: "alerts" },
-      { slug: "settings", label: "bo.admin.settings", icon: "settings" },
+      { slug: "catalog", label: "bo.admin.catalog", icon: "catalog", scopes: ["catalog:read"] },
+      { slug: "pricing", label: "bo.admin.pricing", icon: "pricing", scopes: ["catalog:read"] },
+      { slug: "areas", label: "bo.admin.areas", icon: "areas", scopes: ["areas:read"] },
+      { slug: "staff", label: "bo.admin.staff", icon: "staff", scopes: ["staff:manage"] },
+      { slug: "settings", label: "bo.admin.settings", icon: "settings", scopes: ["countries:read"] },
     ],
   },
   ops: {
     title: "bo.ops.title",
+    enter: ["fulfillment:read", "orders:read"],
     items: [
-      { slug: "", label: "bo.ops.orders", icon: "orders" },
-      { slug: "fulfilment", label: "bo.ops.fulfilment", icon: "fulfilment" },
-      { slug: "substitutions", label: "bo.ops.substitutions", icon: "substitutions" },
-      { slug: "notifications", label: "bo.ops.notifications", icon: "notifications" },
-      { slug: "support", label: "bo.ops.support", icon: "support" },
+      { slug: "", label: "bo.ops.orders", icon: "orders", scopes: ["fulfillment:read"] },
+      { slug: "orders", label: "bo.ops.orderList", icon: "fulfilment", scopes: ["orders:read"] },
+      { slug: "notifications", label: "bo.ops.notifications", icon: "notifications", scopes: ["notifications:read"] },
     ],
   },
 }

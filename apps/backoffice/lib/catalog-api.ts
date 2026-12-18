@@ -1,7 +1,7 @@
-/**
- * The only place the backoffice talks to the catalog API. It authenticates with a static
- * staff token for now; swap `authHeaders()` for the signed-in session when staff sign-in lands.
- */
+import "server-only"
+import { ApiError, apiJson } from "./session"
+
+/** The only place the backoffice talks to the catalog API. Calls carry the signed-in staff session. */
 export type Locale = "en" | "sv" | "fa" | "tr"
 export const LOCALES: Locale[] = ["en", "sv", "fa", "tr"]
 export type LText = Partial<Record<Locale, string>>
@@ -44,29 +44,17 @@ export class CatalogApiError extends Error {
   }
 }
 
-const base = () => (process.env.INTERNAL_API_URL ?? process.env.API_URL ?? "http://localhost:3000").replace(/\/$/, "")
 export const publicApiBase = () => (process.env.PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? "").replace(/\/$/, "")
-export const hasToken = () => Boolean(process.env.BACKOFFICE_API_TOKEN)
-
-function authHeaders(): Record<string, string> {
-  const token = process.env.BACKOFFICE_API_TOKEN
-  if (!token) throw new CatalogApiError(401, "BACKOFFICE_API_TOKEN is not set")
-  return { authorization: `Bearer ${token}` }
-}
+/** Kept for callers: the session (or the DEV_MODE token) is resolved per request in lib/session.ts. */
+export const hasToken = () => true
 
 async function send<T>(method: string, path: string, body?: BodyInit | object): Promise<T> {
-  const isForm = body instanceof FormData
-  const res = await fetch(`${base()}${path}`, {
-    method,
-    headers: { ...authHeaders(), ...(body && !isForm ? { "content-type": "application/json" } : {}) },
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-    cache: "no-store",
-  })
-  if (!res.ok) {
-    const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string }
-    throw new CatalogApiError(res.status, p.detail ?? p.title ?? `API error ${res.status}`)
+  try {
+    return await apiJson<T>(method, path, body)
+  } catch (e) {
+    if (e instanceof ApiError) throw new CatalogApiError(e.status, e.message)
+    throw e
   }
-  return (await res.json()) as T
 }
 
 export const api = {

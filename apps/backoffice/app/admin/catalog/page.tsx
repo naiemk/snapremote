@@ -1,11 +1,13 @@
 import Link from "next/link"
 import { Badge, Button, Card, Input } from "@snapremote/ui"
 import { CatalogApiError, api, hasToken, publicApiBase, type ProductSummary } from "../../../lib/catalog-api"
+import { can, requireScope } from "../../../lib/auth"
 import { getT } from "../../../lib/locale"
 
 const money = (m: ProductSummary["priceFrom"]) => (m ? `${(m.amountMinor / 100).toFixed(2)} ${m.currency}` : "-")
 
 export default async function CatalogPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
+  const staff = await requireScope("catalog:read")
   const sp = await searchParams
   const { locale, t } = await getT()
   let rows: ProductSummary[] = []
@@ -21,6 +23,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t("bo.catalog.title")}</h1>
+        {can(staff, "catalog:write") && <Link href="/admin/catalog/new" className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm text-white">{t("bo.catalog.new")}</Link>}
       </div>
       <form className="flex flex-wrap gap-2">
         <Input name="q" defaultValue={sp.q} placeholder={t("bo.catalog.search")} className="w-64" />
