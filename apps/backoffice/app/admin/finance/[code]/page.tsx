@@ -22,11 +22,21 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { t } = await getT()
   const { code } = await params
   const { currency } = await searchParams
+  const LIMIT = 500
   const cur = /^[A-Z]{3}$/.test(currency ?? "") ? currency! : "USD"
   if (!/^\d{4}$/.test(code)) notFound()
+  // The API returns oldest first and cuts at `limit`, so page forward until the newest lines are in view.
+  let from = new Date(Date.now() - 90 * 86_400_000).toISOString()
   let st: Statement
+  let paged = false
   try {
-    st = await apiJson<Statement>("GET", `/v1/ledger/accounts/${code}/statement?currency=${cur}&limit=200`)
+    for (let i = 0; ; i++) {
+      st = await apiJson<Statement>("GET", `/v1/ledger/accounts/${code}/statement?currency=${cur}&from=${encodeURIComponent(from)}&limit=${LIMIT}`)
+      const last = st.lines[st.lines.length - 1]
+      if (st.lines.length < LIMIT || !last || last.postedAt === from || i >= 20) break
+      from = last.postedAt
+      paged = true
+    }
   } catch (e) {
     if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound()
     throw e
@@ -36,6 +46,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <Link href="/admin/finance" className="text-sm text-brand-700 underline">{t("bo.fin.back")}</Link>
       <h1 className="text-xl font-semibold">{t("bo.fin.statement")}: {st.code} {st.name} ({st.currency})</h1>
       <p className="text-sm text-ink-600">{t("bo.fin.opening")}: {money(st.openingMinor, st.currency)} · {t("bo.fin.closing")}: <span data-testid="closing">{money(st.closingMinor, st.currency)}</span></p>
+      <p className="text-xs text-ink-600">{t("bo.fin.window")}</p>
+      {paged && <p role="status" data-testid="truncated" className="text-sm text-amber-700">{t("bo.fin.truncated")}</p>}
       <Card>
         <CardContent className="overflow-x-auto py-2">
           <Table>
@@ -50,8 +62,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               </TableRow>
             </TableHeader>
             <TableBody>
-              {st.lines.map((l, i) => (
-                <TableRow key={`${l.entryId}-${i}`}>
+              {[...st.lines].reverse().map((l, i) => (
+                <TableRow key={`${l.entryId}-${i}`} data-source-id={l.sourceId}>
                   <TableCell>{when(l.postedAt)}</TableCell>
                   <TableCell>{l.sourceType}</TableCell>
                   <TableCell>{l.memo ?? "-"}</TableCell>

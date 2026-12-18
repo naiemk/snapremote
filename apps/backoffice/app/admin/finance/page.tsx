@@ -32,7 +32,7 @@ export default async function Page() {
               <CardTitle className="flex items-center gap-2">
                 {cur}
                 {tot && (
-                  <Badge data-testid="tb-badge" className={tot.balanced ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
+                  <Badge data-testid="tb-badge" data-state={tot.balanced ? "balanced" : "unbalanced"} className={tot.balanced ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
                     {t(tot.balanced ? "bo.fin.balanced" : "bo.fin.unbalanced")}
                   </Badge>
                 )}

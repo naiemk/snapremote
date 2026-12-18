@@ -59,10 +59,11 @@ async function relayCookies(res: Response) {
   }
 }
 
-export async function apiCall(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<Response> {
+export async function apiCall(method: string, path: string, body?: unknown, extraHeaders?: { "idempotency-key"?: string }): Promise<Response> {
   const h = await headers()
   const jar = await cookies()
-  const out: Record<string, string> = { ...extraHeaders }
+  const out: Record<string, string> = {}
+  if (extraHeaders?.["idempotency-key"]) out["idempotency-key"] = extraHeaders["idempotency-key"]
   const mine = jar.getAll().filter((c) => isAuthCookie(c.name))
   if (mine.length) {
     out.cookie = mine.map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; ")
@@ -88,7 +89,7 @@ export async function apiCall(method: string, path: string, body?: unknown, extr
   return res
 }
 
-export async function apiJson<T>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
+export async function apiJson<T>(method: string, path: string, body?: unknown, extraHeaders?: { "idempotency-key"?: string }): Promise<T> {
   const res = await apiCall(method, path, body, extraHeaders)
   if (!res.ok) {
     const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string; code?: string; error?: string }

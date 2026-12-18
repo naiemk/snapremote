@@ -430,8 +430,7 @@
   "bo.ops.refundWholeOrder": "Tüm sipariş",
   "bo.ops.refundsHistory": "İadeler",
   "bo.ops.refundBadAmount": "Geçerli bir tutar girin, örn. 1.00",
-  "bo.ops.refundDone": "İade kaydedildi",
-  "bo.ops.refundReplayed": "İade zaten kaydedildi",
+  "bo.ops.refundDone": "İade başarılı",
   "bo.fin.title": "Finans: mizan",
   "bo.fin.asOf": "Tarih",
   "bo.fin.balanced": "Dengeli",
@@ -450,5 +449,16 @@
   "bo.fin.memo": "Açıklama",
   "bo.fin.source": "Kaynak",
   "bo.fin.back": "Mizana dön",
-  "bo.fin.empty": "Henüz hesap yok"
+  "bo.fin.empty": "Henüz hesap yok",
+  "bo.ops.refundPending": "İade gönderildi ve beklemede. Tekrar denemek güvenlidir; iki kez iade edilmez.",
+  "bo.ops.refundFailed": "İade başarısız oldu. Tekrar gönderebilirsiniz.",
+  "bo.ops.refundConflict": "Bu anahtarla farklı ayrıntılarla bir iade zaten var. Aşağıdaki iadelere bakın; tekrar denemeden önce sonucu bekleyin.",
+  "bo.ops.refundTooMuch": "Tutar iade edilebilir bakiyeyi aşıyor",
+  "bo.ops.refundBadKey": "Geçersiz form anahtarı; sayfayı yenileyin",
+  "bo.ops.paymentsError": "Ödemeler yüklenemedi",
+  "bo.ops.refundState.pending": "Beklemede",
+  "bo.ops.refundState.succeeded": "Başarılı",
+  "bo.ops.refundState.failed": "Başarısız",
+  "bo.fin.truncated": "Yalnızca son 90 günün en yeni satırları gösteriliyor; eskileri atlandı.",
+  "bo.fin.window": "Son 90 gün"
 }

@@ -430,8 +430,7 @@
   "bo.ops.refundWholeOrder": "Whole order",
   "bo.ops.refundsHistory": "Refunds",
   "bo.ops.refundBadAmount": "Enter a valid amount, e.g. 1.00",
-  "bo.ops.refundDone": "Refund recorded",
-  "bo.ops.refundReplayed": "Refund already recorded",
+  "bo.ops.refundDone": "Refund succeeded",
   "bo.fin.title": "Finance: trial balance",
   "bo.fin.asOf": "As of",
   "bo.fin.balanced": "Balanced",
@@ -450,5 +449,16 @@
   "bo.fin.memo": "Memo",
   "bo.fin.source": "Source",
   "bo.fin.back": "Back to trial balance",
-  "bo.fin.empty": "No ledger accounts yet"
+  "bo.fin.empty": "No ledger accounts yet",
+  "bo.ops.refundPending": "Refund submitted and still pending. Retrying is safe; it will not refund twice.",
+  "bo.ops.refundFailed": "Refund failed. You can submit again.",
+  "bo.ops.refundConflict": "A refund with this key already exists with different details. See the refunds below; wait for its outcome before trying again.",
+  "bo.ops.refundTooMuch": "Amount exceeds the refundable balance",
+  "bo.ops.refundBadKey": "Invalid form key; reload the page",
+  "bo.ops.paymentsError": "Could not load payments",
+  "bo.ops.refundState.pending": "Pending",
+  "bo.ops.refundState.succeeded": "Succeeded",
+  "bo.ops.refundState.failed": "Failed",
+  "bo.fin.truncated": "Showing the newest lines of the last 90 days only; older or further lines are omitted.",
+  "bo.fin.window": "Last 90 days"
 }

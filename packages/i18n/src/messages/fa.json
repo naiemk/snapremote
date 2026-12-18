@@ -430,8 +430,7 @@
   "bo.ops.refundWholeOrder": "کل سفارش",
   "bo.ops.refundsHistory": "بازپرداخت‌ها",
   "bo.ops.refundBadAmount": "مبلغ معتبر وارد کنید، مثلاً 1.00",
-  "bo.ops.refundDone": "بازپرداخت ثبت شد",
-  "bo.ops.refundReplayed": "بازپرداخت قبلاً ثبت شده",
+  "bo.ops.refundDone": "بازپرداخت موفق بود",
   "bo.fin.title": "مالی: تراز آزمایشی",
   "bo.fin.asOf": "تا تاریخ",
   "bo.fin.balanced": "متوازن",
@@ -450,5 +449,16 @@
   "bo.fin.memo": "شرح",
   "bo.fin.source": "منبع",
   "bo.fin.back": "بازگشت به تراز آزمایشی",
-  "bo.fin.empty": "هنوز حسابی نیست"
+  "bo.fin.empty": "هنوز حسابی نیست",
+  "bo.ops.refundPending": "بازپرداخت ارسال شد و هنوز در انتظار است. تلاش مجدد امن است و دوبار بازپرداخت نمی‌شود.",
+  "bo.ops.refundFailed": "بازپرداخت ناموفق بود. می‌توانید دوباره ارسال کنید.",
+  "bo.ops.refundConflict": "بازپرداختی با این کلید و جزئیات متفاوت از قبل وجود دارد. بازپرداخت‌های زیر را ببینید و پیش از تلاش دوباره منتظر نتیجه بمانید.",
+  "bo.ops.refundTooMuch": "مبلغ از سقف قابل بازپرداخت بیشتر است",
+  "bo.ops.refundBadKey": "کلید فرم نامعتبر است؛ صفحه را دوباره بارگذاری کنید",
+  "bo.ops.paymentsError": "بارگذاری پرداخت‌ها ممکن نشد",
+  "bo.ops.refundState.pending": "در انتظار",
+  "bo.ops.refundState.succeeded": "موفق",
+  "bo.ops.refundState.failed": "ناموفق",
+  "bo.fin.truncated": "فقط جدیدترین خطوط ۹۰ روز گذشته نمایش داده می‌شود؛ خطوط قدیمی‌تر نمایش داده نمی‌شوند.",
+  "bo.fin.window": "۹۰ روز گذشته"
 }
