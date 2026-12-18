@@ -1176,5 +1176,15 @@
   "bo.compliance.fulfiller": "Tedarikçi şartları imzalandı",
   "bo.compliance.openGate": "Kapıyı aç",
   "bo.compliance.closeGate": "Kapıyı kapat",
-  "bo.compliance.gateNoAccess": "Kapıyı yalnızca ödeme yöneticisi değiştirebilir."
+  "bo.compliance.gateNoAccess": "Kapıyı yalnızca ödeme yöneticisi değiştirebilir.",
+  "compliance.checkout.title": "Ödemeden önce",
+  "compliance.checkout.intro": "Siparişinizi vermek için lütfen aşağıdakileri gözden geçirip onaylayın.",
+  "compliance.accept.refunds": "İade politikasını okudum",
+  "compliance.accept.error": "Onayınız kaydedilemedi. Lütfen tekrar deneyin.",
+  "compliance.accept.needed": "Devam etmek için yukarıdaki kutuları işaretleyin.",
+  "compliance.hold.title": "Kısa bir rutin kontrol",
+  "compliance.hold.body": "Bu sipariş için rutin bir kontrol yapıyoruz. Tamamlanınca ödeme bağlantısını e-postayla göndereceğiz; yapmanız gereken bir şey yok.",
+  "compliance.hold.badge": "Rutin kontrolde",
+  "compliance.hold.short": "Rutin kontrol sürüyor. Ödeme bağlantısını e-postayla göndereceğiz.",
+  "compliance.hold.payBlocked": "Bu sipariş rutin bir kontrolden geçiyor. Ödeme bağlantısını e-postayla göndereceğiz; işlem gerekmez."
 }

@@ -62,6 +62,12 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
         <h1 className="text-xl font-semibold" dir="ltr">{t("buy.orders.ref", { ref: o.ref })}</h1>
         <Badge variant="outline" data-testid="order-state">{t(`buy.state.order.${o.state}` as MessageKey)}</Badge>
       </div>
+      {o.complianceHold && (
+        <div className="space-y-1 rounded-2xl border border-line-200 bg-surface-100 p-3 text-sm" role="status" data-testid="compliance-hold">
+          <p className="font-medium">{t("compliance.hold.title")}</p>
+          <p className="text-ink-600">{t("compliance.hold.body")}</p>
+        </div>
+      )}
       {placed === "1" && o.state !== "awaiting_payment" && <p className={okText} role="status">{t("buy.orders.thanks")}</p>}
       {placed === "1" && o.state !== "awaiting_payment" && <PushOptIn locale={locale} />}
       {placed === "pending" && o.state === "awaiting_payment" && <p className={okText} role="status">{t("buy.return.pending")}</p>}

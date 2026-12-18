@@ -365,6 +365,7 @@ export const orderSummary = (o: typeof orders.$inferSelect) => ({
   placedAt: o.placedAt?.toISOString() ?? null,
   paidAt: o.paidAt?.toISOString() ?? null,
   createdAt: o.createdAt.toISOString(),
+  complianceHold: o.complianceHold,
 });
 
 export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {

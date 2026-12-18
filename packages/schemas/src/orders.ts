@@ -216,6 +216,8 @@ export const orderDtoSchema = z.object({
   placedAt: iso.nullable(),
   paidAt: iso.nullable(),
   createdAt: iso,
+  /** True while the order waits on a routine compliance check. A flag only: screening details never reach the buyer. */
+  complianceHold: z.boolean(),
   deliveries: z.array(orderDeliverySchema),
   events: z.array(orderEventDtoSchema),
 });

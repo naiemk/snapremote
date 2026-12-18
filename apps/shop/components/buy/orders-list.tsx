@@ -30,6 +30,7 @@ function List({ locale }: { locale: Locale }) {
               <div className="min-w-0">
                 <p className="truncate font-medium" dir="ltr">{t("buy.orders.ref", { ref: o.ref })}</p>
                 <p className="text-xs text-ink-600">{t("buy.orders.total", { amount: formatMinor(o.totalMinor, o.currency, locale) })}</p>
+                {o.complianceHold && <p className="mt-1 text-xs text-ink-600" data-testid="compliance-hold">{t("compliance.hold.short")}</p>}
               </div>
               <Badge variant="outline">{t(`buy.state.order.${o.state}` as MessageKey)}</Badge>
             </CardContent>
