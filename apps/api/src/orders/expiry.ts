@@ -58,6 +58,11 @@ export async function sweepExpiredOrders(db: Db, opts: { now?: Date; ttlHours?: 
           const locked = await tx.select({ id: paymentIntents.id }).from(paymentIntents).where(eq(paymentIntents.orderId, o.id)).for("update", { skipLocked: true });
           const [all] = await tx.select({ n: sql<number>`count(*)::int` }).from(paymentIntents).where(eq(paymentIntents.orderId, o.id));
           if (locked.length !== (all?.n ?? 0)) return false;
+          // Same for open crypto invoices: crypto settle locks the invoice before the intent/order, so never wait on one.
+          const openInv = sql`${cryptoInvoices.state} = 'open' and ${cryptoInvoices.intentId} in (select id from payment_intents where order_id = ${o.id})`;
+          const lockedInv = await tx.select({ id: cryptoInvoices.id }).from(cryptoInvoices).where(openInv).for("update", { skipLocked: true });
+          const [allInv] = await tx.select({ n: sql<number>`count(*)::int` }).from(cryptoInvoices).where(openInv);
+          if (lockedInv.length !== (allInv?.n ?? 0)) return false;
           // Close open payment intents so a later capture on them is refused (or, if it lands anyway, refunded as an orphan).
           await tx.update(paymentIntents).set({ state: "expired", updatedAt: new Date() }).where(and(eq(paymentIntents.orderId, o.id), inArray(paymentIntents.state, ["created", "pending"])));
           await tx
