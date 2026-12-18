@@ -1,6 +1,6 @@
 "use server"
 import { redirect } from "next/navigation"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { apiCall } from "../../lib/session"
 
 export type FormState = { error?: string; secret?: string; uri?: string; backup?: string[] } | null
@@ -19,7 +19,10 @@ export async function verifyCode(_: FormState, fd: FormData): Promise<FormState>
   const backup = code.length > 6 && /[-a-z]/i.test(code)
   const res = await apiCall("POST", backup ? "/v1/auth/two-factor/verify-backup-code" : "/v1/auth/two-factor/verify-totp", { code })
   if (!res.ok) return { error: res.status === 429 ? "rate" : "code" }
-  redirect("/")
+  // A server-action redirect is rendered without the middleware's host rewrite, so "/" would show the
+  // area chooser on admin./ops. hosts; go to the host's area explicitly.
+  const host = ((await headers()).get("host") ?? "").toLowerCase()
+  redirect(host.startsWith("admin.") ? "/admin" : host.startsWith("ops.") ? "/ops" : "/")
 }
 
 /** First sign-in: password confirms, the API returns the TOTP secret and backup codes. */
