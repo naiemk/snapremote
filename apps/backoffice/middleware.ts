@@ -24,8 +24,10 @@ export function middleware(req: NextRequest) {
   if (!shared && !hasSession && process.env.DEV_MODE !== "1") {
     const url = req.nextUrl.clone()
     url.pathname = "/sign-in"
-    url.search = ""
-    return NextResponse.redirect(url)
+    url.search = isLocale(q) ? `?lang=${q}` : ""
+    const redirect = NextResponse.redirect(url)
+    if (isLocale(q)) redirect.cookies.set(LANG_COOKIE, locale, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" })
+    return redirect
   }
   let res: NextResponse
   if (area && !shared && !prefixed) {
