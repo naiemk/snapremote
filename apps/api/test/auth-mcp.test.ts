@@ -362,6 +362,8 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "browse_categories", "browse_product", "browse_products",
           "check_address_service_area", "create_address", "create_address_confirm_link", "create_recipient", "delete_address", "delete_recipient",
           "get_recipient", "list_countries", "list_recipients", "update_address", "update_recipient", "whoami",
+          "get_cart", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery", "add_cart_item", "update_cart_item", "remove_cart_item",
+          "quote_checkout", "create_order", "capture_order_payment", "list_orders", "get_order", "cancel_order", "create_tracking_link", "get_tracking",
         ].sort(),
       );
       const created = (await call("tools/call", { name: "create_recipient", arguments: { name: "Mom", countryCode: "US" } })).json().result;

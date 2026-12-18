@@ -1,0 +1,519 @@
+import { createHash, randomBytes } from "node:crypto";
+import {
+  addresses,
+  cartDeliveries,
+  cartItems,
+  carts,
+  checkoutQuotes,
+  deliveries,
+  orderEvents,
+  orderItems,
+  orders,
+  paymentIntents,
+  payments,
+  productVariants,
+  proofsOfDelivery,
+  refunds,
+  substitutions,
+  type Db,
+} from "@snapremote/db";
+import type { CartDto, OrderDto, QuoteDto } from "@snapremote/schemas";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { recordAudit, type DbExec } from "../audit.js";
+import type { Principal } from "../auth/principal.js";
+import { ApiError } from "../errors.js";
+import { postRevenueRecognition, createPaymentIntent, refundPayment } from "../payments/service.js";
+import type { Rails } from "../payments/rails.js";
+import type { RailName } from "../payments/rail.js";
+import { num } from "../routes/payments.js";
+import { transitionDelivery, syncOrderState, type Tx } from "./machine.js";
+import { deliveryFee, loadPricingMap, pricingFor, priceVariants, validateDeliveryTarget } from "./pricing.js";
+
+export const QUOTE_TTL_MS = 15 * 60 * 1000;
+export const hashTrackingToken = (t: string) => createHash("sha256").update(t).digest("hex");
+export const newTrackingToken = () => randomBytes(24).toString("base64url");
+const CURRENCY = "USD";
+
+// ---- cart ----------------------------------------------------------------------------------------------------
+export async function openCart(db: DbExec, uid: string, create: boolean) {
+  const [c] = await db.select().from(carts).where(and(eq(carts.userId, uid), eq(carts.status, "open"))).orderBy(desc(carts.createdAt)).limit(1);
+  if (c || !create) return c ?? null;
+  const [row] = await db.insert(carts).values({ userId: uid, currency: CURRENCY }).returning();
+  return row!;
+}
+
+export async function bumpCart(db: DbExec, cartId: string): Promise<void> {
+  await db.update(carts).set({ version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(eq(carts.id, cartId));
+}
+
+export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
+  const cart = await openCart(db, uid, false);
+  if (!cart) return { id: null, version: 0, currency: CURRENCY, deliveries: [], subtotalMinor: 0 };
+  const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
+  const items = ds.length ? await db.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).orderBy(asc(cartItems.id)) : [];
+  const addrs = ds.some((d) => d.addressId) ? await db.select().from(addresses).where(inArray(addresses.id, ds.flatMap((d) => (d.addressId ? [d.addressId] : [])))) : [];
+  const vs = items.length ? await db.select({ id: productVariants.id, sku: productVariants.sku }).from(productVariants).where(inArray(productVariants.id, items.map((i) => i.variantId))) : [];
+  const sku = new Map(vs.map((v) => [v.id, v.sku]));
+  const country = (d: (typeof ds)[number]) => addrs.find((a) => a.id === d.addressId)?.countryCode ?? null;
+  const priced = new Map<string, Awaited<ReturnType<typeof priceVariants>>>();
+  for (const d of ds) {
+    const cc = country(d);
+    if (cc && !priced.has(cc)) priced.set(cc, await priceVariants(db, cc, [...new Set(items.map((i) => i.variantId))]));
+  }
+  let total = 0;
+  const out = ds.map((d) => {
+    const cc = country(d);
+    const lines = items
+      .filter((i) => i.cartDeliveryId === d.id)
+      .map((i) => {
+        const p = cc ? priced.get(cc)?.get(i.variantId) : undefined;
+        const unit = p ? num(p.amountMinor) : null;
+        return { id: i.id, variantId: i.variantId, sku: sku.get(i.variantId) ?? "", qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit === null ? null : unit * i.qty, substitutionRule: i.substitutionRule, note: i.note };
+      });
+    const subtotal = lines.reduce((s, l) => s + (l.lineTotalMinor ?? 0), 0);
+    total += subtotal;
+    return { id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, substitutionRule: d.substitutionRule, items: lines, subtotalMinor: subtotal };
+  });
+  return { id: cart.id, version: cart.version, currency: cart.currency, deliveries: out, subtotalMinor: total };
+}
+
+// ---- quote ---------------------------------------------------------------------------------------------------
+export type QuoteBody = Omit<QuoteDto, "quoteId" | "expiresAt">;
+
+export const QUOTE_TERMS = [
+  "You are charged in US dollars (USD). The total shown is the total you pay; there are no hidden fees.",
+  "Your payment is taken through the payment method you choose at the next step, and is only captured when you confirm.",
+  "The delivery date is our target, not a guarantee. We will tell you if it changes.",
+  "If an item is unavailable we substitute only as you chose for that delivery. We never charge more for a substitute without your consent.",
+];
+
+/** Re-validates the whole cart and prices it. Throws 409 with a specific code for anything that is no longer true. */
+export async function buildQuote(db: DbExec, uid: string): Promise<{ cart: typeof carts.$inferSelect; body: QuoteBody }> {
+  const cart = await openCart(db, uid, false);
+  if (!cart) throw new ApiError(409, "cart_empty", "Your cart is empty");
+  const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
+  if (!ds.length) throw new ApiError(409, "cart_empty", "Your cart is empty");
+  const items = await db.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id)));
+  const pmap = await loadPricingMap(db);
+  const lists = new Map<string, number>();
+  const outDeliveries: QuoteBody["deliveries"] = [];
+  let subtotal = 0;
+  let fees = 0;
+  for (const d of ds) {
+    const target = await validateDeliveryTarget(db, uid, d);
+    const mine = items.filter((i) => i.cartDeliveryId === d.id);
+    if (!mine.length) throw new ApiError(409, "cart_incomplete", "Every delivery needs at least one item");
+    const priced = await priceVariants(db, target.countryCode, mine.map((i) => i.variantId));
+    const lines = mine.map((i) => {
+      const p = priced.get(i.variantId);
+      if (!p) throw new ApiError(409, "item_unavailable", "An item in your cart is no longer available for this delivery");
+      if (p.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", "Item currency does not match the cart");
+      lists.set(p.priceListId, p.priceListVersion);
+      const unit = num(p.amountMinor);
+      return { variantId: i.variantId, sku: p.sku, qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit * i.qty, priceListId: p.priceListId, priceListVersion: p.priceListVersion };
+    });
+    const sub = lines.reduce((s, l) => s + l.lineTotalMinor, 0);
+    const fee = deliveryFee(sub, pricingFor(pmap, target.countryCode).pricing);
+    subtotal += sub;
+    fees += fee.feeMinor;
+    outDeliveries.push({
+      cartDeliveryId: d.id,
+      recipientName: target.recipient.name,
+      countryCode: target.countryCode,
+      deliveryDate: target.deliveryDate,
+      windowId: target.windowId,
+      lines,
+      subtotalMinor: sub,
+      deliveryFeeMinor: fee.feeMinor,
+      freeDelivery: fee.free,
+      amountToFreeDeliveryMinor: fee.amountToFreeMinor,
+    });
+  }
+  const discount = 0;
+  return {
+    cart,
+    body: {
+      currency: cart.currency,
+      deliveries: outDeliveries,
+      subtotalMinor: subtotal,
+      deliveryFeeMinor: fees,
+      discountMinor: discount,
+      totalMinor: subtotal + fees - discount,
+      priceListVersions: [...lists].map(([priceListId, version]) => ({ priceListId, version })),
+      fxRateId: null,
+      terms: QUOTE_TERMS,
+    },
+  };
+}
+
+export async function createQuote(db: DbExec, uid: string): Promise<QuoteDto> {
+  const { cart, body } = await buildQuote(db, uid);
+  const expiresAt = new Date(Date.now() + QUOTE_TTL_MS);
+  const [row] = await db
+    .insert(checkoutQuotes)
+    .values({ userId: uid, cartId: cart.id, cartVersion: cart.version, currency: body.currency, totalMinor: BigInt(body.totalMinor), snapshot: body, expiresAt })
+    .returning();
+  return { quoteId: row!.id, expiresAt: expiresAt.toISOString(), ...body };
+}
+
+// ---- order creation ---------------------------------------------------------------------------------------------
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const randomRef = (n: number) => Array.from(randomBytes(n), (b) => ALPHABET[b % ALPHABET.length]).join("");
+
+async function orderByKey(db: DbExec, uid: string, key: string) {
+  const [o] = await db.select().from(orders).where(and(eq(orders.userId, uid), eq(orders.idempotencyKey, key))).limit(1);
+  return o ?? null;
+}
+
+export interface CreateOrderArgs {
+  uid: string;
+  actor: Principal;
+  quoteId: string;
+  idempotencyKey: string;
+  rail?: RailName;
+}
+
+export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Promise<{ order: OrderDto; payment: PaymentStart; replayed: boolean }> {
+  let order = await orderByKey(db, a.uid, a.idempotencyKey);
+  let replayed = Boolean(order);
+  if (order && order.quoteId !== a.quoteId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with a different quote");
+  if (!order) {
+    try {
+      order = await db.transaction((tx) => insertOrder(tx, a));
+    } catch (e) {
+      // A concurrent request with the same key either hit the unique index or waited on the quote lock and found it consumed.
+      const raced = (e as { code?: string }).code === "23505" || (e instanceof ApiError && e.code === "quote_consumed");
+      if (!raced) throw e;
+      order = await orderByKey(db, a.uid, a.idempotencyKey);
+      if (!order) throw e;
+      if (order.quoteId !== a.quoteId) throw new ApiError(409, "idempotency_conflict", "Idempotency key was used with a different quote");
+      replayed = true;
+    }
+  }
+  const payment = await startPayment(db, rails, order, a.rail);
+  return { order: await orderDto(db, order.id), payment, replayed };
+}
+
+async function insertOrder(tx: Tx, a: CreateOrderArgs) {
+  const [quote] = await tx.select().from(checkoutQuotes).where(and(eq(checkoutQuotes.id, a.quoteId), eq(checkoutQuotes.userId, a.uid))).for("update");
+  if (!quote) throw new ApiError(404, "not_found", "Quote not found");
+  if (quote.consumedAt) throw new ApiError(409, "quote_consumed", "This quote was already used");
+  if (quote.expiresAt <= new Date()) throw new ApiError(409, "quote_expired", "This quote has expired; review your cart and check out again");
+  const [cart] = await tx.select().from(carts).where(eq(carts.id, quote.cartId)).for("update");
+  if (!cart || cart.status !== "open" || cart.version !== quote.cartVersion) throw new ApiError(409, "cart_changed", "Your cart changed after the quote; check out again");
+  const { body } = await buildQuote(tx, a.uid);
+  if (BigInt(body.totalMinor) !== quote.totalMinor) throw new ApiError(409, "price_changed", "Prices changed since the quote; check out again");
+
+  const ref = `SR-${String(new Date().getUTCFullYear()).slice(2)}-${randomRef(6)}`;
+  const [order] = await tx
+    .insert(orders)
+    .values({
+      ref,
+      userId: a.uid,
+      cartId: cart.id,
+      currency: body.currency,
+      subtotalMinor: BigInt(body.subtotalMinor),
+      deliveryFeeMinor: BigInt(body.deliveryFeeMinor),
+      discountMinor: BigInt(body.discountMinor),
+      totalMinor: BigInt(body.totalMinor),
+      placedAt: new Date(),
+      idempotencyKey: a.idempotencyKey,
+      quoteId: quote.id,
+    })
+    .returning();
+  const cds = await tx.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
+  const cItems = await tx.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, cds.map((d) => d.id)));
+  let n = 0;
+  for (const qd of body.deliveries) {
+    n += 1;
+    const cd = cds.find((c) => c.id === qd.cartDeliveryId)!;
+    const target = await validateDeliveryTarget(tx, a.uid, cd);
+    const [d] = await tx
+      .insert(deliveries)
+      .values({
+        orderId: order!.id,
+        ref: `${ref}-D${n}`,
+        recipientId: target.recipient.id,
+        addressSnapshot: {
+          recipient: { name: target.recipient.name, phone: target.recipient.phone },
+          address: { countryCode: target.address.countryCode, fields: target.address.fields, lat: target.address.lat, lng: target.address.lng },
+        },
+        countryCode: target.countryCode,
+        serviceAreaId: target.serviceAreaId,
+        deliveryDate: target.deliveryDate,
+        windowId: target.windowId,
+        deliveryFeeMinor: BigInt(qd.deliveryFeeMinor),
+        currency: body.currency,
+        giftMessage: cd.giftMessage,
+        substitutionRule: cd.substitutionRule,
+        // NOT NULL + unique column: an unguessable placeholder, no token exists until one is issued (rotateTrackingToken).
+        trackingTokenHash: `unissued:${randomBytes(16).toString("hex")}`,
+      })
+      .returning();
+    const priced = await priceVariants(tx, target.countryCode, qd.lines.map((l) => l.variantId));
+    for (const l of qd.lines) {
+      const p = priced.get(l.variantId)!;
+      const ci = cItems.find((c) => c.cartDeliveryId === cd.id && c.variantId === l.variantId)!;
+      await tx.insert(orderItems).values({
+        orderId: order!.id,
+        deliveryId: d!.id,
+        variantId: l.variantId,
+        nameSnapshot: p.name,
+        unit: p.unit,
+        priceListId: l.priceListId,
+        priceListVersion: l.priceListVersion,
+        qty: l.qty,
+        unitPriceMinor: BigInt(l.unitPriceMinor),
+        lineTotalMinor: BigInt(l.lineTotalMinor),
+        currency: body.currency,
+        substitutionRule: ci.substitutionRule,
+      });
+    }
+  }
+  await tx.update(carts).set({ status: "converted", version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(eq(carts.id, cart.id));
+  await tx.update(checkoutQuotes).set({ consumedAt: new Date() }).where(eq(checkoutQuotes.id, quote.id));
+  await tx.insert(orderEvents).values({ orderId: order!.id, type: "order_created", toState: "draft", actorId: a.actor.id, actorType: a.actor.type, data: { quoteId: quote.id } });
+  await recordAudit(tx, { actor: a.actor, action: "order.create", entityType: "order", entityId: order!.id, after: { ref, totalMinor: body.totalMinor, deliveries: n, quoteId: quote.id } });
+  return order!;
+}
+
+export interface PaymentStart {
+  intentId: string;
+  rail: "fake" | "paypal" | "crypto" | "wallet";
+  state: "created" | "pending" | "confirmed" | "underpaid" | "overpaid" | "expired" | "failed";
+  amountMinor: number;
+  approvalUrl: string | null;
+}
+
+async function startPayment(db: Db, rails: Rails, order: typeof orders.$inferSelect, rail?: RailName): Promise<PaymentStart> {
+  if (order.state === "draft" || order.state === "awaiting_payment") {
+    const { intent, approvalUrl } = await createPaymentIntent(db, rails, { orderId: order.id, rail, idempotencyKey: `order:${order.id}:${rail ?? rails.defaultRail}` });
+    return { intentId: intent.id, rail: intent.rail, state: intent.state, amountMinor: num(intent.amountMinor), approvalUrl };
+  }
+  const [intent] = await db.select().from(paymentIntents).where(eq(paymentIntents.orderId, order.id)).orderBy(desc(paymentIntents.createdAt)).limit(1);
+  if (!intent) throw new ApiError(409, "order_not_payable", `Order is ${order.state}`);
+  return { intentId: intent.id, rail: intent.rail, state: intent.state, amountMinor: num(intent.amountMinor), approvalUrl: null };
+}
+
+// ---- order read model ---------------------------------------------------------------------------------------------
+export async function ownOrder(db: DbExec, uid: string, id: string) {
+  const [o] = await db.select().from(orders).where(and(eq(orders.id, id), eq(orders.userId, uid))).limit(1);
+  if (!o) throw new ApiError(404, "not_found", "Order not found");
+  return o;
+}
+
+export const orderSummary = (o: typeof orders.$inferSelect) => ({
+  id: o.id,
+  ref: o.ref,
+  userId: o.userId,
+  state: o.state,
+  currency: o.currency,
+  subtotalMinor: num(o.subtotalMinor),
+  deliveryFeeMinor: num(o.deliveryFeeMinor ?? 0n),
+  discountMinor: num(o.discountMinor ?? 0n),
+  totalMinor: num(o.totalMinor),
+  placedAt: o.placedAt?.toISOString() ?? null,
+  paidAt: o.paidAt?.toISOString() ?? null,
+  createdAt: o.createdAt.toISOString(),
+});
+
+export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {
+  const [o] = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
+  if (!o) throw new ApiError(404, "not_found", "Order not found");
+  const ds = await db.select().from(deliveries).where(eq(deliveries.orderId, id)).orderBy(asc(deliveries.ref));
+  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id)).orderBy(asc(orderItems.createdAt), asc(orderItems.id));
+  const subs = items.length ? await db.select().from(substitutions).where(inArray(substitutions.orderItemId, items.map((i) => i.id))).orderBy(asc(substitutions.createdAt)) : [];
+  const pods = ds.length ? await db.select().from(proofsOfDelivery).where(inArray(proofsOfDelivery.deliveryId, ds.map((d) => d.id))) : [];
+  const evs = await db.select().from(orderEvents).where(eq(orderEvents.orderId, id)).orderBy(asc(orderEvents.id));
+  return {
+    ...orderSummary(o),
+    deliveries: ds.map((d) => {
+      const pod = pods.find((p) => p.deliveryId === d.id);
+      const snap = d.addressSnapshot as { recipient?: { name?: string } };
+      return {
+        id: d.id,
+        ref: d.ref,
+        state: d.state,
+        recipientId: d.recipientId,
+        recipientName: snap.recipient?.name ?? null,
+        countryCode: d.countryCode,
+        deliveryDate: d.deliveryDate,
+        windowId: d.windowId,
+        deliveryFeeMinor: num(d.deliveryFeeMinor ?? 0n),
+        giftMessage: d.giftMessage,
+        substitutionRule: d.substitutionRule,
+        items: items
+          .filter((i) => i.deliveryId === d.id)
+          .map((i) => ({
+            id: i.id,
+            variantId: i.variantId,
+            name: i.nameSnapshot as Record<string, string>,
+            unit: i.unit,
+            qty: i.qty,
+            unitPriceMinor: num(i.unitPriceMinor),
+            lineTotalMinor: num(i.lineTotalMinor),
+            substitutions: subs
+              .filter((s) => s.orderItemId === i.id)
+              .map((s) => ({ id: s.id, orderItemId: s.orderItemId, substituteVariantId: s.substituteVariantId, state: s.state, rule: s.rule, originalPriceMinor: num(s.originalPriceMinor), substitutePriceMinor: num(s.substitutePriceMinor), diffMinor: num(s.diffMinor) })),
+          })),
+        pod: pod ? { photoMediaId: pod.photoMediaId, recipientName: pod.recipientName, signedAt: pod.signedAt.toISOString() } : null,
+      };
+    }),
+    events: evs.map((e) => ({ type: e.type, deliveryId: e.deliveryId, fromState: e.fromState, toState: e.toState, createdAt: e.createdAt.toISOString() })),
+  };
+}
+
+// ---- advancing and cancelling --------------------------------------------------------------------------------------
+/** Pro-rata refundable amount of one delivery: its items, its fee, less its share of the order discount. */
+async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ orderId: string; amount: bigint }> {
+  const [d] = await db.select().from(deliveries).where(eq(deliveries.id, deliveryId)).limit(1);
+  if (!d) throw new ApiError(404, "not_found", "Delivery not found");
+  const [o] = await db.select().from(orders).where(eq(orders.id, d.orderId)).limit(1);
+  const rows = await db.select({ deliveryId: orderItems.deliveryId, s: sql<string>`coalesce(sum(${orderItems.lineTotalMinor}), 0)::text` }).from(orderItems).where(eq(orderItems.orderId, d.orderId)).groupBy(orderItems.deliveryId);
+  const items = BigInt(rows.find((r) => r.deliveryId === d.id)?.s ?? "0");
+  const all = rows.reduce((s, r) => s + BigInt(r.s), 0n);
+  let disc = all > 0n ? ((o!.discountMinor ?? 0n) * items) / all : 0n;
+  if (disc > items) disc = items;
+  const gross = items - disc + (d.deliveryFeeMinor ?? 0n);
+  // A replay must ask for exactly what the first attempt did: reuse its amount.
+  const own = sql`${refunds.idempotencyKey} like ${"%:cancel:" + d.id}`;
+  const [mine] = await db.select({ a: refunds.amountMinor }).from(refunds).where(and(eq(refunds.deliveryId, d.id), own, ne(refunds.state, "failed"))).limit(1);
+  if (mine) return { orderId: d.orderId, amount: mine.a };
+  // Anything already refunded for this delivery (e.g. a substitution refund) is not refunded again.
+  const [prior] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.deliveryId, d.id), ne(refunds.state, "failed"), sql`not (${own})`));
+  const left = gross - BigInt(prior!.s);
+  return { orderId: d.orderId, amount: left > 0n ? left : 0n };
+}
+
+/** Refunds a cancelled delivery to the original payment. No payment (never paid) means nothing to refund. */
+async function refundCancelled(db: Db, rails: Rails, deliveryId: string, actor: Principal | null, reason: string): Promise<bigint> {
+  const { orderId, amount } = await deliveryRefundable(db, deliveryId);
+  const [pay] = await db.select().from(payments).where(eq(payments.orderId, orderId)).orderBy(asc(payments.createdAt)).limit(1);
+  if (!pay || amount <= 0n) return 0n;
+  // Never ask for more than is left on the payment (goodwill or order-level refunds count), excluding our own replayed refund.
+  const [other] = await db
+    .select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` })
+    .from(refunds)
+    .where(and(eq(refunds.paymentId, pay.id), ne(refunds.state, "failed"), sql`${refunds.idempotencyKey} not like ${"%:cancel:" + deliveryId}`));
+  const room = pay.amountMinor - BigInt(other!.s);
+  const ask = amount < room ? amount : room;
+  if (ask <= 0n) return 0n;
+  const out = await refundPayment(db, rails, {
+    paymentId: pay.id,
+    amountMinor: ask,
+    reason,
+    deliveryId,
+    idempotencyKey: `cancel:${deliveryId}`,
+    actor,
+    onCreated: (tx, r) => recordAudit(tx, { actor, action: "payment.refund", entityType: "payment", entityId: pay.id, after: { refundId: r.id, amountMinor: r.amountMinor.toString(), deliveryId, reason } }),
+  });
+  return out.refund.state === "failed" ? 0n : out.refund.amountMinor;
+}
+
+export async function advanceDelivery(db: Db, rails: Rails, a: { deliveryId: string; to: Parameters<typeof transitionDelivery>[1]["to"]; actor: Principal | null; note?: string }): Promise<{ orderId: string; refundedMinor: bigint }> {
+  const [cur] = await db.select().from(deliveries).where(eq(deliveries.id, a.deliveryId)).limit(1);
+  if (!cur) throw new ApiError(404, "not_found", "Delivery not found");
+  // A repeated cancel only completes the refund (same idempotency key); it is not an illegal transition.
+  if (!(a.to === "cancelled" && cur.state === "cancelled")) {
+    await db.transaction(async (tx) => {
+      await transitionDelivery(tx, { deliveryId: a.deliveryId, to: a.to, actor: a.actor, note: a.note });
+      if (a.to === "delivered") await postRevenueRecognition(tx, a.deliveryId);
+    });
+  }
+  const refundedMinor = a.to === "cancelled" ? await refundCancelled(db, rails, a.deliveryId, a.actor, a.note ?? "delivery cancelled") : 0n;
+  return { orderId: cur.orderId, refundedMinor };
+}
+
+const BUYER_CANCELLABLE = new Set(["scheduled", "to_place"]);
+
+export async function cancelOrder(db: Db, rails: Rails, a: { orderId: string; actor: Principal; reason: string; buyer: boolean }): Promise<{ refundedMinor: bigint }> {
+  const ids = await db.transaction(async (tx) => {
+    const [o] = await tx.select().from(orders).where(eq(orders.id, a.orderId)).for("update");
+    if (!o) throw new ApiError(404, "not_found", "Order not found");
+    if (["cancelled", "refunded", "expired"].includes(o.state)) return [];
+    const ds = await tx.select().from(deliveries).where(and(eq(deliveries.orderId, o.id), ne(deliveries.state, "cancelled"))).orderBy(asc(deliveries.ref));
+    if (a.buyer) {
+      const late = ds.find((d) => !BUYER_CANCELLABLE.has(d.state));
+      if (late) throw new ApiError(409, "not_cancellable", `Delivery ${late.ref} is already ${late.state}; contact support to change it`);
+    }
+    const cancelled: string[] = [];
+    for (const d of ds) {
+      if (d.state === "delivered") continue;
+      await transitionDelivery(tx, { deliveryId: d.id, to: "cancelled", actor: a.actor, note: a.reason });
+      cancelled.push(d.id);
+    }
+    if (o.state === "draft" || o.state === "awaiting_payment") {
+      // Close open payment intents: a later capture on this order must not keep the buyer's money.
+      await tx.update(paymentIntents).set({ state: "expired", updatedAt: new Date() }).where(and(eq(paymentIntents.orderId, o.id), inArray(paymentIntents.state, ["created", "pending"])));
+      await tx.update(orders).set({ state: "cancelled", version: sql`${orders.version} + 1`, updatedAt: new Date() }).where(eq(orders.id, o.id));
+      await tx.insert(orderEvents).values({ orderId: o.id, type: "order_state_changed", fromState: o.state, toState: "cancelled", actorId: a.actor.id, actorType: a.actor.type, data: { note: a.reason } });
+      await recordAudit(tx, { actor: a.actor, action: "order.transition", entityType: "order", entityId: o.id, before: { state: o.state }, after: { state: "cancelled", reason: a.reason } });
+    } else {
+      await syncOrderState(tx, o.id, a.actor);
+    }
+    return cancelled;
+  });
+  // Idempotent retry: also pick up deliveries cancelled earlier whose refund never completed (e.g. the provider call threw).
+  const owed = new Set([...ids, ...(await unrefundedCancelled(db, a.orderId, 0))]);
+  let refunded = 0n;
+  for (const id of owed) refunded += await refundCancelled(db, rails, id, a.actor, a.reason);
+  return { refundedMinor: refunded };
+}
+
+/** Cancelled deliveries of paid orders with no `cancel:<deliveryId>` refund row yet (a declined one replays as failed, so it is not retried). */
+async function unrefundedCancelled(db: DbExec, orderId: string | null, olderThanMs: number, limit = 50): Promise<string[]> {
+  const rows = await db
+    .select({ id: deliveries.id })
+    .from(deliveries)
+    .innerJoin(orders, eq(orders.id, deliveries.orderId))
+    .where(
+      and(
+        eq(deliveries.state, "cancelled"),
+        orderId ? eq(deliveries.orderId, orderId) : undefined,
+        olderThanMs > 0 ? sql`${deliveries.updatedAt} < ${new Date(Date.now() - olderThanMs)}` : undefined,
+        sql`${orders.paidAt} is not null`,
+        sql`exists (select 1 from payments p where p.order_id = ${deliveries.orderId})`,
+        sql`not exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`,
+      ),
+    )
+    .orderBy(asc(deliveries.updatedAt))
+    .limit(limit);
+  return rows.map((r) => r.id);
+}
+
+/** Cancelled deliveries whose cancel refund was declined: needs a human. */
+async function declinedCancelRefunds(db: DbExec): Promise<number> {
+  const [r] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(deliveries)
+    .where(and(eq(deliveries.state, "cancelled"), sql`exists (select 1 from refunds r where r.delivery_id = ${deliveries.id} and r.state = 'failed' and r.idempotency_key like '%:cancel:' || ${deliveries.id}::text)`));
+  return r?.n ?? 0;
+}
+
+/** Cron sweep: refund cancelled deliveries of paid orders that never got their refund row. */
+export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { olderThanMs?: number; log?: { warn: (o: object, m: string) => void } } = {}): Promise<{ checked: number; refunded: number; needsReview: number }> {
+  const ids = await unrefundedCancelled(db, null, opts.olderThanMs ?? 10 * 60 * 1000);
+  let refunded = 0;
+  let needsReview = 0;
+  for (const id of ids) {
+    try {
+      if ((await refundCancelled(db, rails, id, null, "delivery cancelled")) > 0n) refunded++;
+    } catch (e) {
+      needsReview++;
+      opts.log?.warn({ deliveryId: id, err: (e as Error).message }, "orders: cancel refund still failing");
+    }
+  }
+  return { checked: ids.length, refunded, needsReview: needsReview + (await declinedCancelRefunds(db)) };
+}
+
+/** Total of refunds that were not declined for an order. */
+export async function refundedTotal(db: DbExec, orderId: string): Promise<bigint> {
+  const [r] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.orderId, orderId), ne(refunds.state, "failed")));
+  return BigInt(r!.s);
+}
+
+export async function latestIntent(db: DbExec, orderId: string) {
+  const [i] = await db.select().from(paymentIntents).where(eq(paymentIntents.orderId, orderId)).orderBy(desc(paymentIntents.createdAt)).limit(1);
+  return i ?? null;
+}
+

@@ -3,9 +3,13 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "@snapremote/db";
 import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
+import { getRails } from "./payments/rails.js";
+import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
+import { reconcileCancelRefunds } from "./orders/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
 export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
+export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
 
 export interface WorkerDeps {
   databaseUrl: string;
@@ -30,5 +34,18 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.sent || r.retried || r.failed) log.info(r, "notifications drained");
   });
   await boss.schedule(NOTIFICATIONS_DRAIN_QUEUE, "* * * * *");
+  // Refunds stuck pending at the provider are re-polled every 5 minutes (idempotent per refund).
+  await boss.createQueue(REFUND_RECONCILE_QUEUE);
+  await boss.work(REFUND_RECONCILE_QUEUE, async () => {
+    const rails = getRails();
+    const r = await reconcilePendingRefunds(db, rails, { log });
+    // Cancelled deliveries whose refund was lost, and captures that landed on a closed order.
+    const c = await reconcileCancelRefunds(db, rails, { log });
+    const o = await reconcileOrphanCaptures(db, rails, { log });
+    if (r.checked || c.checked || o.checked) log.info({ pending: r, cancelled: c, orphans: o }, "refunds reconciled");
+    const review = r.needsReview + c.needsReview + o.needsReview;
+    if (review > 0) log.warn({ needsReview: review, pendingRefunds: r.needsReview, cancelRefunds: c.needsReview, orphanCaptures: o.needsReview }, "refund reconcile: rows need manual review");
+  });
+  await boss.schedule(REFUND_RECONCILE_QUEUE, "*/5 * * * *");
   return boss;
 }

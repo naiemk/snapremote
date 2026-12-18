@@ -45,7 +45,7 @@ async function enabledCountries(db: DbExec): Promise<Set<string>> {
   return new Set((await db.select({ code: countries.code }).from(countries).where(eq(countries.enabled, true))).map((c) => c.code));
 }
 
-async function assertEnabled(db: DbExec, code: string): Promise<void> {
+export async function assertEnabled(db: DbExec, code: string): Promise<void> {
   if (!(await enabledCountries(db)).has(code)) throw new ApiError(409, "country_disabled", "Delivery to this country is not available right now");
 }
 

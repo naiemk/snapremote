@@ -31,7 +31,7 @@ export async function registerPaymentWebhooks(app: FastifyInstance, db: Db, rail
         }
         throw e;
       }
-      const result = await handleWebhookEvent(db, name, event, req.log);
+      const result = await handleWebhookEvent(db, name, event, req.log, r);
       return reply.code(200).send({ ok: true, result });
     });
   });

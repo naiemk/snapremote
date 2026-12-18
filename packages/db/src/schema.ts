@@ -538,6 +538,24 @@ export const cartItems = pgTable(
   ],
 );
 
+/** A priced snapshot of a cart that a buyer can turn into an order until it expires. */
+export const checkoutQuotes = pgTable(
+  "checkout_quotes",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    cartId: uuid("cart_id").notNull().references(() => carts.id),
+    cartVersion: integer("cart_version").notNull(),
+    currency: currency(),
+    totalMinor: money("total_minor"),
+    snapshot: jsonb("snapshot").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: ts("consumed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("checkout_quotes_user_idx").on(t.userId, t.createdAt), currencyChk("checkout_quotes", t.currency)],
+);
+
 // ---- orders ---------------------------------------------------------------------
 export const orders = pgTable(
   "orders",
@@ -557,11 +575,15 @@ export const orders = pgTable(
     placedAt: ts("placed_at"),
     paidAt: ts("paid_at"),
     expiresAt: ts("expires_at"),
+    /** Client key for order creation: the same (user, key) always returns the same order. */
+    idempotencyKey: text("idempotency_key"),
+    quoteId: uuid("quote_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex("orders_ref_uq").on(t.ref),
+    uniqueIndex("orders_user_idem_uq").on(t.userId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     index("orders_user_idx").on(t.userId, t.createdAt),
     index("orders_state_idx").on(t.state),
     unique("orders_id_currency_uq").on(t.id, t.currency),
