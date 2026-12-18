@@ -42,7 +42,8 @@ function Inner({ locale, providerId }: { locale: Locale; providerId: string }) {
   const left = Math.max(0, Math.floor((new Date(inv.expiresAt).getTime() - now) / 1000))
   const clock = `${String(Math.floor(left / 3600)).padStart(2, "0")}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`
   const expired = inv.state === "expired" || (inv.state === "open" && left === 0)
-  const state = expired ? "expired" : inv.state
+  // A paid/overpaid invoice can still carry an anomaly: the money went to the wallet (order unpaid) or is under review.
+  const state = expired ? "expired" : inv.anomaly === "credited_to_wallet" ? "creditedToWallet" : inv.anomaly === "needs_review" ? "needsReview" : inv.state
 
   async function copy() {
     try { await navigator.clipboard.writeText(inv!.address); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* clipboard unavailable */ }
@@ -51,7 +52,7 @@ function Inner({ locale, providerId }: { locale: Locale; providerId: string }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-ink-600">{t("buy.crypto.intro")}</p>
-      <p className={state === "expired" || state === "underpaid" ? "rounded-xl bg-amber-50 p-3 text-sm text-amber-900" : state === "open" ? "text-sm font-medium" : "rounded-xl bg-green-50 p-3 text-sm text-green-800"} role="status" data-testid="crypto-state" data-state={state}>
+      <p className={state === "expired" || state === "underpaid" || state === "creditedToWallet" || state === "needsReview" ? "rounded-xl bg-amber-50 p-3 text-sm text-amber-900" : state === "open" ? "text-sm font-medium" : "rounded-xl bg-green-50 p-3 text-sm text-green-800"} role="status" data-testid="crypto-state" data-state={state}>
         {t(`buy.crypto.state.${state}`)}
       </p>
       <Card>

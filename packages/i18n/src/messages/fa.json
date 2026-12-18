@@ -774,6 +774,8 @@
   "buy.crypto.state.paid": "پرداخت دریافت شد",
   "buy.crypto.state.underpaid": "پرداخت کمتر از مبلغ: آنچه رسید به کیف پول شما اضافه شد. سفارش هنوز پرداخت نشده است.",
   "buy.crypto.state.overpaid": "پرداخت دریافت شد. مبلغ اضافه به کیف پول شما اضافه شد.",
+  "buy.crypto.state.creditedToWallet": "دریافت شد. مبلغ به کیف پول شما اضافه شد و سفارش شما پرداخت نشد.",
+  "buy.crypto.state.needsReview": "دریافت شد. پرداخت شما در حال بررسی است.",
   "buy.crypto.state.expired": "منقضی شد",
   "buy.crypto.viewOrder": "مشاهده سفارش",
   "buy.crypto.viewWallet": "مشاهده کیف پول",

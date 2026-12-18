@@ -94,7 +94,7 @@ export async function payOrderFromWallet(db: Db, a: { userId: string; orderId: s
       .where(and(eq(paymentIntents.orderId, order.id), ne(paymentIntents.rail, "wallet"), inArray(paymentIntents.state, ["created", "pending"])));
     await tx
       .update(cryptoInvoices)
-      .set({ state: "expired", updatedAt: new Date() })
+      .set({ state: "expired", updatedAt: new Date(), expiresAt: sql`least(${cryptoInvoices.expiresAt}, now())` })
       .where(and(eq(cryptoInvoices.state, "open"), sql`${cryptoInvoices.intentId} in (select id from payment_intents where order_id = ${order.id} and rail = 'crypto')`));
     const [after] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, order.id)).limit(1);
     return { orderId: order.id, paidMinor: out.payment!.amountMinor, remainingMinor: due - spend, orderState: after!.state, walletBalanceMinor: moved.wallet.balanceMinor, replayed: false };

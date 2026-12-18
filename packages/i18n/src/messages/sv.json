@@ -774,6 +774,8 @@
   "buy.crypto.state.paid": "Betalningen är mottagen",
   "buy.crypto.state.underpaid": "För lågt belopp: det som kom in krediterades din plånbok. Din order är inte betald än.",
   "buy.crypto.state.overpaid": "Betalningen är mottagen. Överskottet krediterades din plånbok.",
+  "buy.crypto.state.creditedToWallet": "Mottaget. Beloppet lades till i din plånbok; din order blev inte betald.",
+  "buy.crypto.state.needsReview": "Mottaget. Din betalning granskas.",
   "buy.crypto.state.expired": "Utgången",
   "buy.crypto.viewOrder": "Visa order",
   "buy.crypto.viewWallet": "Visa plånbok",

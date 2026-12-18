@@ -39,16 +39,24 @@ export async function saveRailSettings(db: Pick<DbExec, "insert">, s: RailSettin
 /** The rails a buyer may use for a country, after the kill switch. `configured` is what the process actually has. */
 export function effectiveRails(s: RailSettings, country: string | null, configured: readonly string[]): string[] {
   const base = (country ? s.countries[country.toUpperCase()] : undefined) ?? s.defaults;
-  return base.filter((r) => configured.includes(r) && !(s.cardKillSwitch.enabled && CARD_RAILS.includes(r)));
+  // In dev the fake rail stands in for the card processor: offer it wherever paypal is offered and paypal is not configured.
+  const withFake = configured.includes("fake") && !configured.includes("paypal") ? base.map((r) => (r === "paypal" ? "fake" : r)) : base;
+  return [...new Set(withFake)].filter((r) => configured.includes(r) && !(s.cardKillSwitch.enabled && CARD_RAILS.includes(r)));
 }
 
 /** Refuses to start a payment on a card rail while the kill switch is on. */
-export async function assertRailAllowed(db: Pick<DbExec, "select">, rail: RailName, country: string | null = null): Promise<void> {
+export async function assertRailAllowed(db: Pick<DbExec, "select">, rail: RailName, country: string | readonly string[] | null = null): Promise<void> {
   const s = await loadRailSettings(db);
   if (CARD_RAILS.includes(rail) && s.cardKillSwitch.enabled) throw new ApiError(409, "rail_unavailable", "Card payments are temporarily unavailable. Pay with crypto or your wallet.");
   // A market with its own list is enforced; markets without one follow the defaults, which only the kill switch narrows.
-  const own = country ? s.countries[country.toUpperCase()] : undefined;
-  if (own && !own.includes(rail)) throw new ApiError(409, "rail_unavailable", "This payment method is not available in your country.");
+  // Several countries (an order with deliveries in more than one): every one must allow the rail.
+  // ("fake" is the dev stand-in for a card rail and is exempt.) No known country (a top-up before any address is saved): the most restrictive reading, the rail must be enabled in the default market.
+  const list = typeof country === "string" ? [country] : [...(country ?? [])];
+  if (list.length === 0 && rail !== "fake" && !s.defaults.includes(rail)) throw new ApiError(409, "rail_unavailable", "This payment method is not available in your country.");
+  for (const c of list) {
+    const own = s.countries[c.toUpperCase()];
+    if (own && !own.includes(rail)) throw new ApiError(409, "rail_unavailable", "This payment method is not available in your country.");
+  }
 }
 
 /**
