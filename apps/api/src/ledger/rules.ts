@@ -107,6 +107,21 @@ export function walletCreditEntry(p: { walletTxId: string; amount: Money; promo:
   };
 }
 
+/** A wallet credit taken back (e.g. a voided referral reward): Dr 2000 / Cr 4200, the mirror of walletCreditEntry. */
+export function walletCreditReversalEntry(p: { walletTxId: string; amount: Money }): Posting {
+  return {
+    postingKey: `wallet_tx:${p.walletTxId}:reversal`,
+    sourceType: "wallet_transaction",
+    sourceId: p.walletTxId,
+    memo: "Wallet credit reversed",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.customerWallet, debit: p.amount.amountMinor },
+      { account: ACCOUNT.refundsAndCredits, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
 /** Unspent promotional credit expired: Dr 2000 / Cr 4200 (the credit is reversed). */
 export function walletExpiryEntry(p: { lotId: string; amount: Money }): Posting {
   return {

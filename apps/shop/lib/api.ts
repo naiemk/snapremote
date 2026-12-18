@@ -1,4 +1,4 @@
-import type { NotificationPreference, NotificationPreferences, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -62,6 +62,10 @@ export const api = {
   paymentRails: (country?: string) => call<{ rails: string[]; cardRailsHidden: boolean }>("GET", `/v1/payment-rails${country ? `?country=${country}` : ""}`),
   cryptoInvoice: (providerId: string) => call<CryptoInvoice>("GET", `/v1/crypto-invoices/${encodeURIComponent(providerId)}`),
   simulateCrypto: (providerId: string, scenario: string) => call<CryptoInvoice>("POST", `/v1/crypto-invoices/${encodeURIComponent(providerId)}/simulate`, { scenario }),
+  createReview: (b: { deliveryId: string; rating: number; comment?: string; recipientFeedback?: string; idempotencyKey: string }) => call<{ review: ReviewDto; replayed: boolean }>("POST", "/v1/reviews", b),
+  listMyReviews: () => call<{ reviews: ReviewDto[]; pending: ReviewPromptDto[] }>("GET", "/v1/reviews/mine"),
+  getMyReferral: () => call<MyReferralDto>("GET", "/v1/referral"),
+  claimReferral: (b: { code: string; idempotencyKey: string }) => call<{ referralId: string; state: string; replayed: boolean }>("POST", "/v1/referral/claim", b),
   getWallet: () => call<{ wallets: WalletDto[] }>("GET", "/v1/wallet"),
   listWalletTransactions: () => call<{ transactions: WalletTransactionDto[] }>("GET", "/v1/wallet/transactions"),
   startWalletTopup: (b: { amountMinor: number; currency: string; idempotencyKey: string }) => call<{ topup: { id: string; rail: string }; approvalUrl: string | null }>("POST", "/v1/wallet/topups", b),

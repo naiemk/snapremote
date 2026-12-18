@@ -1516,3 +1516,75 @@ export const disputeEvidence = pgTable(
     check("dispute_evidence_kind_chk", sql`${t.kind} in ('receipt','pod_photo','recipient_confirmation','gift_message','other')`),
   ],
 );
+
+// ---- reviews and referrals (SHOP-05) ---------------------------------------------------------------------------------
+
+/** One buyer review per delivered delivery. Shown on product pages only once staff or an agent publishes it. */
+export const reviews = pgTable(
+  "reviews",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    orderId: uuid("order_id").notNull(),
+    deliveryId: uuid("delivery_id").notNull(),
+    rating: smallint("rating").notNull(),
+    comment: text("comment"),
+    /** What the recipient said about it, passed on by the buyer. */
+    recipientFeedback: text("recipient_feedback"),
+    /** 'pending' until moderated, then 'published' or 'rejected'. */
+    state: text("state").notNull().default("pending"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    moderatedBy: uuid("moderated_by"),
+    moderatedAt: ts("moderated_at"),
+    moderationNote: text("moderation_note"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("reviews_delivery_uq").on(t.deliveryId),
+    index("reviews_user_idx").on(t.userId, t.createdAt),
+    index("reviews_state_idx").on(t.state, t.createdAt),
+    check("reviews_rating_chk", sql`${t.rating} between 1 and 5`),
+    check("reviews_state_chk", sql`${t.state} in ('pending','published','rejected')`),
+    foreignKey({ name: "reviews_delivery_order_fk", columns: [t.deliveryId, t.orderId], foreignColumns: [deliveries.id, deliveries.orderId] }),
+  ],
+);
+
+/** A buyer's shareable referral code (one per buyer). */
+export const referralCodes = pgTable(
+  "referral_codes",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    code: text("code").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("referral_codes_user_uq").on(t.userId), uniqueIndex("referral_codes_code_uq").on(t.code)],
+);
+
+/** A referred buyer is claimed by at most one referrer. The reward is credited once, to the referrer's wallet. */
+export const referrals = pgTable(
+  "referrals",
+  {
+    id: id(),
+    referrerId: uuid("referrer_id").notNull().references(() => users.id),
+    referredId: uuid("referred_id").notNull().references(() => users.id),
+    code: text("code").notNull(),
+    /** 'pending' until the friend's first order is delivered, then 'rewarded'; staff can 'void' a pending one. */
+    state: text("state").notNull().default("pending"),
+    rewardMinor: bigint("reward_minor", { mode: "bigint" }),
+    rewardCurrency: char("reward_currency", { length: 3 }),
+    rewardOrderId: uuid("reward_order_id").references(() => orders.id),
+    rewardWalletTxId: uuid("reward_wallet_tx_id").references(() => walletTransactions.id),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: createdAt(),
+    rewardedAt: ts("rewarded_at"),
+    voidedAt: ts("voided_at"),
+  },
+  (t) => [
+    uniqueIndex("referrals_referred_uq").on(t.referredId),
+    index("referrals_referrer_idx").on(t.referrerId, t.createdAt),
+    check("referrals_state_chk", sql`${t.state} in ('pending','rewarded','void')`),
+    check("referrals_self_chk", sql`${t.referrerId} <> ${t.referredId}`),
+    check("referrals_reward_chk", sql`(${t.state} <> 'rewarded' or (${t.rewardMinor} is not null and ${t.rewardOrderId} is not null and ${t.rewardWalletTxId} is not null)) and (${t.rewardMinor} is null or ${t.rewardMinor} > 0)`),
+  ],
+);

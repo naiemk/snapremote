@@ -32,6 +32,8 @@ import { proposalRoutes } from "./proposals.js";
 import { reportRoutes } from "./reports.js";
 import { subscriptionRoutes } from "./subscriptions.js";
 import { walletRouteImpls } from "./wallet.js";
+import { reviewRouteImpls } from "./reviews.js";
+import { referralRouteImpls } from "./referrals.js";
 import { cryptoRouteImpls } from "./crypto.js";
 import { finControlRouteImpls } from "./fincontrols.js";
 import { disputeRouteImpls } from "./disputes.js";
@@ -152,6 +154,8 @@ export const routeImpls: RouteImpl[] = [
   ...staffRoutes,
   ...careRoutes,
   ...walletRouteImpls,
+  ...reviewRouteImpls,
+  ...referralRouteImpls,
   ...cryptoRouteImpls,
   ...finControlRouteImpls,
   ...disputeRouteImpls,

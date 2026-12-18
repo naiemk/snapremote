@@ -120,6 +120,13 @@
       "when": 1797589596630,
       "tag": "0016_disputes",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797592000000,
+      "tag": "0017_reviews_referrals",
+      "breakpoints": true
     }
   ]
 }

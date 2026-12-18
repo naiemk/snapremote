@@ -12,6 +12,8 @@ import { AuthGate } from "./auth-gate"
 import { PushOptIn } from "./push-optin"
 import { errorText, okText } from "./styles"
 
+import { ReviewForm } from "./review-form"
+
 export function OrderDetail({ locale, id }: { locale: Locale; id: string }) {
   return <AuthGate locale={locale}><Detail locale={locale} id={id} /></AuthGate>
 }
@@ -86,6 +88,7 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
             {o.state !== "awaiting_payment" && (
               <a href={`/orders/${o.id}/report?delivery=${d.id}`} className="flex h-11 w-full items-center justify-center rounded-md border border-line-200 text-sm" data-testid="report-problem">{t("buy.care.report")}</a>
             )}
+            {d.state === "delivered" && <ReviewPrompt locale={locale} deliveryId={d.id} recipientName={d.recipientName} />}
             {d.state !== "cancelled" && (
               <Button variant="outline" className="h-11 w-full" onClick={() => share(d.id)} data-testid="share-tracking">{t("buy.orders.share")}</Button>
             )}
@@ -104,4 +107,12 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
       )}
     </div>
   )
+}
+
+/** Prompt after delivery; collapsed until tapped so the order page stays short. */
+function ReviewPrompt({ locale, deliveryId, recipientName }: { locale: Locale; deliveryId: string; recipientName: string | null }) {
+  const t = createT(locale)
+  const [open, setOpen] = useState(false)
+  if (!open) return <Button className="h-11 w-full" onClick={() => setOpen(true)} data-testid="review-open">{t("buy.reviews.promptTitle")}</Button>
+  return <ReviewForm locale={locale} deliveryId={deliveryId} recipientName={recipientName} />
 }
