@@ -18,6 +18,8 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
+import { INTENT_TTL_MS } from "../payments/service.js";
+import { closePendingReferralsOfReferrer } from "../referrals/service.js";
 import { implement, type RouteImpl } from "../registry.js";
 
 /** Orders that still need fulfilment or payment handling: deletion waits until they settle. */
@@ -62,10 +64,10 @@ async function deletionBlockers(db: DbExec, uid: string): Promise<string[]> {
   if (o && o.n > 0) out.push(`${o.n} order(s) in progress`);
   const [w] = await db.select({ n: sql<number>`count(*)::int` }).from(wallets).where(and(eq(wallets.userId, uid), sql`${wallets.balanceMinor} > 0`));
   if (w && w.n > 0) out.push("wallet balance remaining (spend or refund it first)");
-  const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(walletTopups).where(and(eq(walletTopups.userId, uid), eq(walletTopups.state, "created")));
+  const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(walletTopups).where(and(eq(walletTopups.userId, uid), eq(walletTopups.state, "created"), sql`${walletTopups.createdAt} > now() - ${INTENT_TTL_MS / 1000} * interval '1 second'`));
   if (t && t.n > 0) out.push(`${t.n} wallet top-up(s) pending`);
-  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(cryptoInvoices).where(and(eq(cryptoInvoices.userId, uid), eq(cryptoInvoices.state, "open")));
-  if (c && c.n > 0) out.push(`${c.n} crypto invoice(s) open`);
+  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(cryptoInvoices).where(and(eq(cryptoInvoices.userId, uid), sql`(${cryptoInvoices.state} = 'open' or (${cryptoInvoices.anomaly} = 'shortfall_pending' and ${cryptoInvoices.updatedAt} > now() - interval '24 hours') or (${cryptoInvoices.state} in ('underpaid','expired') and ${cryptoInvoices.expiresAt} > now() - interval '24 hours'))`));
+  if (c && c.n > 0) out.push(`${c.n} crypto invoice(s) open or still settling`);
   const [d] = await db.select({ n: sql<number>`count(*)::int` }).from(disputes)
     .innerJoin(orders, eq(orders.id, disputes.orderId))
     .where(and(eq(orders.userId, uid), inArray(disputes.state, ["open", "evidence_submitted"])));
@@ -162,7 +164,7 @@ async function anonymise(db: DbExec, uid: string): Promise<void> {
   const [u] = await db.select({ email: users.email, phone: users.phone }).from(users).where(eq(users.id, uid)).limit(1);
   if (u) {
     // Better Auth stores one-time codes under `${type}-otp-${email}`.
-    await db.delete(verifications).where(sql`${verifications.identifier} like ${"%-otp-" + u.email.toLowerCase()}`);
+    await db.delete(verifications).where(sql`right(${verifications.identifier}, length(${"-otp-" + u.email.toLowerCase()})) = ${"-otp-" + u.email.toLowerCase()}`);
     // Queued or sent messages to this person: cancel what is pending and blank the address and body.
     const addrs = [u.email, ...(u.phone ? [u.phone] : [])].map((a) => a.toLowerCase());
     await db.update(notificationsOutbox).set({
@@ -170,6 +172,7 @@ async function anonymise(db: DbExec, uid: string): Promise<void> {
       status: sql`case when ${notificationsOutbox.status} = 'pending' then 'failed'::outbox_status else ${notificationsOutbox.status} end`,
     }).where(sql`lower(${notificationsOutbox.toAddress}) in (${sql.join(addrs.map((a) => sql`${a}`), sql`, `)})`);
   }
+  await closePendingReferralsOfReferrer(db, uid);
   await db.update(users).set({
     email: `deleted-${uid}@anonymised.invalid`, name: null, phone: null, image: null, locale: "en", emailVerified: false,
     twoFactorEnabled: false, marketingConsent: false, archivedAt: now, anonymisedAt: now, updatedAt: now,
@@ -250,6 +253,7 @@ export const accountRoutes: RouteImpl[] = [
       if (input.confirmEmail.trim().toLowerCase() !== (principal!.email ?? "").toLowerCase()) {
         throw new ApiError(400, "confirmation_mismatch", "Type your account email to confirm deletion");
       }
+      await db.select({ id: users.id }).from(users).where(eq(users.id, uid)).for("update");
       const [open] = await db.select().from(accountDeletionRequests).where(and(eq(accountDeletionRequests.userId, uid), eq(accountDeletionRequests.status, "pending"))).limit(1);
       if (open) return toRequest(open);
       const blockers = await deletionBlockers(db, uid);
@@ -264,6 +268,7 @@ export const accountRoutes: RouteImpl[] = [
       entityType: "account_deletion_request",
       entityId: (_i, o) => o.id,
       before: async ({ db, principal }) => {
+        await db.select({ id: users.id }).from(users).where(eq(users.id, buyerId(principal))).for("update");
         const [open] = await db.select().from(accountDeletionRequests).where(and(eq(accountDeletionRequests.userId, buyerId(principal)), eq(accountDeletionRequests.status, "pending"))).limit(1);
         return open ? toRequest(open) : null;
       },
@@ -308,7 +313,7 @@ export const accountRoutes: RouteImpl[] = [
       entityType: "account_deletion_request",
       entityId: (i) => i.id,
       before: async ({ db, input }) => {
-        const [r] = await db.select().from(accountDeletionRequests).where(eq(accountDeletionRequests.id, input.id)).limit(1);
+        const [r] = await db.select().from(accountDeletionRequests).where(eq(accountDeletionRequests.id, input.id)).for("update").limit(1);
         return r ? toRequest(r) : null;
       },
       skip: (before) => (before as { status?: string } | null)?.status !== "pending",

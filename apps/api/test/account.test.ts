@@ -1,14 +1,18 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  accountDeletionRequests, auditLog, careIssues, careMessages, createDb, cryptoInvoices, deliveries, disputes, notificationsOutbox,
+  accountDeletionRequests, auditLog, referrals, cartDeliveries, cartItems, carts, checkoutQuotes, fulfillmentAttempts, proofsOfDelivery, careIssues, careMessages, createDb, cryptoInvoices, deliveries, disputes, notificationsOutbox,
   orders, paymentIntents, payments, recipients, addresses, reviews, sessions, users, walletTopups, wallets, runMigrations, verifications,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { assertAccountLive } from "../src/account/guard.js";
+import { createOrder } from "../src/orders/service.js";
+import { rewardReferralOnDelivery } from "../src/referrals/service.js";
+import { applyWalletMove } from "../src/wallet/core.js";
+import { INTENT_TTL_MS } from "../src/payments/service.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -295,7 +299,30 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     // a stray OTP in Better Auth's real identifier format
     await db.insert(verifications).values({ identifier: `sign-in-otp-${b.email}`, value: "123456:0", expiresAt: new Date(Date.now() + 60000) });
 
+    // rows in the tables whose FK chains are deep: inserted with FK checks off, the redaction must still reach them
+    const cartId = randomUUID(), cdId = randomUUID(), vendorFree = randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.insert(carts).values({ id: cartId, userId: b.id, currency: "USD" });
+      await tx.insert(cartDeliveries).values({ id: cdId, cartId, giftMessage: "cart secret", giftCard: "classic" });
+      await tx.insert(cartItems).values({ cartDeliveryId: cdId, variantId: vendorFree, qty: 1, note: "cart item secret" });
+      await tx.insert(checkoutQuotes).values({ userId: b.id, cartId, cartVersion: 1, currency: "USD", totalMinor: 1n, snapshot: { name: "Piia" }, expiresAt: new Date() });
+      await tx.insert(fulfillmentAttempts).values({ deliveryId: d.id, taskId: randomUUID(), vendorId: vendorFree, attemptNo: 1, messageText: "deliver to Piia at 1 Secret Rd" });
+      await tx.insert(proofsOfDelivery).values({ deliveryId: d.id, photoMediaId: randomUUID(), recipientName: "Piia Mum", signedAt: new Date() });
+    });
+
     await eraseVia(b);
+
+    const [fa] = await db.select().from(fulfillmentAttempts).where(eq(fulfillmentAttempts.deliveryId, d.id));
+    expect(fa!.messageText).toBe("[erased]");
+    const [pod] = await db.select().from(proofsOfDelivery).where(eq(proofsOfDelivery.deliveryId, d.id));
+    expect(pod!.recipientName).toBeNull();
+    const [cd] = await db.select().from(cartDeliveries).where(eq(cartDeliveries.id, cdId));
+    expect(cd).toMatchObject({ giftMessage: null, giftCard: null });
+    const [ci2] = await db.select().from(cartItems).where(eq(cartItems.cartDeliveryId, cdId));
+    expect(ci2!.note).toBeNull();
+    const [cq] = await db.select().from(checkoutQuotes).where(eq(checkoutQuotes.userId, b.id));
+    expect(cq!.snapshot).toEqual({ redacted: true });
 
     const [dl] = await db.select().from(deliveries).where(eq(deliveries.id, d.id));
     expect(dl).toMatchObject({ giftMessage: null, giftCard: null, addressSnapshot: { redacted: true } });
@@ -320,12 +347,68 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     expect(JSON.stringify(upd.after)).toContain("name");
   });
 
-  it("refuses new orders and wallet credits for an erased account", async () => {
+  it("refuses real order creation and real wallet credits for an erased account", async () => {
     const b = await buyer();
     await eraseVia(b);
-    await expect(db.transaction((tx) => assertAccountLive(tx, b.id))).rejects.toMatchObject({ status: 409, code: "account_erased" });
+    const rails = { has: () => false } as unknown as Parameters<typeof createOrder>[1];
+    await expect(createOrder(db, rails, { uid: b.id, actor: null, quoteId: randomUUID(), idempotencyKey: `ck-${RUN}${++seq}` })).rejects.toMatchObject({ status: 409, code: "account_erased" });
+    await expect(db.transaction((tx) => applyWalletMove(tx, { userId: b.id, currency: "USD", kind: "promo_credit", amountMinor: 100n, postingKey: `erased-${RUN}${seq}`, reason: "x" }))).rejects.toMatchObject({ status: 409, code: "account_erased" });
     const live = await buyer();
-    await expect(db.transaction((tx) => assertAccountLive(tx, live.id))).resolves.toBeUndefined();
+    await expect(createOrder(db, rails, { uid: live.id, actor: null, quoteId: randomUUID(), idempotencyKey: `ck-${RUN}${++seq}` })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("erasing a referrer closes its pending referrals and never blocks the referred buyer's delivery", async () => {
+    const referrer = await buyer();
+    const referred = await buyer();
+    const mkRef = async () => {
+      const [r] = await db.insert(referrals).values({ referrerId: referrer.id, referredId: referred.id, code: `C${RUN}${++seq}`, idempotencyKey: `rf-${RUN}${seq}` }).returning();
+      return r!;
+    };
+    const ref = await mkRef();
+    await eraseVia(referrer);
+    expect((await db.select().from(referrals).where(eq(referrals.id, ref.id)))[0]!.state).toBe("void");
+    // fallback in the reward path itself: a pending referral whose referrer is erased is closed, not thrown on
+    await db.update(referrals).set({ state: "pending", voidedAt: null }).where(eq(referrals.id, ref.id));
+    const [o] = await db.insert(orders).values({ ref: `SR-R-${RUN}${++seq}`, userId: referred.id, state: "paid", currency: "USD", subtotalMinor: 5000n, deliveryFeeMinor: 0n, discountMinor: 0n, totalMinor: 5000n, paidAt: new Date() }).returning();
+    await mkDelivery(o!.id);
+    await expect(db.transaction((tx) => rewardReferralOnDelivery(tx, o!.id))).resolves.toEqual({ rewarded: false });
+    expect((await db.select().from(referrals).where(eq(referrals.id, ref.id)))[0]!.state).toBe("void");
+  });
+
+  it("an abandoned (older than the intent TTL) top-up does not block erasure; a fresh one does", async () => {
+    const b = await buyer();
+    const [tu] = await db.insert(walletTopups).values({ userId: b.id, currency: "USD", amountMinor: 500n, rail: "crypto", state: "created", idempotencyKey: `tu-${RUN}${++seq}` }).returning();
+    expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(409);
+    await db.update(walletTopups).set({ createdAt: new Date(Date.now() - INTENT_TTL_MS - 60_000) }).where(eq(walletTopups.id, tu!.id));
+    expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(200);
+  });
+
+  it("underpaid and recently expired crypto invoices block erasure (still polled); long-expired ones do not", async () => {
+    const b = await buyer();
+    const [tu] = await db.insert(walletTopups).values({ userId: b.id, currency: "USD", amountMinor: 500n, rail: "crypto", state: "failed", idempotencyKey: `tu-${RUN}${++seq}` }).returning();
+    const [inv] = await db.insert(cryptoInvoices).values({ topupId: tu!.id, providerId: `inv-${RUN}${seq}`, userId: b.id, currency: "USD", amountMinor: 500n, asset: "USDT", network: "tron", address: "Tx", hostedUrl: "https://x", assetAmount: "5", state: "expired", expiresAt: new Date(Date.now() - 3_600_000) }).returning();
+    expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(409);
+    await db.update(cryptoInvoices).set({ state: "underpaid" }).where(eq(cryptoInvoices.id, inv!.id));
+    expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(409);
+    await db.update(cryptoInvoices).set({ expiresAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(cryptoInvoices.id, inv!.id));
+    expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(200);
+  });
+
+  it("erase deletes only this account's one-time codes: _ and % in an email are not wildcards", async () => {
+    const email = `wild_${RUN}${++seq}@example.com`;
+    const s1 = await signIn(email);
+    const other = `wildx${RUN}${seq}@example.com`; // differs only where the _ is
+    await db.insert(verifications).values({ identifier: `sign-in-otp-${other}`, value: "123456:0", expiresAt: new Date(Date.now() + 60000) });
+    await eraseVia({ id: s1.id, email, h: { cookie: s1.cookie } });
+    expect(await db.select().from(verifications).where(eq(verifications.identifier, `sign-in-otp-${other}`))).toHaveLength(1);
+  });
+
+  it("concurrent process calls write a single audit row", async () => {
+    const b = await buyer();
+    const req = (await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).json() as Json;
+    const rs = await Promise.all([1, 2, 3].map(() => call("POST", `/v1/admin/account-deletions/${req.id}/process`, staff, { decision: "erase" })));
+    expect(rs.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "account.deletion_decided"), eq(auditLog.entityId, req.id)))).toHaveLength(1);
   });
 
   it("blocks on a pending top-up, an open crypto invoice and an open dispute", async () => {
@@ -336,7 +419,7 @@ describe.skipIf(!available)("account self-service and data rights", () => {
 
     const [inv] = await db.insert(cryptoInvoices).values({ topupId: tu!.id, providerId: `inv-${RUN}${seq}`, userId: b.id, currency: "USD", amountMinor: 500n, asset: "USDT", network: "tron", address: "Tx", hostedUrl: "https://x", assetAmount: "5", expiresAt: new Date(Date.now() + 60000) }).returning();
     expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(409);
-    await db.update(cryptoInvoices).set({ state: "expired" }).where(eq(cryptoInvoices.id, inv!.id));
+    await db.update(cryptoInvoices).set({ state: "expired", expiresAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(cryptoInvoices.id, inv!.id));
 
     const o = await mkOrder(b.id);
     const [it] = await db.insert(paymentIntents).values({ orderId: o.id, rail: "crypto", state: "pending", amountMinor: 100n, currency: "USD", idempotencyKey: `pi-${RUN}${seq}` }).returning();
@@ -353,5 +436,6 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     expect(rs.map((r) => r.statusCode)).toEqual([200, 200, 200]);
     expect(new Set(rs.map((r) => r.json().id)).size).toBe(1);
     expect(await db.select().from(accountDeletionRequests).where(and(eq(accountDeletionRequests.userId, b.id), eq(accountDeletionRequests.status, "pending")))).toHaveLength(1);
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "account.deletion_requested"), eq(auditLog.entityId, rs[0]!.json().id)))).toHaveLength(1);
   });
 });

@@ -66,9 +66,15 @@ export async function claimReferral(db: DbExec, a: { userId: string; code: strin
 }
 
 /** Closes a pending referral for good (no reward will ever be paid) and records why. */
-async function closeReferral(tx: DbExec, ref: RefRow, reason: string, orderId: string): Promise<void> {
+async function closeReferral(tx: DbExec, ref: RefRow, reason: string, orderId: string | null): Promise<void> {
   await tx.update(referrals).set({ state: "void", voidedAt: new Date() }).where(eq(referrals.id, ref.id));
   await recordAudit(tx, { actor: null, system: true, action: "referral.reward_refused", entityType: "referral", entityId: ref.id, before: { state: "pending" }, after: { state: "void", reason, orderId } });
+}
+
+/** Account erasure: pending referrals whose referrer is erased can never pay out, so close them now. */
+export async function closePendingReferralsOfReferrer(tx: DbExec, referrerId: string): Promise<void> {
+  const pending = await tx.select().from(referrals).where(and(eq(referrals.referrerId, referrerId), eq(referrals.state, "pending"))).for("update");
+  for (const ref of pending) await closeReferral(tx, ref, "referrer_erased", null);
 }
 
 /**
@@ -88,6 +94,12 @@ export async function rewardReferralOnDelivery(tx: DbExec, orderId: string): Pro
   const [r] = await tx.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.orderId, order.id), inArray(refunds.state, ["pending", "succeeded"])));
   const net = order.totalMinor - BigInt(r!.s);
   if (net <= 0n) return { rewarded: false };
+  // An erased referrer cannot be credited (wallet credits refuse erased accounts): close the referral, never block delivery.
+  const [referrer] = await tx.select({ anonymisedAt: users.anonymisedAt }).from(users).where(eq(users.id, ref.referrerId)).for("share").limit(1);
+  if (!referrer || referrer.anonymisedAt) {
+    await closeReferral(tx, ref, "referrer_erased", order.id);
+    return { rewarded: false };
+  }
   const amount = REFERRAL_REWARD_MINOR[order.currency];
   if (!amount) {
     await closeReferral(tx, ref, "no_reward_for_currency", order.id);

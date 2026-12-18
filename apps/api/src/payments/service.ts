@@ -28,7 +28,7 @@ export type PaymentRow = typeof payments.$inferSelect;
 export type RefundRow = typeof refunds.$inferSelect;
 export type IntentRow = typeof paymentIntents.$inferSelect;
 
-const INTENT_TTL_MS = 3 * 60 * 60 * 1000;
+export const INTENT_TTL_MS = 3 * 60 * 60 * 1000;
 
 const isDeadIntent = (i: IntentRow) => i.state === "expired" || i.state === "failed" || i.state === "underpaid" || ((i.state === "created" || i.state === "pending") && Boolean(i.expiresAt) && i.expiresAt! <= new Date());
 
