@@ -5,6 +5,7 @@ import type { MailSender } from "./auth/email.js";
 import { drainOutbox } from "./notifications/drain.js";
 import { getRails } from "./payments/rails.js";
 import { reconcileOrphanCaptures, reconcilePendingRefunds } from "./payments/service.js";
+import { evaluateAlerts } from "./alerts/engine.js";
 import { reconcileCancelRefunds } from "./orders/service.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
@@ -12,6 +13,7 @@ export const HEARTBEAT_QUEUE = "heartbeat";
 export const NOTIFICATIONS_DRAIN_QUEUE = "notifications-drain";
 export const REFUND_RECONCILE_QUEUE = "refund-reconcile";
 export const SUBSCRIPTIONS_CYCLE_QUEUE = "subscriptions-cycle";
+export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
 
 export interface WorkerDeps {
   databaseUrl: string;
@@ -56,5 +58,13 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.ordered || r.blocked || r.failed || r.retry) log.info(r, "subscription cycles processed");
   });
   await boss.schedule(SUBSCRIPTIONS_CYCLE_QUEUE, "*/15 * * * *");
+  // Alert rules: every 5 minutes. Dedup keys make the run idempotent; an advisory lock serialises overlapping runs.
+  await boss.createQueue(ALERTS_EVALUATE_QUEUE);
+  await boss.work(ALERTS_EVALUATE_QUEUE, async () => {
+    // Each rule runs in its own savepoint and try/catch (logged with log.error): one failing rule does not roll back the others.
+    const r = await evaluateAlerts(db, { log });
+    if (r.created || r.autoResolved) log.info({ created: r.created, updated: r.updated, autoResolved: r.autoResolved }, "alerts evaluated");
+  });
+  await boss.schedule(ALERTS_EVALUATE_QUEUE, "*/5 * * * *");
   return boss;
 }

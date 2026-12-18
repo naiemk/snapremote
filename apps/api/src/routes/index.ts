@@ -26,6 +26,7 @@ import { orderRoutes } from "./orders.js";
 import { fulfillmentRoutes } from "./fulfillment.js";
 import { staffRoutes } from "./staff.js";
 import { careRoutes } from "./care.js";
+import { alertRoutes } from "./alerts.js";
 import { contentRoutes } from "./content.js";
 import { subscriptionRoutes } from "./subscriptions.js";
 
@@ -145,5 +146,6 @@ export const routeImpls: RouteImpl[] = [
   ...staffRoutes,
   ...careRoutes,
   ...subscriptionRoutes,
+  ...alertRoutes,
   ...contentRoutes,
 ];

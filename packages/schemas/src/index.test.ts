@@ -66,3 +66,15 @@ describe("care scopes", () => {
     expect(HUMAN_ONLY_SCOPES).toContain("care:refund");
   });
 });
+
+describe("alerts scopes and thresholds", () => {
+  it("alerts:admin is human-only, finance reads alerts, thresholds are capped", async () => {
+    const { alertThresholdsSchema, DEFAULT_ALERT_THRESHOLDS } = await import("./alerts.js");
+    expect(HUMAN_ONLY_SCOPES).toContain("alerts:admin");
+    expect(ROLE_PERMISSIONS.finance).toContain("alerts:read");
+    expect(alertThresholdsSchema.safeParse(DEFAULT_ALERT_THRESHOLDS).success).toBe(true);
+    expect(alertThresholdsSchema.safeParse({ ...DEFAULT_ALERT_THRESHOLDS, trialBalanceToleranceMinor: 101 }).success).toBe(false);
+    expect(alertThresholdsSchema.safeParse({ ...DEFAULT_ALERT_THRESHOLDS, orderStuckMinutes: 1441 }).success).toBe(false);
+    expect(alertThresholdsSchema.safeParse({ ...DEFAULT_ALERT_THRESHOLDS, careOpenHours: 169 }).success).toBe(false);
+  });
+});

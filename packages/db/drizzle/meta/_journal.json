@@ -68,8 +68,15 @@
     {
       "idx": 9,
       "version": "7",
-      "when": 1797570194147,
-      "tag": "0009_subscriptions",
+      "when": 1797570098929,
+      "tag": "0009_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797573796373,
+      "tag": "0010_subscriptions",
       "breakpoints": true
     }
   ]
