@@ -28,6 +28,8 @@ jobs:
       - run: pnpm turbo run typecheck
       - run: pnpm turbo run test
       - run: pnpm turbo run build
+      - name: API loads in plain Node (ESM import smoke)
+        run: pnpm --filter @snapremote/api smoke:imports
       - run: pnpm i18n:check
       - name: Install Playwright browser
         run: pnpm --filter @snapremote/e2e exec playwright install --with-deps chromium
