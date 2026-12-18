@@ -6,13 +6,14 @@ import {
   listManualEntriesRoute,
   listReconciliationRunsRoute,
   proposeManualEntryRoute,
+  rejectManualEntryRoute,
   runReconciliationRoute,
 } from "@snapremote/schemas";
 import { closedPeriods, manualEntries, reconciliationRuns, type Db } from "@snapremote/db";
 import { and, desc, eq } from "drizzle-orm";
 import { evaluateAlerts } from "../alerts/engine.js";
 import { ApiError } from "../errors.js";
-import { approveManualEntry, closePeriod, manualDto, periodDto, proposeManualEntry } from "../finance/controls.js";
+import { approveManualEntry, closePeriod, manualDto, periodDto, proposeManualEntry, rejectManualEntry } from "../finance/controls.js";
 import { runDto, runReconciliation } from "../finance/reconcile.js";
 import { implement, type RouteImpl } from "../registry.js";
 
@@ -76,6 +77,15 @@ export const finControlRouteImpls: RouteImpl[] = [
       return { entry: manualDto(r.row), replayed: r.replayed };
     },
     audit: { action: "ledger.manual_entry_approve", entityType: "manual_entry", entityId: (i) => i.id, skip: (_b, o) => o.replayed },
+  }),
+
+  implement(rejectManualEntryRoute, {
+    tags: ["ledger"],
+    handler: async ({ db, principal, input }) => {
+      const r = await rejectManualEntry(db, { id: input.id, actor: principal! });
+      return { entry: manualDto(r.row), replayed: r.replayed };
+    },
+    audit: { action: "ledger.manual_entry_reject", entityType: "manual_entry", entityId: (i) => i.id, skip: (_b, o) => o.replayed },
   }),
 
   implement(listManualEntriesRoute, {

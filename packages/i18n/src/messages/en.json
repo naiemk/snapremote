@@ -809,6 +809,7 @@
   "bo.fin.recon.status": "Status",
   "bo.fin.recon.status.ok": "OK",
   "bo.fin.recon.status.mismatch": "Mismatch",
+  "bo.fin.recon.status.skipped": "Skipped",
   "bo.fin.recon.trigger": "Trigger",
   "bo.fin.recon.trigger.cron": "Scheduled",
   "bo.fin.recon.trigger.manual": "Manual",
@@ -844,6 +845,9 @@
   "bo.fin.manual.none": "No manual entries yet",
   "bo.fin.manual.state.pending": "Pending approval",
   "bo.fin.manual.state.posted": "Posted",
+  "bo.fin.manual.state.rejected": "Rejected",
   "bo.fin.manual.approve": "Approve",
-  "bo.fin.manual.approveConfirm": "Post this entry to the ledger?"
+  "bo.fin.manual.approveConfirm": "Post this entry to the ledger?",
+  "bo.fin.manual.reject": "Reject",
+  "bo.fin.manual.rejectConfirm": "Reject this entry? It will not be posted."
 }

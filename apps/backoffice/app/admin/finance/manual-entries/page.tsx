@@ -6,11 +6,12 @@ import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
 import { money, when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
-import { approveEntry, proposeEntry } from "./actions"
+import { SUPPORTED_CURRENCIES } from "@snapremote/money"
+import { approveEntry, proposeEntry, rejectEntry } from "./actions"
 
 export const dynamic = "force-dynamic"
 
-type Entry = { id: string; state: "pending" | "posted"; currency: string; memo: string; totalMinor: number; lines: { account: string; debitMinor?: number; creditMinor?: number }[]; createdAt: string }
+type Entry = { id: string; state: "pending" | "posted" | "rejected"; currency: string; memo: string; totalMinor: number; lines: { account: string; debitMinor?: number; creditMinor?: number }[]; createdAt: string }
 
 export default async function Page() {
   const staff = await requireScope("ledger:read")
@@ -28,7 +29,7 @@ export default async function Page() {
           <CardContent>
             <ActionForm action={proposeEntry} submit={t("bo.fin.manual.submit")} className="flex flex-wrap items-end gap-3">
               <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-              <label className="text-sm">{t("bo.fin.recon.currency")}<input name="currency" defaultValue="USD" maxLength={3} required className={input} /></label>
+              <label className="text-sm">{t("bo.fin.recon.currency")}<select name="currency" defaultValue="USD" required className={input}>{SUPPORTED_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
               <label className="text-sm">{t("bo.fin.memo")}<input name="memo" required maxLength={500} className={input} /></label>
               {[1, 2].map((i) => (
                 <div key={i} className="flex basis-full flex-wrap items-end gap-3">
@@ -65,6 +66,12 @@ export default async function Page() {
                     <TableCell>
                       {e.state === "pending" && can(staff, "ledger:approve") && (
                         <ActionForm action={approveEntry} submit={t("bo.fin.manual.approve")} confirm={t("bo.fin.manual.approveConfirm")}>
+                          <input type="hidden" name="idempotencyKey" value={randomUUID()} />
+                          <input type="hidden" name="id" value={e.id} />
+                        </ActionForm>
+                      )}
+                      {e.state === "pending" && can(staff, "ledger:approve") && (
+                        <ActionForm action={rejectEntry} submit={t("bo.fin.manual.reject")} confirm={t("bo.fin.manual.rejectConfirm")}>
                           <input type="hidden" name="idempotencyKey" value={randomUUID()} />
                           <input type="hidden" name="id" value={e.id} />
                         </ActionForm>

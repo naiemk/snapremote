@@ -238,13 +238,24 @@ async function cryptoPaymentAnomaly(db: Conn, now: string): Promise<Finding[]> {
 }
 
 /** The latest reconciliation run: every failed check is a critical alert until a later run passes it. */
-async function reconciliation(db: Conn): Promise<Finding[]> {
-  const rows = await rowsOf<{ id: string; checks: { check: string; currency: string; expectedMinor: string; actualMinor: string; diffMinor: string; ok: boolean; detail?: unknown }[] }>(
+async function reconciliation(db: Conn, now: string): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; stale: boolean; checks: { check: string; currency: string; expectedMinor: string; actualMinor: string; diffMinor: string; ok: boolean; detail?: unknown }[] }>(
     db,
-    sql`select id, checks from reconciliation_runs order by created_at desc, id desc limit 1`,
+    sql`select id, checks, created_at < ${now}::timestamptz - interval '26 hours' as stale from reconciliation_runs order by created_at desc, id desc limit 1`,
   );
   const run = rows[0];
-  if (!run) return [];
+  if (!run || run.stale) {
+    return [{
+      rule: "reconciliation",
+      severity: "critical",
+      dedupKey: "reconciliation:stale",
+      entityType: "reconciliation_run",
+      entityId: run?.id ?? "none",
+      title: "No reconciliation run in the last 26 hours: the daily job is not running",
+      fingerprint: run?.id ?? "none",
+      detail: { latestRunId: run?.id ?? null },
+    }];
+  }
   return run.checks
     .filter((c) => !c.ok)
     .map((c) => ({
@@ -273,7 +284,7 @@ const RULE_FNS: Record<AlertRule, RuleFn> = {
   crypto_payment_anomaly: (db, n) => cryptoPaymentAnomaly(db, n),
   trial_balance: (db, _n, t) => trialBalance(db, t),
   care_open_too_long: careOpenTooLong,
-  reconciliation: (db) => reconciliation(db),
+  reconciliation: (db, n) => reconciliation(db, n),
 };
 
 /** Runs one rule inside a savepoint when the handle is a transaction, so a failing query cannot poison the others. */

@@ -809,6 +809,7 @@
   "bo.fin.recon.status": "Durum",
   "bo.fin.recon.status.ok": "Tamam",
   "bo.fin.recon.status.mismatch": "Uyumsuzluk",
+  "bo.fin.recon.status.skipped": "Atlandı",
   "bo.fin.recon.trigger": "Tetikleyici",
   "bo.fin.recon.trigger.cron": "Zamanlanmış",
   "bo.fin.recon.trigger.manual": "Manuel",
@@ -844,6 +845,9 @@
   "bo.fin.manual.none": "Henüz manuel kayıt yok",
   "bo.fin.manual.state.pending": "Onay bekliyor",
   "bo.fin.manual.state.posted": "Kaydedildi",
+  "bo.fin.manual.state.rejected": "Reddedildi",
   "bo.fin.manual.approve": "Onayla",
-  "bo.fin.manual.approveConfirm": "Bu kayıt deftere işlensin mi?"
+  "bo.fin.manual.approveConfirm": "Bu kayıt deftere işlensin mi?",
+  "bo.fin.manual.reject": "Reddet",
+  "bo.fin.manual.rejectConfirm": "Bu kayıt reddedilsin mi? Deftere işlenmeyecek."
 }

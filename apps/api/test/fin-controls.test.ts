@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { alerts, createDb, journalEntries, manualEntries, runMigrations, wallets, users } from "@snapremote/db";
+import { alerts, apiTokens, createDb, journalEntries, manualEntries, runMigrations, wallets, users } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { and, eq, like, sql } from "drizzle-orm";
 
@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { setProcessorBalanceSource } from "../src/finance/reconcile.js";
+import { evaluateAlerts } from "../src/alerts/engine.js";
+import { generateToken } from "../src/auth/tokens.js";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -51,6 +53,8 @@ describe.skipIf(!available)("reconciliation, period close and manual entries", (
   let admin: Record<string, string>;
   let fin1: Record<string, string>;
   let fin2: Record<string, string>;
+  let fin3: Record<string, string>;
+  let fin4: Record<string, string>;
   let ops: Record<string, string>;
   let buyer: Record<string, string>;
   let seq = 0;
@@ -101,6 +105,8 @@ describe.skipIf(!available)("reconciliation, period close and manual entries", (
     admin = { cookie: cookiesOf(done) };
     fin1 = await staffSession(`fin1-${RUN}@example.com`, ["finance"], admin);
     fin2 = await staffSession(`fin2-${RUN}@example.com`, ["finance"], admin);
+    fin3 = await staffSession(`fin3-${RUN}@example.com`, ["finance"], admin);
+    fin4 = await staffSession(`fin4-${RUN}@example.com`, ["finance"], admin);
     ops = await staffSession(`ops-${RUN}@example.com`, ["ops"], admin);
     const email = `buyer-${RUN}@example.com`;
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
@@ -208,9 +214,78 @@ describe.skipIf(!available)("reconciliation, period close and manual entries", (
     expect(pending.entries.find((x: Json) => x.id === e.id)).toBeUndefined();
   });
 
+  async function tokenFor(email: string) {
+    const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const t = generateToken();
+    await db.insert(apiTokens).values({ name: "agent", prefix: t.prefix, tokenHash: t.hash, scopes: ["ledger:write", "ledger:read"], createdBy: u!.id });
+    return { authorization: `Bearer ${t.token}` };
+  }
+
+  it("a token-proposed entry is always pending, and its creator cannot approve it through the user account", async () => {
+    const agent = await tokenFor(`fin1-${RUN}@example.com`);
+    const e = (await propose(agent, 100)).json().entry;
+    expect(e.state).toBe("pending");
+    const [u] = await db.select().from(users).where(eq(users.email, `fin1-${RUN}@example.com`)).limit(1);
+    expect(e.proposedByUser).toBe(u!.id);
+    expect(e.proposedBy).not.toBe(u!.id);
+    const self = await call("POST", `/v1/ledger/manual-entries/${e.id}/approve`, fin1, { idempotencyKey: key() });
+    expect(self.statusCode).toBe(403);
+    await expect(db.update(manualEntries).set({ approvedBy: u!.id }).where(eq(manualEntries.id, e.id))).rejects.toThrow();
+    const ok = await call("POST", `/v1/ledger/manual-entries/${e.id}/approve`, fin2, { idempotencyKey: key() });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().entry.state).toBe("posted");
+  });
+
+  it("splitting under the threshold does not avoid approval (24h sum per owner and currency)", async () => {
+    expect((await propose(fin4, 60_000)).json().entry.state).toBe("posted");
+    expect((await propose(fin4, 30_000)).json().entry.state).toBe("posted");
+    const third = (await propose(fin4, 30_000)).json().entry;
+    expect(third.state).toBe("pending");
+    // another owner is unaffected
+    expect((await propose(fin2, 30_000)).json().entry.state).toBe("posted");
+  });
+
+  it("a pending entry can be rejected by a different finance user, not by its proposer; rejected entries cannot be approved", async () => {
+    const e = (await propose(fin1, 150_000)).json().entry;
+    expect((await call("POST", `/v1/ledger/manual-entries/${e.id}/reject`, fin1, { idempotencyKey: key() })).statusCode).toBe(403);
+    const k = key();
+    const rej = await call("POST", `/v1/ledger/manual-entries/${e.id}/reject`, fin2, { idempotencyKey: k });
+    expect(rej.statusCode).toBe(200);
+    expect(rej.json().entry.state).toBe("rejected");
+    expect((await call("POST", `/v1/ledger/manual-entries/${e.id}/reject`, fin2, { idempotencyKey: k })).json().replayed).toBe(true);
+    expect((await call("POST", `/v1/ledger/manual-entries/${e.id}/approve`, fin2, { idempotencyKey: key() })).statusCode).toBe(409);
+    expect((await call("POST", `/v1/ledger/manual-entries/${e.id}/reject`, buyer, { idempotencyKey: key() })).statusCode).toBe(403);
+  });
+
+  it("the default processor source gives a skipped check, a real one an ok check; skipped never fails the run", async () => {
+    const def = (await run(fin1)).json().run;
+    expect(def.status).toBe("ok");
+    const proc = def.checks.find((c: Json) => c.check === "processor_vs_ledger" && c.currency === "USD");
+    expect(proc.status).toBe("skipped");
+    expect(proc.ok).toBe(true);
+    setProcessorBalanceSource({ balances: async () => [] });
+    try {
+      const real = (await run(fin1)).json().run;
+      expect(real.checks.find((c: Json) => c.check === "processor_vs_ledger" && c.currency === "USD").status).toBe("ok");
+    } finally {
+      setProcessorBalanceSource(null);
+    }
+  });
+
+  it("raises a critical alert when no reconciliation ran in the last 26 hours", async () => {
+    await run(fin1);
+    await evaluateAlerts(db, { force: true });
+    expect(await db.select().from(alerts).where(and(eq(alerts.dedupKey, "reconciliation:stale"), eq(alerts.status, "open")))).toHaveLength(0);
+    await evaluateAlerts(db, { force: true, now: new Date(Date.now() + 27 * 3600_000) });
+    const [a] = await db.select().from(alerts).where(and(eq(alerts.dedupKey, "reconciliation:stale"), eq(alerts.status, "open")));
+    expect(a?.severity).toBe("critical");
+    await run(fin1);
+    await evaluateAlerts(db, { force: true });
+  });
+
   it("the DB refuses an approver equal to the proposer", async () => {
     const e = (await propose(fin1, 150_000)).json().entry;
-    await expect(db.update(manualEntries).set({ approvedBy: e.proposedBy }).where(eq(manualEntries.id, e.id))).rejects.toThrow();
+    await expect(db.update(manualEntries).set({ approvedBy: e.proposedByUser }).where(eq(manualEntries.id, e.id))).rejects.toThrow();
   });
 
   it("an unbalanced or unknown-account entry is rejected", async () => {
@@ -250,7 +325,7 @@ describe.skipIf(!available)("reconciliation, period close and manual entries", (
     // earlier or same close is refused; a correction posted now lands in the open period
     const earlier = await call("POST", "/v1/ledger/periods/close", admin, { periodEnd: new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10), idempotencyKey: key() });
     expect(earlier.statusCode).toBe(409);
-    expect((await propose(fin1, 100)).json().entry.state).toBe("posted");
+    expect((await propose(fin3, 100)).json().entry.state).toBe("posted");
     // the future cannot be closed
     const future = await call("POST", "/v1/ledger/periods/close", admin, { periodEnd: new Date(Date.now() + 86400000).toISOString().slice(0, 10), idempotencyKey: key() });
     expect(future.statusCode).toBe(422);

@@ -16,6 +16,8 @@ export interface ProcessorBalance {
  * implementation is not wired yet: until then the default is the ledger-consistent fake below.
  */
 export interface ProcessorBalanceSource {
+  /** False for the dev/test default: its balances mirror the ledger, so comparing them proves nothing (the check is recorded as skipped). Omitted means real. */
+  readonly real?: boolean;
   balances(db: DbExec): Promise<ProcessorBalance[]>;
 }
 
@@ -42,6 +44,7 @@ const debitNet = (m: Map<string, { debit: bigint; credit: bigint }> | undefined,
 
 /** Dev/test default: reports exactly what the ledger holds in 1005 + 1100, so a run is ok unless the ledger is inconsistent elsewhere. */
 export class LedgerConsistentProcessorSource implements ProcessorBalanceSource {
+  readonly real = false;
   async balances(db: DbExec): Promise<ProcessorBalance[]> {
     const l = await ledgerNet(db);
     return [...l].map(([currency, m]) => ({ rail: "fake", currency, balanceMinor: debitNet(m, "1005", "1100") })).filter((b) => b.balanceMinor !== 0n);
@@ -62,8 +65,10 @@ const n = (v: bigint): number => {
 function check(c: ReconciliationCheck["check"], currency: string, expected: bigint, actual: bigint, tolerance: bigint, detail: Record<string, unknown> = {}): ReconciliationCheck {
   const diff = actual - expected;
   const abs = diff < 0n ? -diff : diff;
-  return { check: c, currency, expectedMinor: n(expected), actualMinor: n(actual), diffMinor: n(diff), ok: abs <= tolerance, detail };
+  const ok = abs <= tolerance;
+  return { check: c, currency, expectedMinor: n(expected), actualMinor: n(actual), diffMinor: n(diff), ok, status: ok ? "ok" : "mismatch", detail };
 }
+const skipped = (c: ReconciliationCheck["check"], currency: string, reason: string): ReconciliationCheck => ({ check: c, currency, expectedMinor: 0, actualMinor: 0, diffMinor: 0, ok: true, status: "skipped", detail: { reason } });
 
 /** Pure reads over one consistent snapshot: the caller runs it in a repeatable-read transaction. */
 export async function computeChecks(db: DbExec, src: ProcessorBalanceSource, trialBalanceTolerance: bigint): Promise<ReconciliationCheck[]> {
@@ -92,7 +97,9 @@ export async function computeChecks(db: DbExec, src: ProcessorBalanceSource, tri
     const drift = mine.reduce((s, b) => s + (BigInt(b.balance) > BigInt(b.txs) ? BigInt(b.balance) - BigInt(b.txs) : BigInt(b.txs) - BigInt(b.balance)), 0n);
     out.push(check("wallet_buyer_sums", cur, 0n, drift, 0n, { wallets: mine.length, sample: mine.slice(0, 20).map((b) => ({ walletId: b.id, userId: b.user_id, balanceMinor: Number(b.balance), transactionsMinor: Number(b.txs) })) }));
     const p = procByCur.get(cur);
-    out.push(check("processor_vs_ledger", cur, debitNet(m, "1005", "1100"), p?.total ?? 0n, 0n, { accounts: ["1005", "1100"], byRail: p?.byRail ?? {} }));
+    // TODO: also compare treasury (ledger crypto/treasury accounts) with on-chain balances once an on-chain source exists.
+    if (src.real === false) out.push(skipped("processor_vs_ledger", cur, "no real processor balance source is installed"));
+    else out.push(check("processor_vs_ledger", cur, debitNet(m, "1005", "1100"), p?.total ?? 0n, 0n, { accounts: ["1005", "1100"], byRail: p?.byRail ?? {} }));
     let d = 0n;
     let c = 0n;
     for (const v of m?.values() ?? []) {
@@ -127,26 +134,35 @@ export async function runReconciliation(
     const [prev] = await db.select().from(reconciliationRuns).where(eq(reconciliationRuns.idempotencyKey, key)).limit(1);
     if (prev) return { run: prev, replayed: true };
   }
-  return db.transaction(
+  const byKey = async (d: Pick<DbExec, "select">) => (key ? (await d.select().from(reconciliationRuns).where(eq(reconciliationRuns.idempotencyKey, key)).limit(1))[0] : undefined);
+  try {
+    return await db.transaction(
     async (tx) => {
       const thresholds = await loadThresholds(tx);
       const checks = await computeChecks(tx, o.source ?? getProcessorBalanceSource(), BigInt(thresholds.trialBalanceToleranceMinor));
-      const mismatches = checks.filter((c) => !c.ok).length;
+      const mismatches = checks.filter((c) => c.status === "mismatch").length;
       const [row] = await tx
         .insert(reconciliationRuns)
         .values({ status: mismatches ? "mismatch" : "ok", trigger: o.trigger, checks, mismatches, startedBy: o.actor?.id ?? null, idempotencyKey: key })
         .onConflictDoNothing()
         .returning();
-      if (!row) {
-        const [prev] = await tx.select().from(reconciliationRuns).where(eq(reconciliationRuns.idempotencyKey, key!)).limit(1);
-        return { run: prev!, replayed: true };
-      }
+      // A concurrent run with the same key committed after our snapshot began: abort and replay it from the pool.
+      if (!row) throw new ReplayConflict();
       await recordAudit(tx, { actor: o.actor, system: !o.actor, action: "ledger.reconciliation_run", entityType: "reconciliation_run", entityId: row.id, after: { status: row.status, trigger: o.trigger, mismatches } });
       return { run: row, replayed: false };
     },
     { isolationLevel: "repeatable read" },
-  );
+    );
+  } catch (err) {
+    const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code;
+    if (err instanceof ReplayConflict || code === "40001") {
+      const prev = await byKey(db);
+      if (prev) return { run: prev, replayed: true };
+    }
+    throw err;
+  }
 }
+class ReplayConflict extends Error {}
 
 export async function latestRun(db: Pick<DbExec, "select">): Promise<RunRow | null> {
   const [r] = await db.select().from(reconciliationRuns).orderBy(desc(reconciliationRuns.createdAt)).limit(1);

@@ -11,7 +11,7 @@ import type { RECONCILIATION_CHECKS } from "@snapremote/schemas"
 
 export const dynamic = "force-dynamic"
 
-type Check = { check: (typeof RECONCILIATION_CHECKS)[number]; currency: string; expectedMinor: number; actualMinor: number; diffMinor: number; ok: boolean; detail: Record<string, unknown> }
+type Check = { check: (typeof RECONCILIATION_CHECKS)[number]; currency: string; expectedMinor: number; actualMinor: number; diffMinor: number; ok: boolean; status?: "ok" | "mismatch" | "skipped"; detail: Record<string, unknown> }
 type Run = { id: string; status: "ok" | "mismatch"; trigger: "cron" | "manual"; mismatches: number; createdAt: string; checks?: Check[] }
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ run?: string }> }) {
@@ -73,9 +73,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
               </TableHeader>
               <TableBody>
                 {(detail.checks ?? []).map((c) => (
-                  <TableRow key={`${c.check}:${c.currency}`} data-testid="recon-check" data-ok={c.ok}>
+                  <TableRow key={`${c.check}:${c.currency}`} data-testid="recon-check" data-ok={c.ok} data-status={c.status ?? (c.ok ? "ok" : "mismatch")}>
                     <TableCell>{t(`bo.fin.recon.check.${c.check}`)}</TableCell>
-                    <TableCell>{c.currency}</TableCell>
+                    <TableCell>{c.currency} <Badge data-testid="recon-check-status">{t(`bo.fin.recon.status.${c.status ?? (c.ok ? "ok" : "mismatch")}`)}</Badge></TableCell>
                     <TableCell className="text-end tabular-nums">{c.expectedMinor}</TableCell>
                     <TableCell className="text-end tabular-nums">{c.actualMinor}</TableCell>
                     <TableCell className={`text-end tabular-nums ${c.ok ? "" : "font-semibold text-red-700"}`}>{c.diffMinor}</TableCell>

@@ -809,6 +809,7 @@
   "bo.fin.recon.status": "Status",
   "bo.fin.recon.status.ok": "OK",
   "bo.fin.recon.status.mismatch": "Avvikelse",
+  "bo.fin.recon.status.skipped": "Hoppades över",
   "bo.fin.recon.trigger": "Utlösare",
   "bo.fin.recon.trigger.cron": "Schemalagd",
   "bo.fin.recon.trigger.manual": "Manuell",
@@ -844,6 +845,9 @@
   "bo.fin.manual.none": "Inga manuella poster ännu",
   "bo.fin.manual.state.pending": "Väntar på godkännande",
   "bo.fin.manual.state.posted": "Bokförd",
+  "bo.fin.manual.state.rejected": "Avslagen",
   "bo.fin.manual.approve": "Godkänn",
-  "bo.fin.manual.approveConfirm": "Bokföra den här posten i huvudboken?"
+  "bo.fin.manual.approveConfirm": "Bokföra den här posten i huvudboken?",
+  "bo.fin.manual.reject": "Avslå",
+  "bo.fin.manual.rejectConfirm": "Avslå den här posten? Den bokförs inte."
 }

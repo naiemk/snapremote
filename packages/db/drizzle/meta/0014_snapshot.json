@@ -3631,8 +3631,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "proposed_by_user": {
+          "name": "proposed_by_user",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "approved_by": {
           "name": "approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejected_by": {
+          "name": "rejected_by",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -3700,6 +3712,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "manual_entries_owner_idx": {
+          "name": "manual_entries_owner_idx",
+          "columns": [
+            {
+              "expression": "proposed_by_user",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3727,7 +3760,7 @@
         },
         "manual_entries_state_chk": {
           "name": "manual_entries_state_chk",
-          "value": "\"manual_entries\".\"state\" in ('pending','posted')"
+          "value": "\"manual_entries\".\"state\" in ('pending','posted','rejected')"
         },
         "manual_entries_total_chk": {
           "name": "manual_entries_total_chk",
@@ -3735,7 +3768,7 @@
         },
         "manual_entries_two_person_chk": {
           "name": "manual_entries_two_person_chk",
-          "value": "\"manual_entries\".\"approved_by\" is null or \"manual_entries\".\"approved_by\" <> \"manual_entries\".\"proposed_by\""
+          "value": "\"manual_entries\".\"approved_by\" is null or \"manual_entries\".\"approved_by\" <> \"manual_entries\".\"proposed_by_user\""
         }
       },
       "isRLSEnabled": false

@@ -809,6 +809,7 @@
   "bo.fin.recon.status": "وضعیت",
   "bo.fin.recon.status.ok": "درست",
   "bo.fin.recon.status.mismatch": "مغایرت",
+  "bo.fin.recon.status.skipped": "نادیده گرفته شد",
   "bo.fin.recon.trigger": "محرک",
   "bo.fin.recon.trigger.cron": "زمان‌بندی‌شده",
   "bo.fin.recon.trigger.manual": "دستی",
@@ -844,6 +845,9 @@
   "bo.fin.manual.none": "هنوز سند دستی‌ای وجود ندارد",
   "bo.fin.manual.state.pending": "در انتظار تأیید",
   "bo.fin.manual.state.posted": "ثبت‌شده",
+  "bo.fin.manual.state.rejected": "ردشده",
   "bo.fin.manual.approve": "تأیید",
-  "bo.fin.manual.approveConfirm": "این سند در دفتر کل ثبت شود؟"
+  "bo.fin.manual.approveConfirm": "این سند در دفتر کل ثبت شود؟",
+  "bo.fin.manual.reject": "رد",
+  "bo.fin.manual.rejectConfirm": "این سند رد شود؟ در دفتر کل ثبت نخواهد شد."
 }

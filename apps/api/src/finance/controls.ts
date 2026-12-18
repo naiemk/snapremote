@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { closedPeriods, ledgerAccounts, manualEntries, settings } from "@snapremote/db";
+import { apiTokens, closedPeriods, ledgerAccounts, manualEntries, settings } from "@snapremote/db";
 import type { ManualEntry } from "@snapremote/schemas";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -33,6 +33,7 @@ export const periodDto = (r: PeriodRow) => ({ id: r.id, periodEnd: r.periodEnd, 
  */
 export async function closePeriod(db: DbExec, a: { periodEnd: string; note?: string; actor: Principal; idempotencyKey: string }): Promise<{ period: PeriodRow; replayed: boolean }> {
   const key = `${a.actor.id}:${a.idempotencyKey}`;
+  // Exclusive: the journal insert trigger takes the shared form, so a close waits for in-flight inserts and later ones see the new period.
   await db.execute(sql`select pg_advisory_xact_lock(hashtext('close-period'))`);
   const [byKey] = await db.select().from(closedPeriods).where(eq(closedPeriods.idempotencyKey, key)).limit(1);
   if (byKey) return { period: byKey, replayed: true };
@@ -56,13 +57,15 @@ export function manualDto(r: ManualRow): ManualEntry {
   }));
   return {
     id: r.id,
-    state: r.state as "pending" | "posted",
+    state: r.state as "pending" | "posted" | "rejected",
     currency: r.currency,
     memo: r.memo,
     lines,
     totalMinor: num(r.totalMinor),
     proposedBy: r.proposedBy,
+    proposedByUser: r.proposedByUser,
     approvedBy: r.approvedBy,
+    rejectedBy: r.rejectedBy,
     journalEntryId: r.entryId,
     createdAt: r.createdAt.toISOString(),
     decidedAt: r.decidedAt?.toISOString() ?? null,
@@ -76,12 +79,37 @@ async function post(db: DbExec, row: ManualRow): Promise<string> {
     ...(l.debitMinor !== undefined ? { debit: BigInt(l.debitMinor) } : {}),
     ...(l.creditMinor !== undefined ? { credit: BigInt(l.creditMinor) } : {}),
   }));
+  const codes = [...new Set(stored.map((l) => l.account))];
+  const active = await db.select({ code: ledgerAccounts.code }).from(ledgerAccounts).where(and(inArray(ledgerAccounts.code, codes), eq(ledgerAccounts.active, true)));
+  const gone = codes.filter((c) => !active.some((k) => k.code === c));
+  if (gone.length) throw new ApiError(422, "unknown_account", `Unknown or inactive ledger account: ${gone.join(", ")}`);
   const r = await postJournal(db, { postingKey: `manual:${row.id}`, sourceType: "manual_entry", sourceId: row.id, memo: row.memo, currency: row.currency, lines });
   if (!r.entryId) throw new ApiError(409, "already_posted", "Entry is already posted");
   return r.entryId;
 }
 
-/** Creates a manual entry. At or below the threshold it posts at once; above it waits for a second finance approver. */
+const MAX_TOKEN_DEPTH = 32;
+/**
+ * The human accountable for a principal: the user itself, or for an API token the `created_by` at the root of its
+ * parent chain. The two-person rule compares approvers against this, so a token cannot launder self-approval.
+ */
+export async function humanOwner(db: DbExec, p: Principal): Promise<string> {
+  if (p.type !== "token") return p.id;
+  let id: string | null = p.id;
+  for (let depth = 0; id && depth < MAX_TOKEN_DEPTH; depth++) {
+    const [t] = await db.select({ createdBy: apiTokens.createdBy, parent: apiTokens.parentTokenId }).from(apiTokens).where(eq(apiTokens.id, id)).limit(1);
+    if (!t) break;
+    if (t.createdBy) return t.createdBy;
+    id = t.parent;
+  }
+  return p.id; // a token with no human creator is its own owner
+}
+
+/**
+ * Creates a manual entry. An agent (API token) entry always waits for a human approver. A human entry posts at once only
+ * when it and the same owner's other manual entries (posted or pending) in the last 24h, per currency, stay at or below
+ * the threshold, so splitting a large entry into small ones does not avoid approval.
+ */
 export async function proposeManualEntry(
   db: DbExec,
   a: { currency: string; memo: string; lines: Line[]; actor: Principal; idempotencyKey: string },
@@ -96,12 +124,21 @@ export async function proposeManualEntry(
   const missing = codes.filter((c) => !known.some((k) => k.code === c));
   if (missing.length) throw new ApiError(422, "unknown_account", `Unknown or inactive ledger account: ${missing.join(", ")}`);
   const total = lines.reduce((s, l) => s + (l.debit ?? 0n), 0n);
+  const owner = await humanOwner(db, a.actor);
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`manual-entry:${owner}`}))`);
   const threshold = await manualEntryThreshold(db, a.currency);
-  const immediate = threshold !== null && total <= threshold;
+  let immediate = a.actor.type !== "token" && threshold !== null && total <= threshold;
+  if (immediate) {
+    const [recent] = await db
+      .select({ s: sql<string>`coalesce(sum(${manualEntries.totalMinor}), 0)::text` })
+      .from(manualEntries)
+      .where(and(eq(manualEntries.proposedByUser, owner), eq(manualEntries.currency, a.currency), inArray(manualEntries.state, ["pending", "posted"]), sql`${manualEntries.createdAt} > now() - interval '24 hours'`));
+    immediate = BigInt(recent?.s ?? "0") + total <= threshold!;
+  }
   const stored = a.lines.map((l) => ({ account: l.account, ...(l.debitMinor !== undefined ? { debitMinor: String(l.debitMinor) } : {}), ...(l.creditMinor !== undefined ? { creditMinor: String(l.creditMinor) } : {}) }));
   const [row] = await db
     .insert(manualEntries)
-    .values({ currency: a.currency, memo: a.memo, lines: stored, totalMinor: total, proposedBy: a.actor.id, idempotencyKey: key })
+    .values({ currency: a.currency, memo: a.memo, lines: stored, totalMinor: total, proposedBy: a.actor.id, proposedByUser: owner, idempotencyKey: key })
     .returning();
   if (!immediate) return { row: row!, replayed: false };
   const entryId = await post(db, row!);
@@ -116,8 +153,22 @@ export async function approveManualEntry(db: DbExec, a: { id: string; actor: Pri
     if (row.approvedBy === a.actor.id) return { row, replayed: true };
     throw new ApiError(409, "already_posted", "Entry is already posted");
   }
-  if (row.proposedBy === a.actor.id) throw new ApiError(403, "second_approver_required", "A different finance user must approve this entry");
+  if (row.state === "rejected") throw new ApiError(409, "already_rejected", "Entry was rejected");
+  if (row.proposedByUser === a.actor.id || row.proposedBy === a.actor.id) throw new ApiError(403, "second_approver_required", "A different finance user must approve this entry");
   const entryId = await post(db, row);
   const [done] = await db.update(manualEntries).set({ state: "posted", approvedBy: a.actor.id, entryId, decidedAt: new Date() }).where(eq(manualEntries.id, row.id)).returning();
+  return { row: done!, replayed: false };
+}
+
+export async function rejectManualEntry(db: DbExec, a: { id: string; actor: Principal }): Promise<{ row: ManualRow; replayed: boolean }> {
+  const [row] = await db.select().from(manualEntries).where(eq(manualEntries.id, a.id)).for("update").limit(1);
+  if (!row) throw new ApiError(404, "not_found", "Manual entry not found");
+  if (row.state === "rejected") {
+    if (row.rejectedBy === a.actor.id) return { row, replayed: true };
+    throw new ApiError(409, "already_rejected", "Entry is already rejected");
+  }
+  if (row.state !== "pending") throw new ApiError(409, "not_pending", "Only a pending entry can be rejected");
+  if (row.proposedByUser === a.actor.id || row.proposedBy === a.actor.id) throw new ApiError(403, "second_approver_required", "A different finance user must decide on this entry");
+  const [done] = await db.update(manualEntries).set({ state: "rejected", rejectedBy: a.actor.id, decidedAt: new Date() }).where(eq(manualEntries.id, row.id)).returning();
   return { row: done!, replayed: false };
 }

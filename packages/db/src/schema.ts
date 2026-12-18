@@ -1406,8 +1406,12 @@ export const manualEntries = pgTable(
     /** [{ account, debitMinor?, creditMinor? }] as strings of integers. */
     lines: jsonb("lines").notNull(),
     totalMinor: money("total_minor"),
+    /** The principal that proposed it (user id, or the token id for an API token). */
     proposedBy: uuid("proposed_by").notNull(),
+    /** The human owner of the proposer: the user itself, or the creator at the root of the token chain. The two-person rule compares against this. */
+    proposedByUser: uuid("proposed_by_user").notNull(),
     approvedBy: uuid("approved_by"),
+    rejectedBy: uuid("rejected_by"),
     entryId: uuid("entry_id").references(() => journalEntries.id),
     idempotencyKey: text("idempotency_key"),
     createdAt: createdAt(),
@@ -1417,8 +1421,9 @@ export const manualEntries = pgTable(
     uniqueIndex("manual_entries_idem_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     index("manual_entries_state_idx").on(t.state, t.createdAt),
     currencyChk("manual_entries", t.currency),
-    check("manual_entries_state_chk", sql`${t.state} in ('pending','posted')`),
+    check("manual_entries_state_chk", sql`${t.state} in ('pending','posted','rejected')`),
     check("manual_entries_total_chk", sql`${t.totalMinor} > 0`),
-    check("manual_entries_two_person_chk", sql`${t.approvedBy} is null or ${t.approvedBy} <> ${t.proposedBy}`),
+    check("manual_entries_two_person_chk", sql`${t.approvedBy} is null or ${t.approvedBy} <> ${t.proposedByUser}`),
+    index("manual_entries_owner_idx").on(t.proposedByUser, t.createdAt),
   ],
 );

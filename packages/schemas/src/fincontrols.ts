@@ -16,11 +16,14 @@ export const reconciliationCheckSchema = z.object({
   check: reconciliationCheckNameSchema,
   currency: currencySchema,
   /** The side that should be right (ledger, or the sum of wallet transactions). */
-  expectedMinor: z.number().int(),
-  actualMinor: z.number().int(),
+  expectedMinor: z.number().int().safe(),
+  actualMinor: z.number().int().safe(),
   /** actual - expected. */
-  diffMinor: z.number().int(),
+  diffMinor: z.number().int().safe(),
+  /** True unless the check found a mismatch (a skipped check is ok). */
   ok: z.boolean(),
+  /** "skipped" when the data source is not available (e.g. no real processor adapter is installed). */
+  status: z.enum(["ok", "mismatch", "skipped"]),
   detail: z.record(z.string(), z.unknown()),
 });
 export type ReconciliationCheck = z.infer<typeof reconciliationCheckSchema>;
@@ -87,25 +90,28 @@ export const listClosedPeriodsRoute = defineRoute({
 
 // ---- manual journal entries --------------------------------------------------------------------------------------
 export const manualEntryLineSchema = z
-  .object({ account: z.string().regex(/^\d{4}$/), debitMinor: z.number().int().positive().optional(), creditMinor: z.number().int().positive().optional() })
+  .object({ account: z.string().regex(/^\d{4}$/), debitMinor: z.number().int().safe().positive().optional(), creditMinor: z.number().int().safe().positive().optional() })
   .refine((l) => (l.debitMinor === undefined) !== (l.creditMinor === undefined), "A line has exactly one of debitMinor and creditMinor");
 
 export const manualEntrySchema = z.object({
   id: uuid,
-  state: z.enum(["pending", "posted"]),
+  state: z.enum(["pending", "posted", "rejected"]),
   currency: currencySchema,
   memo: z.string(),
-  lines: z.array(z.object({ account: z.string(), debitMinor: z.number().int().optional(), creditMinor: z.number().int().optional() })),
-  totalMinor: z.number().int(),
+  lines: z.array(z.object({ account: z.string(), debitMinor: z.number().int().safe().optional(), creditMinor: z.number().int().safe().optional() })),
+  totalMinor: z.number().int().safe(),
   proposedBy: uuid,
+  /** The human accountable for the proposer (the user, or the creator of the token chain). The approver must differ from it. */
+  proposedByUser: uuid,
   approvedBy: uuid.nullable(),
+  rejectedBy: uuid.nullable(),
   journalEntryId: uuid.nullable(),
   createdAt: iso,
   decidedAt: iso.nullable(),
 });
 export type ManualEntry = z.infer<typeof manualEntrySchema>;
 
-/** Below the threshold (setting finance.manual_entry_threshold, default 1000.00 USD) it posts immediately; above, a second finance user approves. */
+/** Human entries within the threshold (setting finance.manual_entry_threshold, default 1000.00 USD, counted with the owner's other entries of the last 24h) post immediately; agent (token) entries and larger ones wait for a second finance user. */
 export const proposeManualEntryRoute = defineRoute({
   name: "propose_manual_entry",
   method: "POST",
@@ -125,11 +131,21 @@ export const approveManualEntryRoute = defineRoute({
   scope: "ledger:approve",
 });
 
+/** Human staff only (ledger:approve). Pending to rejected; the decider must differ from the proposer's human owner. */
+export const rejectManualEntryRoute = defineRoute({
+  name: "reject_manual_entry",
+  method: "POST",
+  path: "/v1/ledger/manual-entries/:id/reject",
+  input: z.object({ id: uuid, idempotencyKey }),
+  output: z.object({ entry: manualEntrySchema, replayed: z.boolean() }),
+  scope: "ledger:approve",
+});
+
 export const listManualEntriesRoute = defineRoute({
   name: "list_manual_entries",
   method: "GET",
   path: "/v1/ledger/manual-entries",
-  input: z.object({ state: z.enum(["pending", "posted"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(30), offset: z.coerce.number().int().min(0).default(0) }),
+  input: z.object({ state: z.enum(["pending", "posted", "rejected"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(30), offset: z.coerce.number().int().min(0).default(0) }),
   output: z.object({ entries: z.array(manualEntrySchema) }),
   scope: "ledger:read",
 });
