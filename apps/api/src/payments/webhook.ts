@@ -25,7 +25,7 @@ export async function registerPaymentWebhooks(app: FastifyInstance, db: Db, rail
         if (e instanceof RailError) {
           if (e.kind === "bad_signature") {
             req.log.warn({ rail: name, ip: req.ip }, "payments: webhook signature did not verify");
-            throw new ApiError(400, "bad_signature", e.message);
+            throw new ApiError(name === "crypto" ? 401 : 400, "bad_signature", e.message);
           }
           throw new ApiError(503, "rail_unavailable", e.message);
         }

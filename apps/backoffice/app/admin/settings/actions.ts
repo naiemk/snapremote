@@ -25,3 +25,18 @@ export async function setPricing(_: ActionResult, fd: FormData) {
     revalidatePath("/admin/settings")
   })
 }
+
+/** Card rail kill switch: payments:admin is human-only; the reason is audited. */
+export async function setCardKill(_: ActionResult, fd: FormData) {
+  return run(async () => {
+    await apiJson("PUT", "/v1/admin/payment-rails/card-kill-switch", { enabled: s(fd, "enabled") === "1", reason: s(fd, "reason") })
+    revalidatePath("/admin/settings")
+  })
+}
+
+export async function setCountryRails(_: ActionResult, fd: FormData) {
+  return run(async () => {
+    await apiJson("PUT", `/v1/admin/payment-rails/countries/${enc(fd, "code")}`, { rails: fd.getAll("rails").map(String), reason: s(fd, "reason") })
+    revalidatePath("/admin/settings")
+  })
+}

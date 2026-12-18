@@ -32,6 +32,8 @@ function Checkout({ locale }: { locale: Locale }) {
   const [fakeOrder, setFakeOrder] = useState<string | null>(null)
   const [wallet, setWallet] = useState<WalletDto | null>(null)
   const [useWallet, setUseWallet] = useState(false)
+  const [rails, setRails] = useState<string[] | null>(null)
+  useEffect(() => { api.paymentRails().then((r) => setRails(r.rails), () => setRails(null)) }, [])
   const key = useRef<{ quoteId: string; value: string } | null>(null)
 
   const load = useCallback(async () => {
@@ -59,18 +61,18 @@ function Checkout({ locale }: { locale: Locale }) {
     } catch { setErr(t("buy.co.error")) } finally { setBusy(false) }
   }
 
-  async function pay() {
+  async function pay(rail?: "crypto") {
     if (!quote) return
     setBusy(true); setErr(null)
     // One idempotency key per attempt on this quote: a double tap or network retry replays the same order.
     if (key.current?.quoteId !== quote.quoteId) key.current = { quoteId: quote.quoteId, value: crypto.randomUUID() }
     try {
-      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(rail ? { rail } : {}) })
       if (useWallet && wallet) {
         // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.
         const w = await api.payWithWallet(r.order.id, `${key.current.value}:wallet`)
         if (w.orderState === "paid" || w.remainingMinor === 0) { router.push(`/orders/${r.order.id}?placed=1`); return }
-        r = { ...r, payment: (await api.payOrder(r.order.id)).payment }
+        r = { ...r, payment: (await api.payOrder(r.order.id, rail)).payment }
       }
       if (r.payment.rail === "fake") { setFakeOrder(r.order.id); return }
       if (r.payment.approvalUrl) {
@@ -175,9 +177,19 @@ function Checkout({ locale }: { locale: Locale }) {
         </div>
       ) : (
         <div className="sticky bottom-16 md:bottom-4">
-          <Button className="h-12 w-full shadow" disabled={busy || quote.deliveries.length === 0} onClick={pay} data-testid="pay">
-            {busy ? t("buy.co.paying") : t("buy.co.pay", { amount: money(quote.totalMinor) })}
-          </Button>
+          <div className="space-y-2">
+            {(rails === null || rails.some((r) => r === "paypal" || r === "fake")) && (
+              <Button className="h-12 w-full shadow" disabled={busy || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">
+                {busy ? t("buy.co.paying") : t("buy.co.pay", { amount: money(quote.totalMinor) })}
+              </Button>
+            )}
+            {rails?.includes("crypto") && (
+              <Button variant="outline" className="h-12 w-full bg-white shadow" disabled={busy || quote.deliveries.length === 0} onClick={() => pay("crypto")} data-testid="pay-crypto">
+                {t("buy.co.payCrypto")}
+              </Button>
+            )}
+            {rails !== null && rails.length === 0 && <p className="text-sm text-ink-600">{t("buy.co.railsNone")}</p>}
+          </div>
         </div>
       )}
     </div>
