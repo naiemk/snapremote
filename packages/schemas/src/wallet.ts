@@ -125,7 +125,7 @@ export const getCustomerWalletRoute = defineRoute({
   name: "get_customer_wallet",
   method: "GET",
   path: "/v1/ops/customers/:userId/wallet",
-  input: z.object({ userId: uuid, limit: z.coerce.number().int().min(1).max(200).default(20) }),
+  input: z.object({ userId: uuid, limit: z.coerce.number().int().min(1).max(200).default(20), offset: z.coerce.number().int().min(0).default(0) }),
   output: z.object({ wallets: z.array(walletSchema), transactions: z.array(walletTransactionSchema) }),
   scope: "customers:read",
 });
