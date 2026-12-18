@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { api, CatalogApiError, type Product } from "../../../lib/catalog-api"
-import { ApiError, apiCall } from "../../../lib/session"
+import { ApiError } from "../../../lib/session"
 import { run } from "../../../lib/action"
 import type { ActionResult } from "../../../components/action-form"
 
@@ -68,22 +68,6 @@ export async function setPrice(_: ActionResult, fd: FormData) {
     const amount = Math.round(Number(s(fd, "amount").replace(",", ".")) * 100)
     if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, "Invalid amount", "validation_error")
     await wrap(() => api.setPrice(s(fd, "variantId"), s(fd, "priceListId"), amount))
-    touch(s(fd, "id"))
-  })
-}
-export async function uploadImage(_: ActionResult, fd: FormData) {
-  return run(async () => {
-    const file = fd.get("photo")
-    if (!(file instanceof File) || file.size === 0) throw new ApiError(400, "Image required", "photo_required")
-    const up = new FormData()
-    up.set("file", file, file.name || "image.jpg")
-    up.set("productId", s(fd, "id"))
-    up.set("alt", JSON.stringify(Object.fromEntries(LOCALES.map((l) => [l, s(fd, "alt")]).filter(([, v]) => v))))
-    const res = await apiCall("POST", "/v1/admin/media", up)
-    if (!res.ok) {
-      const p = (await res.json().catch(() => ({}))) as { detail?: string; code?: string }
-      throw new ApiError(res.status, p.detail ?? "Upload failed", p.code)
-    }
     touch(s(fd, "id"))
   })
 }

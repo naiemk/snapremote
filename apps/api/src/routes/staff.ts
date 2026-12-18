@@ -1,7 +1,7 @@
 import { archiveStaffRoute, createStaffRoute, listStaffRoute, type StaffDto, type StaffRoleName } from "@snapremote/schemas";
-import { accounts, sessions, staffRoles, users } from "@snapremote/db";
+import { accounts, apiTokens, sessions, staffRoles, users } from "@snapremote/db";
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
@@ -25,11 +25,11 @@ async function loadStaff(db: DbExec, id?: string): Promise<StaffDto[]> {
 }
 
 export const staffRoutes: RouteImpl[] = [
-  implement(listStaffRoute, { tags: ["staff"], handler: async ({ db }) => ({ staff: await loadStaff(db) }) }),
+  implement(listStaffRoute, { tags: ["staff"], mcp: false, handler: async ({ db }) => ({ staff: await loadStaff(db) }) }),
 
   implement(createStaffRoute, {
     tags: ["staff"],
-    mcp: false, // carries a password
+    mcp: false, // carries a password; staff admin is human-only
     prepare: async (input) => hashPassword(input.password),
     handler: async ({ db, input, prepared }) => {
       const [u] = await db
@@ -47,14 +47,27 @@ export const staffRoutes: RouteImpl[] = [
 
   implement(archiveStaffRoute, {
     tags: ["staff"],
+    mcp: false, // staff administration is human-only
     handler: async ({ db, input, principal }) => {
       const [existing] = (await loadStaff(db, input.id)).filter((s) => s.id === input.id);
       if (!existing) throw new ApiError(404, "not_found", "Staff member not found");
       if (input.id === principal?.id) throw new ApiError(400, "cannot_archive_self", "You cannot disable your own account");
+      if (existing.roles.includes("admin") && !existing.archivedAt) {
+        // lock the active admins so two concurrent archives cannot remove the last one
+        const admins = await db.execute(sql`select u.id from ${users} u join ${staffRoles} r on r.user_id = u.id
+          where u.kind = 'staff' and u.archived_at is null and r.role = 'admin' for update of u`);
+        if (admins.rows.length <= 1) throw new ApiError(409, "last_admin", "At least one active admin is required");
+      }
       await db.update(users).set({ archivedAt: sql`coalesce(${users.archivedAt}, now())` }).where(eq(users.id, input.id));
       await db.delete(sessions).where(eq(sessions.userId, input.id));
+      await db.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.createdBy, input.id), isNull(apiTokens.revokedAt)));
       return (await loadStaff(db, input.id))[0]!;
     },
-    audit: { action: "staff.archive", entityType: "user", entityId: (i) => i.id },
+    audit: { action: "staff.archive", entityType: "user", entityId: (i) => i.id,
+      after: async (_o, i, ctx) => {
+        const [r] = await ctx.db.select({ n: count() }).from(apiTokens).where(and(eq(apiTokens.createdBy, i.id), isNotNull(apiTokens.revokedAt)));
+        return { archived: true, revokedTokens: r?.n ?? 0 };
+      },
+    },
   }),
 ];

@@ -1,11 +1,12 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { auditLog, createDb, runMigrations } from "@snapremote/db";
+import { apiTokens, auditLog, createDb, runMigrations } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+import { generateToken } from "../src/auth/tokens.js";
 
 let container: StartedPostgreSqlContainer | undefined;
 // TEST_DATABASE_URL: use an existing empty Postgres (handy when the host cannot reach container ports).
@@ -43,6 +44,7 @@ describe.skipIf(!available)("staff administration", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let db: ReturnType<typeof createDb>["db"];
   let close: () => Promise<void>;
+  let rootSecret: string;
   beforeAll(async () => {
     const url = externalUrl ?? container!.getConnectionUri();
     await runMigrations(url);
@@ -78,6 +80,7 @@ describe.skipIf(!available)("staff administration", () => {
   it("admin creates, lists and disables staff; others cannot", async () => {
     expect(await seedBootstrapAdmin(db, "root@example.com", "correct-horse-battery")).toBe("created");
     const admin = await signIn("root@example.com", "correct-horse-battery");
+    rootSecret = admin.secret;
 
     const created = await post("/v1/admin/staff", { email: "Ops@Example.com", name: "Ops One", roles: ["ops"], password: "a-long-initial-password" }, { cookie: admin.cookie });
     expect(created.statusCode).toBe(200);
@@ -117,5 +120,57 @@ describe.skipIf(!available)("staff administration", () => {
     const rows = await db.select().from(auditLog).where(eq(auditLog.entityId, staffId));
     expect(rows.map((r) => r.action).filter((a) => a.startsWith("staff.")).sort()).toEqual(["staff.archive", "staff.create"]);
     expect(JSON.stringify(rows.map((r) => [r.before, r.after]))).not.toContain("a-long-initial-password");
+  });
+
+  it("archiving revokes tokens, protects the last admin, and guards tokens/MCP/2FA", async () => {
+    const root = await signIn("root@example.com", "correct-horse-battery", rootSecret);
+    const mk = async (scopes: string[], createdBy?: string) => {
+      const t = generateToken();
+      await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, createdBy });
+      return t.token;
+    };
+    const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+
+    // a second admin owns a token; archiving them revokes it
+    const a2 = await post("/v1/admin/staff", { email: "admin2@example.com", roles: ["admin"], password: "a-long-initial-password" }, { cookie: root.cookie });
+    expect(a2.statusCode).toBe(200);
+    const a2id = a2.json().id as string;
+    const tok = await mk(["catalog:read"], a2id);
+    expect((await app.inject({ url: "/v1/whoami", headers: bearer(tok) })).statusCode).toBe(200);
+    expect((await post(`/v1/admin/staff/${a2id}/archive`, {}, { cookie: root.cookie })).statusCode).toBe(200);
+    expect((await app.inject({ url: "/v1/whoami", headers: bearer(tok) })).statusCode).toBe(401);
+    const [row] = await db.select().from(auditLog).where(eq(auditLog.entityId, a2id));
+    const arch = (await db.select().from(auditLog).where(eq(auditLog.entityId, a2id))).find((r) => r.action === "staff.archive");
+    void row;
+    expect((arch!.after as { revokedTokens: number }).revokedTokens).toBe(1);
+
+    // root is now the only active admin: archiving them through a staff:manage token is refused
+    const rootId = (await app.inject({ url: "/v1/admin/staff", headers: { cookie: root.cookie } })).json().staff.find((x: { email: string }) => x.email === "root@example.com").id as string;
+    const mgr = await mk(["staff:manage"]);
+    const last = await post(`/v1/admin/staff/${rootId}/archive`, {}, bearer(mgr));
+    expect(last.statusCode).toBe(409);
+    expect(last.json().code ?? last.json().error).toContain("last_admin");
+
+    // staff:manage cannot be minted into a token, and staff tools are not offered over MCP
+    const minter = await mk(["tokens:manage"]);
+    const mint = await post("/v1/admin/tokens", { name: "x", scopes: ["staff:manage"], expiresAt: new Date(Date.now() + 600_000).toISOString() }, bearer(minter));
+    expect([400, 403]).toContain(mint.statusCode);
+    const rpc = await app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json", ...bearer(mgr) },
+      payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+    const names = (rpc.json().result.tools as { name: string }[]).map((t) => t.name);
+    expect(names).not.toContain("create_staff");
+    expect(names).not.toContain("list_staff");
+    expect(names).not.toContain("archive_staff");
+
+    // password-only (unenrolled) staff session is refused on the staff routes
+    await post("/v1/admin/staff", { email: "fresh@example.com", roles: ["admin"], password: "a-long-initial-password" }, { cookie: root.cookie });
+    const first = await post("/v1/auth/sign-in/email", { email: "fresh@example.com", password: "a-long-initial-password" });
+    const denied = await app.inject({ url: "/v1/admin/staff", headers: { cookie: cookiesOf(first) } });
+    expect(denied.statusCode).toBe(403);
+    expect(JSON.stringify(denied.json())).toContain("two_factor_required");
   });
 });

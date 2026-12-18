@@ -6,7 +6,8 @@ import { can, requireScope } from "../../../../lib/auth"
 import { ApiError, apiJson } from "../../../../lib/session"
 import { money, when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
-import { advanceDelivery, attachPod, cancelOrder, claimDelivery, issueTracking, recordSubstitution, releaseDelivery } from "../../actions"
+import { UploadForm } from "../../../../components/upload-form"
+import { advanceDelivery, cancelOrder, claimDelivery, issueTracking, recordSubstitution, releaseDelivery } from "../../actions"
 
 type Queue = { queue: { deliveryId: string; claimedBy: string | null; taskState: string | null }[] }
 const CANCELLABLE = ["awaiting_payment", "paid", "in_progress"]
@@ -91,12 +92,12 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     </ActionForm>
                   )}
                   {!d.pod && !["cancelled", "scheduled", "to_place"].includes(d.state) && (
-                    <ActionForm action={attachPod} submit={t("bo.ops.attachPod")}>
+                    <UploadForm submit={t("bo.ops.attachPod")}>
                       {base}
                       <input type="hidden" name="deliveryRef" value={d.ref} />
                       <input type="file" name="photo" accept="image/*" capture="environment" required aria-label={t("bo.ops.podPhoto")} className="max-w-full text-sm" />
                       <Input name="recipientName" placeholder={t("bo.ops.recipientName")} maxLength={200} className="h-8 w-48 max-w-full" />
-                    </ActionForm>
+                    </UploadForm>
                   )}
                 </div>
               )}

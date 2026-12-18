@@ -12,3 +12,6 @@ export async function run(fn: () => Promise<string | void>): Promise<ActionResul
     throw e
   }
 }
+
+/** A form field as a safe URL path segment. */
+export const enc = (fd: FormData, k: string) => encodeURIComponent(String(fd.get(k) ?? "").trim())

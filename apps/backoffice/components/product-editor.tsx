@@ -4,7 +4,8 @@ import { createT, type Locale } from "@snapremote/i18n"
 import type { EditorData } from "../lib/editor-data"
 import { ActionForm } from "./action-form"
 import { ProductForm } from "./product-form"
-import { addVariant, setPrice, setStatus, updateProduct, uploadImage } from "../app/admin/catalog/actions"
+import { UploadForm } from "./upload-form"
+import { addVariant, setPrice, setStatus, updateProduct } from "../app/admin/catalog/actions"
 
 /** Product editor. `write` hides every control for staff without catalog:write (the API enforces it anyway). */
 export function ProductEditor({ product, priceLists, apiBase, fatal, lang = "en", write = false }: EditorData & { lang?: Locale; write?: boolean }) {
@@ -80,11 +81,11 @@ export function ProductEditor({ product, priceLists, apiBase, fatal, lang = "en"
       {write && (
         <Card>
           <CardContent className="py-4">
-            <ActionForm action={uploadImage} submit={t("bo.catalog.upload")}>
+            <UploadForm submit={t("bo.catalog.upload")}>
               {id}
               <input type="file" name="photo" accept="image/*" required className="max-w-full text-sm" />
               <Input name="alt" placeholder={t("bo.catalog.alt")} className="h-8 w-48" />
-            </ActionForm>
+            </UploadForm>
           </CardContent>
         </Card>
       )}

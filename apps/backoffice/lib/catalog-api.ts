@@ -64,18 +64,18 @@ export const api = {
     if (q.status) qs.set("status", q.status)
     return send<{ products: ProductSummary[]; total: number }>("GET", `/v1/admin/products?${qs}`)
   },
-  getProduct: (id: string) => send<Product>("GET", `/v1/admin/products/${id}`),
+  getProduct: (id: string) => send<Product>("GET", `/v1/admin/products/${encodeURIComponent(id)}`),
   createProduct: (b: object) => send<Product>("POST", "/v1/admin/products", b),
-  updateProduct: (id: string, b: object) => send<Product>("PATCH", `/v1/admin/products/${id}`, b),
-  publish: (id: string) => send<Product>("POST", `/v1/admin/products/${id}/publish`),
-  unpublish: (id: string) => send<Product>("POST", `/v1/admin/products/${id}/unpublish`),
-  archive: (id: string) => send<Product>("DELETE", `/v1/admin/products/${id}`),
-  createVariant: (id: string, b: object) => send<Variant>("POST", `/v1/admin/products/${id}/variants`, b),
+  updateProduct: (id: string, b: object) => send<Product>("PATCH", `/v1/admin/products/${encodeURIComponent(id)}`, b),
+  publish: (id: string) => send<Product>("POST", `/v1/admin/products/${encodeURIComponent(id)}/publish`),
+  unpublish: (id: string) => send<Product>("POST", `/v1/admin/products/${encodeURIComponent(id)}/unpublish`),
+  archive: (id: string) => send<Product>("DELETE", `/v1/admin/products/${encodeURIComponent(id)}`),
+  createVariant: (id: string, b: object) => send<Variant>("POST", `/v1/admin/products/${encodeURIComponent(id)}/variants`, b),
   setPrice: (variantId: string, priceListId: string, amountMinor: number) =>
-    send<Variant>("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor }),
+    send<Variant>("PUT", `/v1/admin/variants/${encodeURIComponent(variantId)}/prices/${encodeURIComponent(priceListId)}`, { amountMinor }),
   listCategories: async () => (await send<{ categories: Category[] }>("GET", "/v1/admin/categories")).categories,
   listPriceLists: async () => (await send<{ priceLists: PriceList[] }>("GET", "/v1/admin/price-lists")).priceLists,
   uploadMedia: (form: FormData) => send<{ id: string }>("POST", "/v1/admin/media", form),
-  deleteMedia: (id: string) => send<{ id: string }>("DELETE", `/v1/admin/media/${id}`),
-  setProductMedia: (id: string, mediaIds: string[]) => send<Product>("PUT", `/v1/admin/products/${id}/media`, { mediaIds }),
+  deleteMedia: (id: string) => send<{ id: string }>("DELETE", `/v1/admin/media/${encodeURIComponent(id)}`),
+  setProductMedia: (id: string, mediaIds: string[]) => send<Product>("PUT", `/v1/admin/products/${encodeURIComponent(id)}/media`, { mediaIds }),
 }
