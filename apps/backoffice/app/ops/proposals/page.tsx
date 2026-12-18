@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { randomUUID } from "node:crypto"
 import { PROPOSAL_STATUSES, type Proposal } from "@snapremote/schemas"
+import { money as toMoney, toDecimalString } from "@snapremote/money"
 import { Input } from "@snapremote/ui"
 import { getT } from "../../../lib/locale"
 import { can, requireScope } from "../../../lib/auth"
@@ -34,7 +35,7 @@ export default async function Proposals({ searchParams }: { searchParams: Promis
         {proposals.map((p) => (
           <li key={p.id} className="rounded-lg border border-line-200 bg-white p-3" data-testid="proposal-row">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{t("bo.proposals.refund", { amount: (p.payload.amountMinor / 100).toFixed(2), currency: p.payload.currency })}</span>
+              <span className="font-medium" data-testid="proposal-title">{t(p.kind === "credit" ? "bo.proposals.credit" : "bo.proposals.refund", { amount: toDecimalString(toMoney(p.payload.amountMinor, p.payload.currency)), currency: p.payload.currency })}</span>
               <span className="ms-auto text-xs">{t(`bo.proposals.status.${p.status}`)}</span>
             </div>
             <div className="text-sm">{p.payload.reason}</div>
@@ -43,7 +44,7 @@ export default async function Proposals({ searchParams }: { searchParams: Promis
             </div>
             {decide && p.status === "pending" && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <ActionForm action={approveProposal} submit={t("bo.proposals.approve")}>
+                <ActionForm action={approveProposal} submit={t(p.kind === "credit" ? "bo.proposals.approveCredit" : "bo.proposals.approve")}>
                   <input type="hidden" name="id" value={p.id} />
                   <input type="hidden" name="idempotencyKey" value={randomUUID()} />
                   <Input name="note" placeholder={t("bo.proposals.note")} maxLength={500} className="h-8 w-48 max-w-full" />

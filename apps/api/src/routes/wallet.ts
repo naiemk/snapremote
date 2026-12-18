@@ -157,7 +157,7 @@ export const walletRouteImpls: RouteImpl[] = [
     handler: async ({ db, input }) => {
       const d = db as unknown as Db;
       const ws = await getWallets(d, input.userId);
-      const txs = await listWalletTransactions(d, input.userId, { limit: input.limit, offset: 0 });
+      const txs = await listWalletTransactions(d, input.userId, { limit: input.limit, offset: input.offset });
       return { wallets: await Promise.all(ws.map((w) => walletDto(d, w))), transactions: txs.map((r) => txDto(r, r.currency)) };
     },
   }),

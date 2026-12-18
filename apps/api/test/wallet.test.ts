@@ -357,6 +357,10 @@ describe.skipIf(!available)("wallet and credits", () => {
     const view = await call("GET", `/v1/ops/customers/${uid}/wallet`, tok);
     expect(view.statusCode).toBe(200);
     expect(view.json().wallets[0].balanceMinor).toBe(1000 + cap * 3);
+    const all = view.json().transactions;
+    const page2 = await call("GET", `/v1/ops/customers/${uid}/wallet?limit=1&offset=1`, tok);
+    expect(page2.json().transactions).toHaveLength(1);
+    expect(page2.json().transactions[0].id).toBe(all[1].id);
     expect((await one<{ n: number }>(sql`select count(*)::int as n from audit_log where action = 'wallet.credit' and entity_type = 'wallet'`)).n).toBeGreaterThanOrEqual(2);
     await expectInvariant();
   });

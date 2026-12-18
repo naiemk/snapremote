@@ -1,15 +1,23 @@
 import Link from "next/link"
-import type { Customer360 } from "@snapremote/schemas"
+import type { Customer360, WalletDto, WalletTransactionDto } from "@snapremote/schemas"
 import { getT } from "../../../../lib/locale"
-import { requireScope } from "../../../../lib/auth"
+import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
 import { money, when } from "../../../../lib/fmt"
+import { WalletCard } from "../../../../components/wallet-card"
 
-export default async function Customer({ params }: { params: Promise<{ id: string }> }) {
-  await requireScope("customers:read")
+const WALLET_PAGE = 10
+
+export const dynamic = "force-dynamic"
+
+export default async function Customer({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ wp?: string }> }) {
+  const staff = await requireScope("customers:read")
   const { t } = await getT()
   const { id } = await params
+  const wp = Math.max(0, Number.parseInt((await searchParams).wp ?? "0", 10) || 0)
   const c = await apiJson<Customer360>("GET", `/v1/ops/customers/${encodeURIComponent(id)}`)
+  const w = await apiJson<{ wallets: WalletDto[]; transactions: WalletTransactionDto[] }>("GET", `/v1/ops/customers/${encodeURIComponent(id)}/wallet?limit=${WALLET_PAGE}&offset=${wp * WALLET_PAGE}`)
+  const currencies = [...new Set([...w.wallets.map((x) => x.currency), ...c.orders.map((o) => o.currency)])]
   const stat = (label: string, v: string | number) => (
     <div className="rounded-lg border border-line-200 bg-white p-3"><div className="text-xs text-ink-600">{label}</div><div className="text-lg font-semibold">{v}</div></div>
   )
@@ -28,6 +36,7 @@ export default async function Customer({ params }: { params: Promise<{ id: strin
         ))}
         {stat(t("bo.care.stat.openIssues"), c.stats.openIssues)}
       </div>
+      <WalletCard t={t} userId={id} wallets={w.wallets} transactions={w.transactions} page={wp} pageSize={WALLET_PAGE} canIssue={can(staff, "care:refund")} isAdmin={staff.roles.includes("admin")} orders={c.orders} issues={c.issues} currencies={currencies.length ? currencies : ["USD"]} />
       <section>
         <h2 className="mb-1 font-medium">{t("bo.care.ordersList")}</h2>
         <ul className="grid gap-2 sm:grid-cols-2">
