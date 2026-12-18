@@ -147,6 +147,7 @@ export async function proposeManualEntry(
 }
 
 export async function approveManualEntry(db: DbExec, a: { id: string; actor: Principal }): Promise<{ row: ManualRow; replayed: boolean }> {
+  if (a.actor.type === "token") throw new ApiError(403, "human_required", "A person must decide on a manual entry");
   const [row] = await db.select().from(manualEntries).where(eq(manualEntries.id, a.id)).for("update").limit(1);
   if (!row) throw new ApiError(404, "not_found", "Manual entry not found");
   if (row.state === "posted") {
@@ -161,6 +162,7 @@ export async function approveManualEntry(db: DbExec, a: { id: string; actor: Pri
 }
 
 export async function rejectManualEntry(db: DbExec, a: { id: string; actor: Principal }): Promise<{ row: ManualRow; replayed: boolean }> {
+  if (a.actor.type === "token") throw new ApiError(403, "human_required", "A person must decide on a manual entry");
   const [row] = await db.select().from(manualEntries).where(eq(manualEntries.id, a.id)).for("update").limit(1);
   if (!row) throw new ApiError(404, "not_found", "Manual entry not found");
   if (row.state === "rejected") {

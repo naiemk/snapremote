@@ -244,8 +244,7 @@ async function reconciliation(db: Conn, now: string): Promise<Finding[]> {
     sql`select id, checks, created_at < ${now}::timestamptz - interval '26 hours' as stale from reconciliation_runs order by created_at desc, id desc limit 1`,
   );
   const run = rows[0];
-  if (!run || run.stale) {
-    return [{
+  const stale: Finding[] = !run || run.stale ? [{
       rule: "reconciliation",
       severity: "critical",
       dedupKey: "reconciliation:stale",
@@ -254,9 +253,10 @@ async function reconciliation(db: Conn, now: string): Promise<Finding[]> {
       title: "No reconciliation run in the last 26 hours: the daily job is not running",
       fingerprint: run?.id ?? "none",
       detail: { latestRunId: run?.id ?? null },
-    }];
-  }
-  return run.checks
+    }] : [];
+  if (!run) return stale;
+  // A stale run's failed checks stay open: the mismatch has not been shown to be fixed.
+  return stale.concat(run.checks
     .filter((c) => !c.ok)
     .map((c) => ({
       rule: "reconciliation" as const,
@@ -267,7 +267,7 @@ async function reconciliation(db: Conn, now: string): Promise<Finding[]> {
       title: `Reconciliation ${c.check} for ${c.currency} is off by ${c.diffMinor} minor units`,
       fingerprint: String(c.diffMinor),
       detail: { check: c.check, currency: c.currency, expectedMinor: c.expectedMinor, actualMinor: c.actualMinor, differenceMinor: c.diffMinor, runId: run.id },
-    }));
+    })));
 }
 
 export const EVALUATED_RULES: readonly AlertRule[] = [
