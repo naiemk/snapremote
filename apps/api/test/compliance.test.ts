@@ -329,29 +329,39 @@ describe.skipIf(!available)("compliance", () => {
     expect((await call("GET", "/v1/policies/mine", b.h)).json().outstanding).toContain("terms");
   });
 
-  it("requires acceptance of every required policy kind, names the missing ones, and folds in the attestation", async () => {
-    const all = ["terms", "privacy", "refunds", "attestation"];
+  it("requires acceptance of every required policy kind, names the missing ones, and derives the attestation from requireAttestation", async () => {
     const pol = (await call("GET", "/v1/policies", {})).json().policies as Json[];
     const ver = Object.fromEntries(pol.map((p) => [p.kind as string, p.version as string]));
-    expect((await setSettings({ requiredPolicyKinds: all })).statusCode).toBe(200);
-    expect((await call("GET", "/v1/admin/compliance/settings", staffCookie)).json().requiredPolicyKinds).toEqual(all);
+    const kinds = ["terms", "privacy", "refunds"];
+    expect((await setSettings({ requiredPolicyKinds: kinds })).statusCode).toBe(200);
+    // A PUT without the field keeps the stored value.
+    expect((await call("PUT", "/v1/admin/compliance/settings", staffCookie, { requireAttestation: false, perOrderMinor: {}, periodDays: 30, perBuyerPeriodMinor: {}, perRecipientPeriodMinor: {}, reason: "keep it" })).statusCode).toBe(200);
+    expect((await call("GET", "/v1/admin/compliance/settings", staffCookie)).json().requiredPolicyKinds).toEqual(kinds);
     const b = await buyerWithCart(lines());
     await fill(b.h, b.cartDeliveryId, lines());
     const q = await call("POST", "/v1/checkout/quote", b.h, {});
     expect(q.statusCode).toBe(422);
     expect(q.json().code ?? q.json().error?.code).toBe("policies_required");
     expect(JSON.stringify(q.json())).toContain("terms");
-    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["terms", "privacy", "refunds"] })).statusCode).toBe(200);
-    // Only the attestation left: the legacy code is kept.
-    expect((await call("POST", "/v1/checkout/quote", b.h, {})).json().code).toBe("attestation_required");
-    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["attestation"], versions: { attestation: ver.attestation } })).statusCode).toBe(200);
+    // Kinds that gate checkout must be pinned to a version.
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["terms"] })).statusCode).toBe(400);
+    const accept = (h: Record<string, string>) => call("POST", "/v1/policies/accept", h, { kinds, versions: ver });
+    expect((await accept(b.h)).statusCode).toBe(200);
     expect((await call("POST", "/v1/checkout/quote", b.h, {})).statusCode).toBe(200);
-    // A kind that is not required is not enforced.
+    // Publishing a new version of an accepted kind blocks checkout again.
+    const nv = `v-block-${RUN}`;
+    expect((await call("POST", "/v1/admin/policies", staffCookie, { kind: "refunds", version: nv, summary: "Changed refunds", idempotencyKey: idem() })).statusCode).toBe(200);
+    const again = await call("POST", "/v1/checkout/quote", b.h, {});
+    expect(again.statusCode).toBe(422);
+    expect(again.json().code ?? again.json().error?.code).toBe("policies_required");
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: ["refunds"], versions: { refunds: nv } })).statusCode).toBe(200);
+    expect((await call("POST", "/v1/checkout/quote", b.h, {})).statusCode).toBe(200);
+    // The attestation is required iff requireAttestation is on.
     const b2 = await buyerWithCart(lines());
     await fill(b2.h, b2.cartDeliveryId, lines());
-    await setSettings({ requiredPolicyKinds: ["terms"] });
-    expect((await call("POST", "/v1/checkout/quote", b2.h, {})).json().code).toBe("policies_required");
-    await call("POST", "/v1/policies/accept", b2.h, { kinds: ["terms"] });
+    await setSettings({ requiredPolicyKinds: [], requireAttestation: true });
+    expect((await call("POST", "/v1/checkout/quote", b2.h, {})).json().code).toBe("attestation_required");
+    await setSettings({ requiredPolicyKinds: [], requireAttestation: false });
     expect((await call("POST", "/v1/checkout/quote", b2.h, {})).statusCode).toBe(200);
     await resetSettings();
   });
@@ -366,6 +376,7 @@ describe.skipIf(!available)("compliance", () => {
     const row = (r.json().orders as Json[]).find((x) => x.orderId === oid)!;
     expect(row).toMatchObject({ openHitCount: 0 });
     expect(row.orderRef).toBeTruthy();
+    expect(row.state).toBeTruthy();
     expect(row.buyerEmail).toBeTruthy();
     expect((await call("GET", "/v1/admin/compliance/held-orders", await tokenHeaders(["orders:read"]))).statusCode).toBe(403);
     await db.update(orders).set({ complianceHold: false }).where(eq(orders.id, oid));

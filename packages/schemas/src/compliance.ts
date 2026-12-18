@@ -60,6 +60,7 @@ export const heldOrderSchema = z.object({
   buyerId: uuid,
   buyerEmail: z.string(),
   totalMinor: z.number().int().nullable(),
+  state: z.string(),
   currency: z.string(),
   createdAt: iso,
   openHitCount: z.number().int(),
@@ -177,8 +178,8 @@ export const listSanctionsListsRoute = defineRoute({
 export const complianceSettingsSchema = z.object({
   /** Buyers must have accepted the current attestation before checkout. */
   requireAttestation: z.boolean(),
-  /** Policy kinds whose current version a buyer must have accepted before an order is created. A kind with nothing published yet is skipped (except the attestation when requireAttestation is on). */
-  requiredPolicyKinds: z.array(z.enum(["terms", "privacy", "refunds", "attestation"])).default(["terms", "privacy", "refunds", "attestation"]),
+  /** Policy kinds whose current version a buyer must have accepted before an order is created (default terms, privacy, refunds). A kind with nothing published yet is skipped. The attestation is required iff requireAttestation is on. */
+  requiredPolicyKinds: z.array(z.enum(["terms", "privacy", "refunds"])),
   /** Max order total per currency; a currency without an entry has no limit. */
   perOrderMinor: perCurrency,
   /** Rolling window for the per-period limits. */
@@ -203,7 +204,7 @@ export const updateComplianceSettingsRoute = defineRoute({
   name: "update_compliance_settings",
   method: "PUT",
   path: "/v1/admin/compliance/settings",
-  input: complianceSettingsSchema.extend({ reason: z.string().trim().min(3).max(500) }),
+  input: complianceSettingsSchema.extend({ requiredPolicyKinds: complianceSettingsSchema.shape.requiredPolicyKinds.optional(), reason: z.string().trim().min(3).max(500) }),
   output: complianceSettingsSchema,
   scope: "compliance:admin",
 });

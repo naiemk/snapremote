@@ -2,6 +2,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import {
   apiTokens, countries, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations, sanctionsEntries, screeningChecks,
+  policyVersions,
 } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
 
@@ -63,7 +64,8 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     const cookie = cookiesOf(ok);
     // Checkout needs the current policies accepted.
     const pols = (await app.inject({ method: "GET", url: "/v1/policies" })).json().policies as { kind: string; version: string }[];
-    await app.inject({ method: "POST", url: "/v1/policies/accept", headers: { origin: BASE, cookie }, payload: { kinds: pols.map((x) => x.kind), versions: { attestation: pols.find((x) => x.kind === "attestation")?.version } } });
+    const acc = await app.inject({ method: "POST", url: "/v1/policies/accept", headers: { origin: BASE, cookie }, payload: { kinds: pols.map((x) => x.kind), versions: Object.fromEntries(pols.map((x) => [x.kind, x.version])) } });
+    if (acc.statusCode !== 200) throw new Error(`policy accept failed: ${acc.statusCode} ${acc.body}`);
     return { cookie };
   }
   async function tokenHeaders(scopes: string[]) {
@@ -467,5 +469,24 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     expect(r.rows).toHaveLength(0);
     const captured = (await db.execute(sql`select count(*)::int as n from journal_entries where posting_key like 'payment:%:capture'`)).rows[0] as { n: number };
     expect(captured.n).toBeGreaterThan(0);
+  });
+
+  it("a new policy version pauses the subscription at its next cycle (system, policies_required), emails the buyer, and the buyer resumes after accepting", async () => {
+    const b = await buyer();
+    const sub = (await subscribe(b)).json().subscription as Json;
+    await db.insert(policyVersions).values({ kind: "terms", version: `v-subs-${RUN}`, summary: "New terms" });
+    const r = await run(sub.id);
+    expect(r.ordered).toBe(0);
+    expect(r.failed).toBe(1);
+    const got = (await call("GET", `/v1/subscriptions/${sub.id}`, b.h)).json() as Json;
+    expect(got).toMatchObject({ status: "paused", pausedBy: "system", pauseReason: "policies_required" });
+    const mail = (await db.execute(sql`select to_address, template from notifications_outbox where template = 'subscription_policies_required' and to_address like ${"sub-buyer%-" + RUN + "@%"}`)).rows as { to_address: string }[];
+    expect(mail.length).toBeGreaterThanOrEqual(1);
+    // Buying a new subscription is refused until accepted, too.
+    expect((await subscribe(b)).json().code ?? "").toBe("policies_required");
+    const pols = (await call("GET", "/v1/policies", {})).json().policies as { kind: string; version: string }[];
+    expect((await call("POST", "/v1/policies/accept", b.h, { kinds: pols.map((x) => x.kind), versions: Object.fromEntries(pols.map((x) => [x.kind, x.version])) })).statusCode).toBe(200);
+    expect((await call("POST", `/v1/subscriptions/${sub.id}/resume`, b.h, {})).statusCode).toBe(200);
+    expect(((await call("GET", `/v1/subscriptions/${sub.id}`, b.h)).json() as Json).status).toBe("active");
   });
 });
