@@ -1,5 +1,7 @@
 import type { CFO_TILE_KEYS } from "@snapremote/schemas";
 import { divRoundHalfEven } from "@snapremote/money";
+import { disputes } from "@snapremote/db";
+import { eq } from "drizzle-orm";
 import type { Conn } from "../payments/service.js";
 import { num } from "../routes/payments.js";
 import {
@@ -57,6 +59,12 @@ export async function buildDashboard(c: Conn, input: { period: Period; from?: st
   const bal = (w: Window, f: (d: Window["days"][number]) => bigint) => w.days.map((d) => ({ date: d.date, value: f(d) }));
   const subsSeries = (r: Range, pick: (x: { active: number; mrr: bigint }) => bigint) => sampled(r).map((date) => ({ date, value: pick(subsAsOf(book, cadences, date, cur)) }));
 
+  const disputeRows = await c.select({ openedAt: disputes.openedAt, resolvedAt: disputes.resolvedAt }).from(disputes).where(eq(disputes.currency, cur));
+  const openAt = (day: string): bigint => {
+    const end = dayStart(day).getTime() + 86_400_000;
+    return BigInt(disputeRows.filter((r) => r.openedAt.getTime() < end && (!r.resolvedAt || r.resolvedAt.getTime() >= end)).length);
+  };
+
   const mk = (key: Tile["key"], kind: Tile["kind"], value: bigint, compare: bigint | null, sparkline: Tile["sparkline"]): Tile => ({ key, kind, value, compare, sparkline });
   const subsNow = subsAsOf(book, cadences, range.to, cur);
   const subsCmp = cmp ? subsAsOf(book, cadences, cmp.to, cur) : null;
@@ -73,8 +81,8 @@ export async function buildDashboard(c: Conn, input: { period: Period; from?: st
     mk("cash", "money", win.closing.cash, cwin && cwin.closing.cash, bal(win, (d) => d.cash)),
     mk("held_at_processor", "money", win.closing.held, cwin && cwin.closing.held, bal(win, (d) => d.held)),
     mk("wallet_liability", "money", win.closing.wallet, cwin && cwin.closing.wallet, bal(win, (d) => d.wallet)),
-    // No disputes table yet: always 0 (see disputesTracked).
-    mk("open_disputes", "count", 0n, cmp ? 0n : null, win.days.map((d) => ({ date: d.date, value: 0n }))),
+    // Disputes open (not yet won, lost or accepted) at the end of each day.
+    mk("open_disputes", "count", openAt(range.to), cmp ? openAt(cmp.to) : null, win.days.map((d) => ({ date: d.date, value: openAt(d.date) }))),
     mk("fx_realised", "money", t.fxRealised, ct && ct.fxRealised, flow(win, (f) => f.fxRealised)),
   ];
 
@@ -128,7 +136,7 @@ export async function buildDashboard(c: Conn, input: { period: Period; from?: st
       deltaBps: x.kind === "percent_bps" ? null : (() => { const v = deltaBps(x.value, x.compare); return v === null ? null : num(v); })(),
       sparkline: x.sparkline.map((p) => ({ date: p.date, value: num(p.value) })),
     })),
-    disputesTracked: false,
+    disputesTracked: true,
     weekly: [...weeks].sort(([a], [b]) => a.localeCompare(b)).map(([weekStartDay, w]) => ({ weekStart: weekStartDay, revenueMinor: num(w.rev), cogsMinor: num(w.cogs), grossMarginMinor: num(w.rev - w.cogs), gmBps: num(gmBps(w.rev - w.cogs, w.rev)) })),
     waterfall: { orders: t.orders, steps: steps.map(([key, v]) => ({ key, amountMinor: per(v) })), contributionMinor: num(contributionPerOrder(t)) },
     cashByAccount: accts.map((a) => ({ code: a.code, name: a.name, balanceMinor: num(a.debit - a.credit), heldAtProcessor: a.code === HELD_CODE })),

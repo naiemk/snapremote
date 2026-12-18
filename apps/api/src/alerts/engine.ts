@@ -271,8 +271,51 @@ async function reconciliation(db: Conn, now: string): Promise<Finding[]> {
     })));
 }
 
+/** Disputes still waiting for our response: warn while open, critical when the response is due within 48 hours or overdue. */
+async function disputeOpenDeadline(db: Conn, now: string): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; provider_id: string; state: string; amount: string; currency: string; due: string | null; hours_left: string | null; ref: string | null }>(
+    db,
+    sql`select d.id, d.provider_dispute_id as provider_id, d.state, d.amount_minor::text as amount, d.currency::text as currency,
+        d.response_due_at::text as due, (extract(epoch from (d.response_due_at - ${now}::timestamptz)) / 3600)::text as hours_left,
+        (select o.ref from orders o where o.id = d.order_id) as ref
+      from disputes d where d.state in ('open', 'evidence_submitted')`,
+  );
+  return rows.map((r) => {
+    const hoursLeft = r.hours_left === null ? null : Number(r.hours_left);
+    const urgent = r.state === "open" && hoursLeft !== null && hoursLeft <= 48;
+    return {
+      rule: "dispute_open_deadline" as const,
+      severity: urgent ? ("critical" as const) : ("warn" as const),
+      dedupKey: `dispute:open_deadline:${r.id}`,
+      entityType: "dispute",
+      entityId: r.id,
+      title: `Dispute ${r.provider_id}${r.ref ? ` (order ${r.ref})` : ""} for ${r.amount} ${r.currency} is ${r.state === "open" ? "awaiting our evidence" : "awaiting the rail's decision"}${hoursLeft === null ? "" : hoursLeft < 0 ? ", response overdue" : `, response due in ${Math.floor(hoursLeft)}h`}`,
+      fingerprint: r.state,
+      detail: { providerDisputeId: r.provider_id, state: r.state, amountMinor: r.amount, currency: r.currency, responseDueAt: r.due, orderRef: r.ref },
+    };
+  });
+}
+
+/** Disputes a person must look at: no payment match, currency or amount mismatch, unknown or conflicting outcome. */
+async function disputeFlagged(db: Conn): Promise<Finding[]> {
+  const rows = await rowsOf<{ id: string; provider_id: string; flag: string; state: string; amount: string; currency: string }>(
+    db,
+    sql`select d.id, d.provider_dispute_id as provider_id, d.flag, d.state, d.amount_minor::text as amount, d.currency::text as currency from disputes d where d.flag is not null`,
+  );
+  return rows.map((r) => ({
+    rule: "dispute_flagged" as const,
+    severity: r.flag === "no_payment" ? ("warn" as const) : ("critical" as const),
+    dedupKey: `dispute:flagged:${r.id}`,
+    entityType: "dispute",
+    entityId: r.id,
+    title: `Dispute ${r.provider_id} (${r.state}) needs review: ${r.flag.replace(/_/g, " ")}`,
+    fingerprint: r.flag,
+    detail: { providerDisputeId: r.provider_id, flag: r.flag, state: r.state, amountMinor: r.amount, currency: r.currency },
+  }));
+}
+
 export const EVALUATED_RULES: readonly AlertRule[] = [
-  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation",
+  "order_stuck", "refund_stuck", "care_refund_failed", "payment_orphan", "payment_underpaid", "crypto_payment_anomaly", "trial_balance", "care_open_too_long", "reconciliation", "dispute_open_deadline", "dispute_flagged",
 ];
 
 type RuleFn = (db: Conn, now: string, t: AlertThresholds) => Promise<Finding[]>;
@@ -286,6 +329,8 @@ const RULE_FNS: Record<AlertRule, RuleFn> = {
   trial_balance: (db, _n, t) => trialBalance(db, t),
   care_open_too_long: careOpenTooLong,
   reconciliation: (db, n) => reconciliation(db, n),
+  dispute_open_deadline: (db, n) => disputeOpenDeadline(db, n),
+  dispute_flagged: (db) => disputeFlagged(db),
 };
 
 /** Runs one rule inside a savepoint when the handle is a transaction, so a failing query cannot poison the others. */

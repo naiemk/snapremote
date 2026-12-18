@@ -10,6 +10,8 @@ export const ACCOUNT = {
   deliveryRevenue: "4010",
   refundsAndCredits: "4200", // Refunds & credits (contra revenue)
   paymentFees: "6010", // Payment processing fees (expense)
+  disputeFundsWithdrawn: "1400", // Dispute funds withdrawn by the processor (asset, held until resolved)
+  chargebackLoss: "6015", // Chargebacks lost + dispute fees (expense)
 } as const;
 
 export interface PostingLine {
@@ -175,6 +177,67 @@ export function recognitionEntry(p: { deliveryId: string; product: Money; delive
 }
 
 /** True when debits equal credits and every line is positive on exactly one side. */
+/** Dispute opened: the processor withdraws the funds. Dr 1400 / Cr 1005. */
+export function disputeHoldEntry(p: { disputeId: string; amount: Money }): Posting {
+  return {
+    postingKey: `dispute:${p.disputeId}:hold`,
+    sourceType: "dispute",
+    sourceId: p.disputeId,
+    memo: "Dispute opened: funds withdrawn",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.disputeFundsWithdrawn, debit: p.amount.amountMinor },
+      { account: ACCOUNT.processorBalance, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Dispute won: the funds come back. Dr 1005 / Cr 1400. */
+export function disputeReleaseEntry(p: { disputeId: string; amount: Money }): Posting {
+  return {
+    postingKey: `dispute:${p.disputeId}:release`,
+    sourceType: "dispute",
+    sourceId: p.disputeId,
+    memo: "Dispute won: funds returned",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.processorBalance, debit: p.amount.amountMinor },
+      { account: ACCOUNT.disputeFundsWithdrawn, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Dispute lost or accepted: the held funds become an expense. Dr 6015 / Cr 1400. */
+export function disputeLossEntry(p: { disputeId: string; amount: Money }): Posting {
+  return {
+    postingKey: `dispute:${p.disputeId}:loss`,
+    sourceType: "dispute",
+    sourceId: p.disputeId,
+    memo: "Dispute lost: chargeback written off",
+    currency: p.amount.currency,
+    lines: [
+      { account: ACCOUNT.chargebackLoss, debit: p.amount.amountMinor },
+      { account: ACCOUNT.disputeFundsWithdrawn, credit: p.amount.amountMinor },
+    ],
+  };
+}
+
+/** Dispute fee charged by the processor. Dr 6015 / Cr 1005. */
+export function disputeFeeEntry(p: { disputeId: string; fee: Money | null }): Posting | null {
+  if (!p.fee || p.fee.amountMinor <= 0n) return null;
+  return {
+    postingKey: `dispute:${p.disputeId}:fee`,
+    sourceType: "dispute",
+    sourceId: p.disputeId,
+    memo: "Dispute fee",
+    currency: p.fee.currency,
+    lines: [
+      { account: ACCOUNT.chargebackLoss, debit: p.fee.amountMinor },
+      { account: ACCOUNT.processorBalance, credit: p.fee.amountMinor },
+    ],
+  };
+}
+
 export function isBalanced(lines: PostingLine[]): boolean {
   let d = 0n;
   let c = 0n;

@@ -111,6 +111,11 @@ export class FakeRail implements PaymentRail {
       reference?: string;
       amountMinor?: string;
       currency?: string;
+      disputeId?: string;
+      reason?: string;
+      feeMinor?: string;
+      responseDueAt?: string;
+      lostMinor?: string;
     };
     const amount = money(BigInt(b.amountMinor ?? "0"), b.currency ?? "USD");
     if (b.type === "capture_completed") {
@@ -118,6 +123,22 @@ export class FakeRail implements PaymentRail {
     }
     if (b.type === "refund_completed" || b.type === "refund_failed") {
       return { kind: b.type, eventId: b.id, providerRefundId: b.providerRefundId!, providerPaymentId: b.providerPaymentId ?? null, reference: b.reference ?? null, amount, raw: b };
+    }
+    if (b.type === "dispute_opened" || b.type === "dispute_updated" || b.type === "dispute_won" || b.type === "dispute_lost" || b.type === "dispute_unknown") {
+      return {
+        kind: "dispute_update",
+        eventId: b.id,
+        providerDisputeId: b.disputeId!,
+        providerPaymentId: b.providerPaymentId ?? null,
+        event: b.type === "dispute_opened" ? "opened" : b.type === "dispute_updated" ? "updated" : b.type === "dispute_won" ? "resolved_won" : b.type === "dispute_lost" ? "resolved_lost" : "resolved_unknown",
+        lostAmount: b.lostMinor ? money(BigInt(b.lostMinor), b.currency ?? "USD") : null,
+        outcomeCode: b.type.startsWith("dispute_") ? b.type : null,
+        amount,
+        fee: b.feeMinor ? money(BigInt(b.feeMinor), b.currency ?? "USD") : null,
+        reason: b.reason ?? null,
+        responseDueAt: b.responseDueAt ? new Date(b.responseDueAt) : null,
+        raw: b,
+      };
     }
     if (b.type === "unparsed") return { kind: "unparsed", eventId: b.id, type: b.type, reason: "event without an amount", raw: b };
     return { kind: "ignored", eventId: b.id, type: b.type };

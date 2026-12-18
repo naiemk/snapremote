@@ -116,6 +116,26 @@ describe("PayPal rail (mocked HTTP)", () => {
     }
   });
 
+  it("maps every dispute outcome code: ours to keep, theirs to lose, unknown flagged", async () => {
+    const cases: [string, string][] = [
+      ["RESOLVED_SELLER_FAVOUR", "resolved_won"], ["DENIED", "resolved_won"], ["CANCELED_BY_BUYER", "resolved_won"], ["RESOLVED_WITH_PAYOUT", "resolved_won"],
+      ["RESOLVED_BUYER_FAVOUR", "resolved_lost"], ["ACCEPTED", "resolved_lost"], ["SOMETHING_NEW", "resolved_unknown"], ["", "resolved_unknown"],
+    ];
+    for (const [code, event] of cases) {
+      const e = { id: "E-D-" + code, event_type: "CUSTOMER.DISPUTE.RESOLVED", resource: { dispute_id: "PP-D-1", dispute_amount: { currency_code: "USD", value: "10.00" }, dispute_outcome: { outcome_code: code }, disputed_transactions: [{ seller_transaction_id: "CAP1" }] } };
+      const s = mockFetch({ ...token, "POST /v1/notifications/verify-webhook-signature": { body: { verification_status: "SUCCESS" } } });
+      expect(await mk(s.f).parseWebhook(JSON.stringify(e), hdrs), code).toMatchObject({ kind: "dispute_update", event, outcomeCode: code });
+    }
+  });
+
+  it("parses the partial amount refunded on a resolved dispute", async () => {
+    const e = { id: "E-D-P", event_type: "CUSTOMER.DISPUTE.RESOLVED", resource: { dispute_id: "PP-D-2", dispute_amount: { currency_code: "USD", value: "10.00" }, dispute_outcome: { outcome_code: "RESOLVED_BUYER_FAVOUR", amount_refunded: { currency_code: "USD", value: "4.00" } } } };
+    const s = mockFetch({ ...token, "POST /v1/notifications/verify-webhook-signature": { body: { verification_status: "SUCCESS" } } });
+    const r = await mk(s.f).parseWebhook(JSON.stringify(e), hdrs);
+    expect(r).toMatchObject({ kind: "dispute_update", event: "resolved_lost" });
+    expect((r as unknown as { lostAmount: { amountMinor: bigint } }).lostAmount.amountMinor).toBe(400n);
+  });
+
   it("rejects a webhook that does not verify, or lacks the signature headers", async () => {
     const s = mockFetch({ ...token, "POST /v1/notifications/verify-webhook-signature": { body: { verification_status: "FAILURE" } } });
     await expect(mk(s.f).parseWebhook(JSON.stringify(evt), hdrs)).rejects.toMatchObject({ kind: "bad_signature" });

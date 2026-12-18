@@ -37,6 +37,9 @@ export interface PayPalConfig {
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+const PAYPAL_WON: ReadonlySet<string> = new Set(["RESOLVED_SELLER_FAVOUR", "DENIED", "CANCELED_BY_BUYER", "RESOLVED_WITH_PAYOUT"]);
+const PAYPAL_LOST: ReadonlySet<string> = new Set(["RESOLVED_BUYER_FAVOUR", "ACCEPTED"]);
+
 function mny(a: Json | undefined | null): Money | null {
   if (!a?.value || !a?.currency_code) return null;
   return fromDecimalString(String(a.value), String(a.currency_code));
@@ -250,6 +253,38 @@ export class PayPalRail implements PaymentRail {
     }
     if (type === "PAYMENT.CAPTURE.REVERSED" || type === "PAYMENT.CAPTURE.DENIED") {
       return { kind: "capture_reversed", eventId, type, providerPaymentId: String(r.id), raw: ev };
+    }
+    if (type === "CUSTOMER.DISPUTE.CREATED" || type === "CUSTOMER.DISPUTE.UPDATED" || type === "CUSTOMER.DISPUTE.RESOLVED") {
+      const providerDisputeId = r.dispute_id ? String(r.dispute_id) : null;
+      const amount = mny(r.dispute_amount);
+      if (!providerDisputeId || !amount) return { kind: "unparsed", eventId, type, reason: "dispute event without an id or amount", raw: ev };
+      let event: "opened" | "updated" | "resolved_won" | "resolved_lost" | "resolved_unknown" = type === "CUSTOMER.DISPUTE.CREATED" ? "opened" : "updated";
+      let outcomeCode: string | null = null;
+      let lostAmount: Money | null = null;
+      if (type === "CUSTOMER.DISPUTE.RESOLVED") {
+        const outcome = r.dispute_outcome as Json | undefined;
+        outcomeCode = String(outcome?.outcome_code ?? "");
+        // We keep the money: seller favour, a denied or buyer-cancelled dispute, or a payout to us. The buyer keeps it: buyer favour or we accepted.
+        // Any other final code is flagged for a person, never guessed.
+        event = PAYPAL_WON.has(outcomeCode) ? "resolved_won" : PAYPAL_LOST.has(outcomeCode) ? "resolved_lost" : "resolved_unknown";
+        lostAmount = mny(outcome?.amount_refunded);
+      }
+      const txn = ((r.disputed_transactions as Json[] | undefined) ?? [])[0];
+      const due = r.seller_response_due_date ? new Date(String(r.seller_response_due_date)) : null;
+      return {
+        kind: "dispute_update",
+        eventId,
+        providerDisputeId,
+        providerPaymentId: txn?.seller_transaction_id ? String(txn.seller_transaction_id) : null,
+        event,
+        amount,
+        fee: null,
+        lostAmount,
+        outcomeCode,
+        reason: r.reason ? String(r.reason) : null,
+        responseDueAt: due && !Number.isNaN(due.getTime()) ? due : null,
+        raw: ev,
+      };
     }
     return { kind: "ignored", eventId, type };
   }
