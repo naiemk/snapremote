@@ -1,11 +1,11 @@
-import { randomUUID } from "node:crypto"
-import { Badge, Card, CardContent, Input } from "@snapremote/ui"
+import Link from "next/link"
+import { Badge, Input } from "@snapremote/ui"
 import type { ComplianceSettings, LiveModeDto, ScreeningHitDto } from "@snapremote/schemas"
 import { getT } from "../../../lib/locale"
 import { can, requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
 import { ActionForm } from "../../../components/action-form"
-import { resolveHit, saveLimits, setGate } from "./actions"
+import { saveLimits, setGate } from "./actions"
 
 export const dynamic = "force-dynamic"
 
@@ -17,7 +17,6 @@ export default async function Page() {
     apiJson<ComplianceSettings>("GET", "/v1/admin/compliance/settings"),
     can(staff, "payments:read") ? apiJson<LiveModeDto>("GET", "/v1/admin/payments/live-mode") : Promise.resolve(null),
   ])
-  const review = can(staff, "compliance:review")
   const admin = can(staff, "compliance:admin")
   const gateAdmin = can(staff, "payments:admin")
   return (
@@ -27,28 +26,8 @@ export default async function Page() {
 
       <section className="space-y-2">
         <h2 className="font-semibold">{t("bo.compliance.hits")}</h2>
-        {hits.length === 0 && <p className="text-sm text-ink-600">{t("bo.compliance.noHits")}</p>}
-        {hits.map((h) => (
-          <Card key={h.id}>
-            <CardContent className="space-y-2 py-4 text-sm" data-testid="hit-row">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">{h.subjectType}</Badge>
-                <span>{t("bo.compliance.subject")}: <b dir="auto">{h.subjectName}</b></span>
-                <span>{t("bo.compliance.matched")}: <b dir="auto">{h.matchedName}</b> ({h.listName})</span>
-                <span>{t("bo.compliance.score")}: {h.score}</span>
-                <span className="text-xs text-ink-600">{t("bo.compliance.order")}: {h.orderRef ?? h.orderId}</span>
-              </div>
-              {review && (["cleared", "confirmed"] as const).map((d) => (
-                <ActionForm key={d} action={resolveHit} submit={t(d === "cleared" ? "bo.compliance.markCleared" : "bo.compliance.markConfirmed")} variant={d === "confirmed" ? "destructive" : "outline"}>
-                  <input type="hidden" name="id" value={h.id} />
-                  <input type="hidden" name="decision" value={d} />
-                  <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-                  <Input name="note" required minLength={3} placeholder={t("bo.compliance.note")} aria-label={t("bo.compliance.note")} />
-                </ActionForm>
-              ))}
-            </CardContent>
-          </Card>
-        ))}
+        <p className="text-sm">{hits.length} {t("bo.compliance.hitCount")} · <Link href="/admin/compliance/screening" className="underline">{t("bo.compliance.queueLink")}</Link></p>
+        <p className="text-sm"><Link href="/admin/compliance/sanctions" className="underline">{t("bo.compliance.sanctions")}</Link></p>
       </section>
 
       <section className="space-y-2">

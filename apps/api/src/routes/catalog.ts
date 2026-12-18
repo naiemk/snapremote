@@ -157,6 +157,7 @@ function adminDto(b: Bundle, p: Row<typeof products>): AdminProduct {
     unit: p.unit,
     perishable: p.perishable,
     essential: p.essential,
+    restricted: p.restricted,
     version: p.version,
     translations: (b.translations.get(p.id) ?? [])
       .sort((x, y) => LOCALES.indexOf(x.locale as Locale) - LOCALES.indexOf(y.locale as Locale))
@@ -462,6 +463,7 @@ export const catalogRouteImpls: RouteImpl[] = [
             slug: p.slug,
             categoryId: p.categoryId,
             status: p.status,
+            restricted: p.restricted,
             names: Object.fromEntries(a.translations.map((t) => [t.locale, t.name])) as LocText,
             countries: a.countries,
             variantCount: a.variants.length,

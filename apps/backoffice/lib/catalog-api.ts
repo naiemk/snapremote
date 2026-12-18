@@ -15,6 +15,7 @@ export type Product = {
   unit: string
   perishable: boolean
   essential: boolean
+  restricted: boolean
   version: number
   translations: { locale: Locale; name: string; description: string | null; approved: boolean }[]
   countries: string[]
@@ -25,6 +26,7 @@ export type ProductSummary = {
   id: string
   slug: string
   status: Product["status"]
+  restricted: boolean
   names: LText
   countries: string[]
   variantCount: number

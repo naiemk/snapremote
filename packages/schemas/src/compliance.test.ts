@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeUsdLimit } from "./compliance.js";
+import { mergeUsdLimit, parseSanctionsEntries } from "./compliance.js";
 
 describe("mergeUsdLimit", () => {
   it("keeps non-USD limits when USD is edited", () => {
@@ -14,5 +14,24 @@ describe("mergeUsdLimit", () => {
   });
   it("accepts zero", () => {
     expect(mergeUsdLimit({}, "0")).toEqual({ USD: 0 });
+  });
+});
+
+describe("parseSanctionsEntries", () => {
+  it("parses CSV with a header, quoted cells, aliases and country", () => {
+    const out = parseSanctionsEntries('name,aliases,country,sourceRef\n"Doe, John",J Doe;Johnny D,ir,ref-1\nAcme Trading,,,\n');
+    expect(out).toEqual([
+      { name: "Doe, John", aliases: ["J Doe", "Johnny D"], country: "IR", sourceRef: "ref-1" },
+      { name: "Acme Trading" },
+    ]);
+  });
+  it("parses a JSON array and { entries }", () => {
+    expect(parseSanctionsEntries('[{"name":"Acme Trading"}]')).toEqual([{ name: "Acme Trading" }]);
+    expect(parseSanctionsEntries('{"entries":[{"name":"Acme Trading","country":"se"}]}')).toEqual([{ name: "Acme Trading", country: "SE" }]);
+  });
+  it("rejects empty, bad JSON and invalid entries with a readable message", () => {
+    expect(() => parseSanctionsEntries("  ")).toThrow(/No entries/);
+    expect(() => parseSanctionsEntries("[oops")).toThrow(/Invalid JSON/);
+    expect(() => parseSanctionsEntries("Acme Trading\nX")).toThrow(/Entry 2/);
   });
 });

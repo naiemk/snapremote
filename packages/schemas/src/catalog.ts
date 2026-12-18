@@ -67,6 +67,8 @@ export const adminProductSchema = z.object({
   unit: z.string(),
   perishable: z.boolean(),
   essential: z.boolean(),
+  /** Compliance: cannot be bought at checkout. Changed via set_product_restricted. */
+  restricted: z.boolean(),
   version: z.number().int(),
   translations: z.array(translationSchema),
   /** Countries where the product is available. */
@@ -83,6 +85,7 @@ export const adminProductSummarySchema = z.object({
   slug: z.string(),
   categoryId: uuid.nullable(),
   status: productStatusSchema,
+  restricted: z.boolean(),
   names: localizedTextSchema,
   countries: z.array(countryCodeSchema),
   variantCount: z.number().int(),

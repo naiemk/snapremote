@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { api, CatalogApiError, type Product } from "../../../lib/catalog-api"
-import { ApiError } from "../../../lib/session"
+import { ApiError, apiJson } from "../../../lib/session"
 import { run } from "../../../lib/action"
 import type { ActionResult } from "../../../components/action-form"
 
@@ -69,5 +69,12 @@ export async function setPrice(_: ActionResult, fd: FormData) {
     if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, "Invalid amount", "validation_error")
     await wrap(() => api.setPrice(s(fd, "variantId"), s(fd, "priceListId"), amount))
     touch(s(fd, "id"))
+  })
+}
+export async function setRestricted(_: ActionResult, fd: FormData) {
+  return run(async () => {
+    const id = s(fd, "id")
+    await apiJson("PUT", `/v1/admin/products/${encodeURIComponent(id)}/restricted`, { restricted: s(fd, "restricted") === "1", reason: s(fd, "reason") })
+    touch(id)
   })
 }

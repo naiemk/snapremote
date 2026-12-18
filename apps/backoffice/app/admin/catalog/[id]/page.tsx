@@ -10,5 +10,5 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
   const { locale } = await getT()
   const data = await editorData(id)
   if (!data.product && !data.fatal) notFound()
-  return <ProductEditor {...data} lang={locale} write={can(staff, "catalog:write")} />
+  return <ProductEditor {...data} lang={locale} write={can(staff, "catalog:write")} compliance={can(staff, "compliance:admin")} />
 }
