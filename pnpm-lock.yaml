@@ -111,6 +111,9 @@ importers:
       '@snapremote/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@snapremote/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@snapremote/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas

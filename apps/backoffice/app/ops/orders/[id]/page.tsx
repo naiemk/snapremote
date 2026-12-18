@@ -1,13 +1,15 @@
+import { randomUUID } from "node:crypto"
 import { notFound } from "next/navigation"
-import { DELIVERY_TRANSITIONS, type OrderDto } from "@snapremote/schemas"
+import { DELIVERY_TRANSITIONS, type OrderDto, type PaymentDto, type RefundDto } from "@snapremote/schemas"
 import { Badge, Card, CardContent, CardHeader, CardTitle, Input } from "@snapremote/ui"
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { ApiError, apiJson } from "../../../../lib/session"
 import { money, when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
+import { RefundForm } from "../../../../components/refund-form"
 import { UploadForm } from "../../../../components/upload-form"
-import { advanceDelivery, cancelOrder, claimDelivery, issueTracking, recordSubstitution, releaseDelivery } from "../../actions"
+import { advanceDelivery, cancelOrder, claimDelivery, issueTracking, recordSubstitution, refundPayment, releaseDelivery } from "../../actions"
 
 type Queue = { queue: { deliveryId: string; claimedBy: string | null; taskState: string | null }[] }
 const CANCELLABLE = ["awaiting_payment", "paid", "in_progress"]
@@ -28,6 +30,17 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   if (can(staff, "fulfillment:read")) {
     const q = await apiJson<Queue>("GET", "/v1/fulfillment/queue?limit=100").catch(() => ({ queue: [] }))
     for (const r of q.queue) claims.set(r.deliveryId, r)
+  }
+  let payments: (PaymentDto & { refunds: RefundDto[] })[] = []
+  let paymentsError = false
+  const canRefund = can(staff, "payments:refund")
+  if (can(staff, "payments:read")) {
+    try {
+      const list = await apiJson<{ payments: PaymentDto[] }>("GET", `/v1/payments?orderId=${order.id}&limit=50`)
+      payments = await Promise.all(list.payments.map(async (p) => ({ ...p, refunds: (await apiJson<{ refunds: RefundDto[] }>("GET", `/v1/payments/${p.id}`)).refunds })))
+    } catch {
+      paymentsError = true
+    }
   }
   const field = "rounded border border-line-200 bg-white px-2 py-1 text-sm"
   return (
@@ -105,6 +118,45 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           </Card>
         )
       })}
+      {paymentsError && <p role="alert" data-testid="payments-error" className="text-sm text-red-600">{t("bo.ops.paymentsError")}</p>}
+      {payments.length > 0 && (
+        <Card data-testid="payments">
+          <CardHeader><CardTitle>{t("bo.ops.payments")}</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            {payments.map((p) => (
+              <div key={p.id} data-testid="payment-row" data-payment-id={p.id} data-currency={p.currency} className="space-y-2 text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span>{p.rail} · {money(p.amountMinor, p.currency)}</span>
+                  <span data-testid="payment-refunded">{t("bo.ops.refunded")}: {money(p.refundedMinor, p.currency)} · {t("bo.ops.refundable")}: {money(p.refundableMinor, p.currency)}</span>
+                </div>
+                {p.refunds.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold">{t("bo.ops.refundsHistory")}</h3>
+                    <ul className="text-xs text-ink-600">
+                      {p.refunds.map((r) => (
+                        <li key={r.id} data-testid="refund-row" data-refund-id={r.id} data-state={r.state}>
+                          {when(r.createdAt)} · {money(r.amountMinor, r.currency)} · {t(`bo.ops.refundState.${r.state}`)} · {r.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {canRefund && p.refundableMinor > 0 && (
+                  <RefundForm
+                    action={refundPayment}
+                    orderId={order.id}
+                    paymentId={p.id}
+                    currency={p.currency}
+                    deliveries={order.deliveries.map((d) => ({ id: d.id, ref: d.ref }))}
+                    initialKey={randomUUID()}
+                    labels={{ amount: t("bo.ops.refundAmount"), reason: t("bo.ops.refundReason"), delivery: t("bo.ops.refundDelivery"), wholeOrder: t("bo.ops.refundWholeOrder"), submit: t("bo.ops.refund") }}
+                  />
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
       {can(staff, "orders:write") && CANCELLABLE.includes(order.state) && (
         <Card>
           <CardContent className="pt-4">
