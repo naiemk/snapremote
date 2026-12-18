@@ -477,5 +477,12 @@
   "bo.ops.refundState.succeeded": "Succeeded",
   "bo.ops.refundState.failed": "Failed",
   "bo.fin.truncated": "Showing the newest lines of the last 90 days only; older or further lines are omitted.",
-  "bo.fin.window": "Last 90 days"
+  "bo.fin.window": "Last 90 days",
+  "rcp.pin.locate": "Use my location",
+  "rcp.pin.locating": "Finding your location…",
+  "rcp.pin.locateFailed": "We could not get your location. Tap the map instead.",
+  "rcp.pin.drag": "Drag the pin to adjust it.",
+  "buy.co.pinRequired": "This address needs a map pin before we can deliver. Open the recipient and place the pin.",
+  "bo.ops.confirmedByRecipient": "Confirmed by recipient",
+  "bo.ops.addressChangedAfterOrder": "Recipient updated the address after ordering"
 }

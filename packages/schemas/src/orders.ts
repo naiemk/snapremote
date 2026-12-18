@@ -177,6 +177,10 @@ export const orderDeliverySchema = z.object({
   state: deliveryStateSchema,
   recipientId: uuid.nullable(),
   recipientName: z.string().nullable(),
+  /** When the recipient confirmed the address (from the order-time snapshot); null if it was not confirmed at order time. */
+  addressConfirmedAt: iso.nullable(),
+  /** True when the live address was confirmed or edited after the order was created (the snapshot may be stale). */
+  addressChangedAfterOrder: z.boolean(),
   countryCode: z.string(),
   deliveryDate: date,
   windowId: uuid.nullable(),

@@ -8,7 +8,7 @@ import { PinPicker, type Pin } from "./pin-picker"
 export type AddressDraft = { fields: Record<string, string>; pin: Pin }
 
 /** Country-specific address form, rendered from the same ADDRESS_FORMS the API validates with. */
-export function AddressFields({ country, value, onChange, t, errors }: { country: DeliveryCountry; value: AddressDraft; onChange: (v: AddressDraft) => void; t: TFunction; errors?: Record<string, string> }) {
+export function AddressFields({ country, value, onChange, t, errors, showLocate }: { country: DeliveryCountry; value: AddressDraft; onChange: (v: AddressDraft) => void; t: TFunction; errors?: Record<string, string>; showLocate?: boolean }) {
   const form = ADDRESS_FORMS[country]
   const set = (name: string, v: string) => onChange({ ...value, fields: { ...value.fields, [name]: v } })
   return (
@@ -34,8 +34,8 @@ export function AddressFields({ country, value, onChange, t, errors }: { country
       {form.pin !== "none" && (
         <div className="space-y-1">
           <p className="text-sm font-medium">{t("rcp.pin.title")}</p>
-          <p className="text-xs text-ink-600">{form.pin === "required" ? t("rcp.pin.required") : t("rcp.pin.recommended")} {t("rcp.pin.hint")}</p>
-          <PinPicker value={value.pin} onChange={(pin) => onChange({ ...value, pin })} label={t("rcp.pin.title")} />
+          <p className="text-xs text-ink-600">{form.pin === "required" ? t("rcp.pin.required") : t("rcp.pin.recommended")} {t("rcp.pin.hint")} {t("rcp.pin.drag")}</p>
+          <PinPicker value={value.pin} onChange={(pin) => onChange({ ...value, pin })} label={t("rcp.pin.title")} showLocate={showLocate} locateLabel={t("rcp.pin.locate")} locatingLabel={t("rcp.pin.locating")} locateFailedLabel={t("rcp.pin.locateFailed")} />
         </div>
       )}
     </div>

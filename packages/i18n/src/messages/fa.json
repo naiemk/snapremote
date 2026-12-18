@@ -477,5 +477,12 @@
   "bo.ops.refundState.succeeded": "موفق",
   "bo.ops.refundState.failed": "ناموفق",
   "bo.fin.truncated": "فقط جدیدترین خطوط ۹۰ روز گذشته نمایش داده می‌شود؛ خطوط قدیمی‌تر نمایش داده نمی‌شوند.",
-  "bo.fin.window": "۹۰ روز گذشته"
+  "bo.fin.window": "۹۰ روز گذشته",
+  "rcp.pin.locate": "استفاده از موقعیت من",
+  "rcp.pin.locating": "در حال یافتن موقعیت شما…",
+  "rcp.pin.locateFailed": "موقعیت شما دریافت نشد. به جای آن روی نقشه ضربه بزنید.",
+  "rcp.pin.drag": "برای تنظیم، پین را بکشید.",
+  "buy.co.pinRequired": "برای تحویل، این نشانی به پین نقشه نیاز دارد. گیرنده را باز کنید و پین را بگذارید.",
+  "bo.ops.confirmedByRecipient": "تأیید شده توسط گیرنده",
+  "bo.ops.addressChangedAfterOrder": "گیرنده پس از ثبت سفارش آدرس را به‌روز کرد"
 }

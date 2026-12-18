@@ -35,7 +35,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   const out = new Headers()
   const ct = upstream.headers.get("content-type")
   if (ct) out.set("content-type", ct)
-  for (const name of ["retry-after", "location"]) {
+  for (const name of ["retry-after", "location", "cache-control"]) {
     const v = upstream.headers.get(name)
     if (v) out.set(name, v)
   }

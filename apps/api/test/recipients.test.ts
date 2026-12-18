@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { apiTokens, auditLog, countries, createDb, runMigrations, addresses } from "@snapremote/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -309,6 +309,20 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
       expect(codes).toContain(429);
     } finally {
       await limited.close();
+    }
+  });
+  it("checkout target refuses a pin-required address without a pin (409 pin_required); the kill switch still wins", async () => {
+    const { validateDeliveryTarget } = await import("../src/orders/pricing.js");
+    const rid = await newRecipient(alice, "IR", "0912 345 6789");
+    const [uid] = (await db.execute(sql`select user_id from recipients where id = ${rid}`)).rows as { user_id: string }[];
+    const [a] = await db.insert(addresses).values({ recipientId: rid, countryCode: "IR", fields: IR, pinRequired: true }).returning();
+    const target = { recipientId: rid, addressId: a!.id, deliveryDate: "2030-01-01", windowId: null };
+    await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: "pin_required" });
+    await db.update(countries).set({ enabled: false }).where(eq(countries.code, "IR"));
+    try {
+      await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: "country_disabled" });
+    } finally {
+      await db.update(countries).set({ enabled: true }).where(eq(countries.code, "IR"));
     }
   });
 });

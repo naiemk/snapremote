@@ -1,6 +1,7 @@
 import { addresses, deliveryWindows, prices, serviceAreas, productCountries, productTranslations, productVariants, products, recipients, settings } from "@snapremote/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
+import { ADDRESS_FORMS, type DeliveryCountry } from "@snapremote/schemas";
 import { ApiError } from "../errors.js";
 import { pricingLists } from "../routes/catalog.js";
 import { assertEnabled, serviceCheck } from "../routes/recipients.js";
@@ -121,6 +122,8 @@ export async function validateDeliveryTarget(
   const [address] = await db.select().from(addresses).where(and(eq(addresses.id, t.addressId), eq(addresses.recipientId, recipient.id), isNull(addresses.archivedAt))).limit(1);
   if (!address) throw new ApiError(404, "not_found", "Address not found");
   await assertEnabled(db, address.countryCode);
+  // Countries that need a pin (IR) must have one before anything is quoted or ordered; the UI sends the buyer to the address.
+  if (ADDRESS_FORMS[address.countryCode as DeliveryCountry]?.pin === "required" && (address.lat === null || address.lng === null)) throw new ApiError(409, "pin_required", "This address needs a map pin before delivery");
   const sc = await serviceCheck(db, address.countryCode, address.lat === null ? null : Number(address.lat), address.lng === null ? null : Number(address.lng));
   if (!sc.served || !sc.area) throw new ApiError(409, "outside_service_area", "We do not deliver to this address yet");
 

@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  apiTokens, countries, createDb, deliveryWindows, media, orders, priceLists, prices, productCountries, productTranslations,
+  addresses, apiTokens, countries, createDb, deliveryWindows, media, orders, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
@@ -587,6 +587,45 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     expect(c.json().refundedMinor).toBe(400);
     const sum = await db.execute(sql`select coalesce(sum(amount_minor),0)::int as s from refunds where payment_id = ${pay.id} and state <> 'failed'`);
     expect((sum.rows[0] as Json).s).toBe(3400);
+  });
+
+  describe("address confirmation badge and change flag", () => {
+    const HOUR = 3_600_000;
+    async function orderWithAddress(prep: (addressId: string) => Promise<void>, after?: (addressId: string) => Promise<void>) {
+      const lines = [{ variantId: cheap, qty: 1 }];
+      const b = await buyerWithCart(lines);
+      await fill(b.h, b.cartDeliveryId, lines);
+      const [addr] = await db.select().from(addresses).where(eq(addresses.recipientId, b.rid));
+      await prep(addr!.id);
+      const quote = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+      const o = await call("POST", "/v1/orders", b.h, { quoteId: quote.quoteId, idempotencyKey: `idem-addr-${++seq}-${Date.now()}` });
+      expect(o.statusCode).toBe(200);
+      await after?.(addr!.id);
+      return ((await call("GET", `/v1/orders/${o.json().order.id}`, b.h)).json() as Json).deliveries[0] as Json;
+    }
+
+    it("confirmed before the order: badge shows, no change flag", async () => {
+      const at = new Date(Date.now() - HOUR);
+      const d = await orderWithAddress((id) => db.update(addresses).set({ confirmedAt: at, updatedAt: at }).where(eq(addresses.id, id)).then(() => undefined));
+      expect(d.addressConfirmedAt).toBe(at.toISOString());
+      expect(d.addressChangedAfterOrder).toBe(false);
+    });
+
+    it("confirmed after the order: no badge (snapshot), change flag set", async () => {
+      const d = await orderWithAddress(async () => undefined, (id) => db.update(addresses).set({ confirmedAt: new Date(Date.now() + 60_000) }).where(eq(addresses.id, id)).then(() => undefined));
+      expect(d.addressConfirmedAt).toBeNull();
+      expect(d.addressChangedAfterOrder).toBe(true);
+    });
+
+    it("buyer edit after the order: snapshot badge is kept, change flag set", async () => {
+      const at = new Date(Date.now() - HOUR);
+      const d = await orderWithAddress(
+        (id) => db.update(addresses).set({ confirmedAt: at, updatedAt: at }).where(eq(addresses.id, id)).then(() => undefined),
+        (id) => db.update(addresses).set({ updatedAt: new Date(Date.now() + 60_000) }).where(eq(addresses.id, id)).then(() => undefined),
+      );
+      expect(d.addressConfirmedAt).toBe(at.toISOString());
+      expect(d.addressChangedAfterOrder).toBe(true);
+    });
   });
 
   it("MCP exposes the buyer cart tools", async () => {
