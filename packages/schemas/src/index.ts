@@ -47,6 +47,8 @@ export const ALL_SCOPES = [
   "alerts:write",
   "notifications:read",
   "notifications:write",
+  "content:read",
+  "content:write",
   "reports:read",
   "audit:read",
   "staff:manage",
@@ -63,7 +65,7 @@ export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
   admin: ALL_SCOPES,
   ops: [
     "countries:read", "areas:read", "areas:write", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
-    "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "reports:read", "payments:read",
+    "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read",
   ],
   finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "ledger:read", "orders:read", "reports:read", "audit:read"],
   support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read"],
@@ -219,3 +221,4 @@ export * from "./catalog.js";
 export * from "./orders.js";
 export * from "./staff.js";
 export * from "./care.js";
+export * from "./content.js";
