@@ -1,7 +1,12 @@
-import { PlaceholderPage } from "../../components/page"
+import { OrdersList } from "../../components/buy/orders-list"
 import { getT } from "../../lib/locale"
 
 export default async function Page() {
-  const { t } = await getT()
-  return <PlaceholderPage title={t("shop.orders.title")} body={t("shop.orders.empty")} />
+  const { t, locale } = await getT()
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t("shop.orders.title")}</h1>
+      <OrdersList locale={locale} />
+    </div>
+  )
 }

@@ -1,4 +1,4 @@
-import type { RecipientDto, ServiceCheck } from "@snapremote/schemas"
+import type { CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -26,7 +26,33 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export type PinInput = { lat?: number; lng?: number; pinAccuracyM?: number }
 export type AddressPayload = { countryCode: string; fields: Record<string, string> } & PinInput
 
+export type SubRule = "best_match" | "contact_me" | "refund"
+export type OrderSummary = Omit<OrderDto, "deliveries" | "events">
+export type Tracking = { recipientFirstName: string; status: "preparing" | "on_the_way" | "delivered" | "delayed" | "cancelled"; deliveryDate: string; deliveredAt: string | null }
+export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }
+
 export const api = {
+  /** Better Auth session, or null when signed out. */
+  session: () => call<{ user: { id: string; email: string } } | null>("GET", "/v1/auth/get-session"),
+  sendOtp: (email: string) => call<unknown>("POST", "/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" }),
+  verifyOtp: (email: string, otp: string) => call<unknown>("POST", "/v1/auth/sign-in/email-otp", { email, otp }),
+  signOut: () => call<unknown>("POST", "/v1/auth/sign-out", {}),
+  getCart: () => call<CartDto>("GET", "/v1/cart"),
+  addDelivery: (b: { recipientId: string; addressId: string; deliveryDate: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
+  updateDelivery: (id: string, b: DeliveryEdit) => call<CartDto>("PATCH", `/v1/cart/deliveries/${id}`, b),
+  removeDelivery: (id: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${id}`),
+  addItem: (deliveryId: string, b: { variantId: string; qty: number }) => call<CartDto>("POST", `/v1/cart/deliveries/${deliveryId}/items`, b),
+  updateItem: (id: string, b: { qty?: number; note?: string | null }) => call<CartDto>("PATCH", `/v1/cart/items/${id}`, b),
+  removeItem: (id: string) => call<CartDto>("DELETE", `/v1/cart/items/${id}`),
+  quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
+  createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" }) =>
+    call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
+  capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
+  listOrders: () => call<{ orders: OrderSummary[] }>("GET", "/v1/orders"),
+  getOrder: (id: string) => call<OrderDto>("GET", `/v1/orders/${id}`),
+  cancelOrder: (id: string) => call<{ order: OrderDto; refundedMinor: number }>("POST", `/v1/orders/${id}/cancel`, { reason: "buyer cancelled" }),
+  trackingLink: (deliveryId: string) => call<{ token: string; path: string }>("POST", `/v1/deliveries/${deliveryId}/tracking-link`, {}),
+  tracking: (token: string) => call<Tracking>("GET", `/v1/tracking/${encodeURIComponent(token)}`),
   listRecipients: () => call<{ recipients: RecipientDto[]; unavailableCount: number }>("GET", "/v1/recipients"),
   getRecipient: (id: string) => call<RecipientDto>("GET", `/v1/recipients/${id}`),
   createRecipient: (b: { name: string; phone?: string | null; countryCode: string }) => call<RecipientDto>("POST", "/v1/recipients", b),
