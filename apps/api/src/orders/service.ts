@@ -26,6 +26,7 @@ import { postRevenueRecognition, createPaymentIntent, refundAcrossPayments } fro
 import type { Rails } from "../payments/rails.js";
 import type { RailName } from "../payments/rail.js";
 import { num } from "../routes/payments.js";
+import { rewardReferralOnDelivery } from "../referrals/service.js";
 import { transitionDelivery, syncOrderState, type Tx } from "./machine.js";
 import { deliveryFee, loadPricingMap, pricingFor, priceVariants, validateDeliveryTarget } from "./pricing.js";
 
@@ -432,7 +433,11 @@ export async function advanceDelivery(db: Db, rails: Rails, a: { deliveryId: str
   if (!(a.to === "cancelled" && cur.state === "cancelled")) {
     await db.transaction(async (tx) => {
       await transitionDelivery(tx, { deliveryId: a.deliveryId, to: a.to, actor: a.actor, note: a.note });
-      if (a.to === "delivered") await postRevenueRecognition(tx, a.deliveryId);
+      if (a.to === "delivered") {
+        await postRevenueRecognition(tx, a.deliveryId);
+        // The referrer is paid once, when the referred buyer's first order arrives. Same transaction: all or nothing.
+        await rewardReferralOnDelivery(tx, cur.orderId);
+      }
     });
   }
   const refundedMinor = a.to === "cancelled" ? await refundCancelled(db, rails, a.deliveryId, a.actor, a.note ?? "delivery cancelled") : 0n;

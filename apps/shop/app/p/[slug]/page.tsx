@@ -2,7 +2,7 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Card, CardContent } from "@snapremote/ui"
 import { AddToCart } from "../../../components/buy/add-to-cart"
-import { formatMoney, getCountry, getProduct, mediaSrc } from "../../../lib/catalog"
+import { formatMoney, getCountry, getProduct, getProductReviews, mediaSrc } from "../../../lib/catalog"
 import { getT } from "../../../lib/locale"
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -10,6 +10,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const { locale, t } = await getT()
   const country = await getCountry(locale)
   const p = await getProduct(country, locale, slug).catch(() => null)
+  const reviews = await getProductReviews(slug, country)
   if (!p) notFound()
   const hero = mediaSrc(p.images[0], "1280")
   return (
@@ -66,6 +67,27 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           <p className="text-sm text-ink-600">{p.description}</p>
         </section>
       )}
+      <section className="space-y-3" data-testid="product-reviews">
+        <h2 className="font-semibold">{t("shop.reviews.title")}</h2>
+        {reviews.count === 0 ? (
+          <p className="text-sm text-ink-600">{t("shop.reviews.none")}</p>
+        ) : (
+          <>
+            <p className="text-sm text-ink-600">
+              <span className="text-brand-700">{"★"}</span> {t("shop.reviews.average", { average: (reviews.average ?? 0).toFixed(1) })} · {t("shop.reviews.count", { count: reviews.count })}
+            </p>
+            <ul className="space-y-2">
+              {reviews.reviews.map((r) => (
+                <li key={r.id} className="rounded-lg border border-line-200 p-3 text-sm">
+                  <p className="text-brand-700" aria-label={`${r.rating}/5`}>{"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)}</p>
+                  {r.comment && <p dir="auto">{r.comment}</p>}
+                  <p className="text-xs text-ink-600" dir="auto">{r.authorName ? t("shop.reviews.by", { name: r.authorName }) : t("shop.reviews.anonymous")}</p>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
     </div>
   )
 }

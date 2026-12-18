@@ -60,6 +60,14 @@ export async function getProduct(country: string | null, locale: Locale, slug: s
   return get<CatalogProduct>(`/v1/catalog/products/${encodeURIComponent(slug)}`, { country, locale })
 }
 
+export type ProductReviews = { count: number; average: number | null; reviews: { id: string; rating: number; comment: string | null; authorName: string | null; createdAt: string }[] }
+/** Published reviews only; an API failure just hides the section. */
+export async function getProductReviews(slug: string, country: string | null): Promise<ProductReviews> {
+  if (!country) return { count: 0, average: null, reviews: [] }
+  const r = await get<ProductReviews>(`/v1/products/${encodeURIComponent(slug)}/reviews`, { country, limit: 10 }).catch(() => null)
+  return r ?? { count: 0, average: null, reviews: [] }
+}
+
 export function mediaSrc(image: CatalogImage | undefined, size: "320" | "640" | "1280"): string | null {
   const u = image?.urls[size]
   return u ? `${publicBase()}${u}` : null
