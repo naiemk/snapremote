@@ -22,6 +22,7 @@ export default async function Home() {
         <Button asChild>
           <Link href="/onboarding">{t("shop.home.cta")}</Link>
         </Button>
+        <Link href="/packages" className="block text-sm font-medium text-brand-700 underline">{t("shop.home.packages")}</Link>
       </section>
       {occasions.length > 0 && (
         <section className="space-y-3">

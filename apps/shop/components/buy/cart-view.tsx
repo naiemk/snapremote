@@ -122,6 +122,15 @@ function Cart({ locale }: { locale: Locale }) {
                 </label>
               )}
               <GiftField key={d.giftMessage ?? ""} label={t("buy.cart.gift")} initial={d.giftMessage ?? ""} onSave={(v) => edit({ giftMessage: v || null })} />
+              {d.package && (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-brand-50 p-3 text-sm" data-testid="cart-package">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{t("shop.pkg.inCart", { name: d.package.name[locale] ?? d.package.name.en ?? d.package.slug })}</p>
+                    <p className="text-xs text-ink-600">{d.package.priceMinor === null ? t("buy.cart.noPrice") : formatMinor(d.package.priceMinor, cart.currency, locale)} · {t("shop.pkg.freeDelivery")}</p>
+                  </div>
+                  <button className="px-2 text-xs text-red-700 underline" onClick={() => run(() => api.removeCartPackage(d.id))}>{t("shop.pkg.remove")}</button>
+                </div>
+              )}
               <ul className="divide-y divide-line-200 text-sm">
                 {d.items.map((l) => (
                   <li key={l.id} className="flex items-center justify-between gap-2 py-2" data-testid="cart-line">

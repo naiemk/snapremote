@@ -7,6 +7,9 @@ import {
   checkoutQuotes,
   deliveries,
   orderEvents,
+  packageItems,
+  packagePlanPrices,
+  packagePlans,
   orderItems,
   orders,
   paymentIntents,
@@ -28,6 +31,7 @@ import type { RailName } from "../payments/rail.js";
 import { num } from "../routes/payments.js";
 import { rewardReferralOnDelivery } from "../referrals/service.js";
 import { transitionDelivery, syncOrderState, type Tx } from "./machine.js";
+import { expandPackage, resolveVersion } from "../packages/service.js";
 import { deliveryFee, loadPricingMap, pricingFor, priceVariants, validateDeliveryTarget } from "./pricing.js";
 
 export const QUOTE_TTL_MS = 15 * 60 * 1000;
@@ -62,7 +66,8 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
     if (cc && !priced.has(cc)) priced.set(cc, await priceVariants(db, cc, [...new Set(items.map((i) => i.variantId))]));
   }
   let total = 0;
-  const out = ds.map((d) => {
+  const out = [];
+  for (const d of ds) {
     const cc = country(d);
     const lines = items
       .filter((i) => i.cartDeliveryId === d.id)
@@ -71,11 +76,29 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
         const unit = p ? num(p.amountMinor) : null;
         return { id: i.id, variantId: i.variantId, sku: sku.get(i.variantId) ?? "", qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit === null ? null : unit * i.qty, substitutionRule: i.substitutionRule, note: i.note };
       });
-    const subtotal = lines.reduce((s, l) => s + (l.lineTotalMinor ?? 0), 0);
+    const pkg = d.packagePlanId ? await cartPackageBlock(db, d.packagePlanId, cc, d.deliveryDate) : null;
+    // The package line counts at its price (retail of its contents minus the package discount).
+    const subtotal = lines.reduce((s, l) => s + (l.lineTotalMinor ?? 0), 0) + (pkg?.priceMinor ?? 0);
     total += subtotal;
-    return { id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, substitutionRule: d.substitutionRule, items: lines, subtotalMinor: subtotal };
-  });
+    out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
+  }
   return { id: cart.id, version: cart.version, currency: cart.currency, deliveries: out, subtotalMinor: total };
+}
+
+async function cartPackageBlock(db: DbExec, planId: string, country: string | null, date: string | null): Promise<NonNullable<CartDto["deliveries"][number]["package"]>> {
+  const [plan] = await db.select().from(packagePlans).where(eq(packagePlans.id, planId)).limit(1);
+  const base = { planId, slug: plan?.slug ?? "", name: (plan?.name ?? {}) as Record<string, string>, priceMinor: null as number | null, retailMinor: null as number | null, items: [] as Array<{ variantId: string; qty: number; kind: "core" | "flexible" }> };
+  if (!plan || !country) return base;
+  const [price] = await db.select().from(packagePlanPrices).where(and(eq(packagePlanPrices.planId, planId), eq(packagePlanPrices.countryCode, country))).limit(1);
+  if (price) base.priceMinor = num(price.priceMinor);
+  if (!date) return base;
+  const v = await resolveVersion(db, planId, date);
+  if (!v) return base;
+  const items = await db.select().from(packageItems).where(eq(packageItems.versionId, v.id));
+  base.items = items.map((i) => ({ variantId: i.variantId, qty: i.qty, kind: i.kind as "core" | "flexible" }));
+  const priced = await priceVariants(db, country, items.map((i) => i.variantId));
+  if (items.every((i) => priced.has(i.variantId))) base.retailMinor = items.reduce((s, i) => s + num(priced.get(i.variantId)!.amountMinor) * i.qty, 0);
+  return base;
 }
 
 // ---- quote ---------------------------------------------------------------------------------------------------
@@ -103,12 +126,13 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
   const outDeliveries: QuoteBody["deliveries"] = [];
   let subtotal = 0;
   let fees = 0;
+  let discount = 0;
   for (const d of ds) {
     const target = await validateDeliveryTarget(db, uid, d);
     const mine = items.filter((i) => i.cartDeliveryId === d.id);
-    if (!mine.length) throw new ApiError(409, "cart_incomplete", "Every delivery needs at least one item");
+    if (!mine.length && !d.packagePlanId) throw new ApiError(409, "cart_incomplete", "Every delivery needs at least one item");
     const priced = await priceVariants(db, target.countryCode, mine.map((i) => i.variantId));
-    const lines = mine.map((i) => {
+    const lines: QuoteBody["deliveries"][number]["lines"] = mine.map((i) => {
       const p = priced.get(i.variantId);
       if (!p) throw new ApiError(409, "item_unavailable", "An item in your cart is no longer available for this delivery");
       if (p.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", "Item currency does not match the cart");
@@ -116,10 +140,24 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       const unit = num(p.amountMinor);
       return { variantId: i.variantId, sku: p.sku, qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit * i.qty, priceListId: p.priceListId, priceListVersion: p.priceListVersion };
     });
+    // A package expands into its weekly contents at retail; the package price shows up as a discount on the order.
+    let pkgInfo: { planId: string; versionId: string; discountMinor: number } | null = null;
+    if (d.packagePlanId) {
+      const ex = await expandPackage(db, d.packagePlanId, target.countryCode, target.deliveryDate);
+      if (ex.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", "Package currency does not match the cart");
+      for (const l of ex.lines) {
+        lists.set(l.priced.priceListId, l.priced.priceListVersion);
+        lines.push({ variantId: l.item.variantId, sku: l.priced.sku, qty: l.item.qty, unitPriceMinor: l.unitPriceMinor, lineTotalMinor: l.lineTotalMinor, priceListId: l.priced.priceListId, priceListVersion: l.priced.priceListVersion, packageVersionId: ex.version.id });
+      }
+      pkgInfo = { planId: ex.plan.id, versionId: ex.version.id, discountMinor: ex.discountMinor };
+    }
     const sub = lines.reduce((s, l) => s + l.lineTotalMinor, 0);
-    const fee = deliveryFee(sub, pricingFor(pmap, target.countryCode).pricing);
+    // Delivery is included with a package; the fee and free-delivery threshold only count the non-package lines.
+    const plainSub = lines.filter((l) => !l.packageVersionId).reduce((a, l) => a + l.lineTotalMinor, 0);
+    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, pricingFor(pmap, target.countryCode).pricing);
     subtotal += sub;
     fees += fee.feeMinor;
+    discount += pkgInfo?.discountMinor ?? 0;
     outDeliveries.push({
       cartDeliveryId: d.id,
       recipientName: target.recipient.name,
@@ -127,13 +165,13 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       deliveryDate: target.deliveryDate,
       windowId: target.windowId,
       lines,
+      ...(pkgInfo ? { packagePlanId: pkgInfo.planId, packageVersionId: pkgInfo.versionId, packageDiscountMinor: pkgInfo.discountMinor } : {}),
       subtotalMinor: sub,
       deliveryFeeMinor: fee.feeMinor,
       freeDelivery: fee.free,
       amountToFreeDeliveryMinor: fee.amountToFreeMinor,
     });
   }
-  const discount = 0;
   return {
     cart,
     body: {
@@ -248,6 +286,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
         deliveryDate: target.deliveryDate,
         windowId: target.windowId,
         deliveryFeeMinor: BigInt(qd.deliveryFeeMinor),
+        discountMinor: BigInt(qd.packageDiscountMinor ?? 0),
         currency: body.currency,
         giftMessage: cd.giftMessage,
         substitutionRule: cd.substitutionRule,
@@ -258,7 +297,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
     const priced = await priceVariants(tx, target.countryCode, qd.lines.map((l) => l.variantId));
     for (const l of qd.lines) {
       const p = priced.get(l.variantId)!;
-      const ci = cItems.find((c) => c.cartDeliveryId === cd.id && c.variantId === l.variantId)!;
+      const ci = l.packageVersionId ? null : cItems.find((c) => c.cartDeliveryId === cd.id && c.variantId === l.variantId)!;
       await tx.insert(orderItems).values({
         orderId: order!.id,
         deliveryId: d!.id,
@@ -271,7 +310,8 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
         unitPriceMinor: BigInt(l.unitPriceMinor),
         lineTotalMinor: BigInt(l.lineTotalMinor),
         currency: body.currency,
-        substitutionRule: ci.substitutionRule,
+        substitutionRule: ci ? ci.substitutionRule : cd.substitutionRule,
+        packageVersionId: l.packageVersionId ?? null,
       });
     }
   }
@@ -384,13 +424,18 @@ async function deliveryRefundable(db: DbExec, deliveryId: string): Promise<{ ord
   const rows = await db.select({ deliveryId: orderItems.deliveryId, s: sql<string>`coalesce(sum(${orderItems.lineTotalMinor}), 0)::text` }).from(orderItems).where(eq(orderItems.orderId, d.orderId)).groupBy(orderItems.deliveryId);
   const items = BigInt(rows.find((r) => r.deliveryId === d.id)?.s ?? "0");
   const all = rows.reduce((s, r) => s + BigInt(r.s), 0n);
-  let disc = all > 0n ? ((o!.discountMinor ?? 0n) * items) / all : 0n;
+  // A package discount belongs to its own delivery; only the rest of the order discount is split pro-rata.
+  const [ds] = await db.select({ s: sql<string>`coalesce(sum(${deliveries.discountMinor}), 0)::text` }).from(deliveries).where(eq(deliveries.orderId, d.orderId));
+  const own = d.discountMinor ?? 0n;
+  let rest = (o!.discountMinor ?? 0n) - BigInt(ds!.s);
+  if (rest < 0n) rest = 0n;
+  let disc = own + (all > 0n ? (rest * items) / all : 0n);
   if (disc > items) disc = items;
   const gross = items - disc + (d.deliveryFeeMinor ?? 0n);
   // Cancel refunds of this delivery (one per payment, keys `<paymentId>:cancel:<deliveryId>:<paymentId>`).
-  const own = sql`${refunds.idempotencyKey} like ${"%:cancel:" + d.id + ":%"}`;
+  const ownKey = sql`${refunds.idempotencyKey} like ${"%:cancel:" + d.id + ":%"}`;
   // Anything already refunded for this delivery (e.g. a substitution refund) is not refunded again.
-  const [prior] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.deliveryId, d.id), ne(refunds.state, "failed"), sql`not (${own})`));
+  const [prior] = await db.select({ s: sql<string>`coalesce(sum(${refunds.amountMinor}), 0)::text` }).from(refunds).where(and(eq(refunds.deliveryId, d.id), ne(refunds.state, "failed"), sql`not (${ownKey})`));
   const left = gross - BigInt(prior!.s);
   return { orderId: d.orderId, amount: left > 0n ? left : 0n };
 }

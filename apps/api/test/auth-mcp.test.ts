@@ -370,6 +370,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "get_wallet", "list_wallet_transactions", "start_wallet_topup", "capture_wallet_topup", "pay_order_with_wallet",
           "get_crypto_invoice", "get_payment_rails",
           "get_push_config", "subscribe_push", "unsubscribe_push", "get_notification_preferences", "update_notification_preferences",
+          "browse_packages", "browse_package", "add_cart_package", "remove_cart_package",
           "create_review", "list_my_reviews", "list_product_reviews", "get_my_referral", "claim_referral",
           "search_products", "popular_searches", "request_product",
         ].sort(),
