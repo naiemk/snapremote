@@ -11,4 +11,4 @@ dist/
 test-results/
 playwright-report/
 .claude/
-tests/.auth/
+apps/e2e/tests/.auth/
