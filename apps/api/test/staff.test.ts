@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { loadConfig } from "../src/config.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 
 let container: StartedPostgreSqlContainer | undefined;
