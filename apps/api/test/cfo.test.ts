@@ -2,7 +2,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { apiTokens, countries, createDb, deliveries, journalEntries, journalLines, ledgerAccounts, orders, runMigrations, users } from "@snapremote/db";
 import { divRoundHalfEven } from "@snapremote/money";
 import { ROLE_PERMISSIONS } from "@snapremote/schemas";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -10,7 +10,7 @@ import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { RailError } from "../src/payments/rail.js";
 import { Rails } from "../src/payments/rails.js";
-import { capturePayment, createPaymentIntent, postRevenueRecognition, refundPayment } from "../src/payments/service.js";
+import { capturePayment, createPaymentIntent, postRevenueRecognition, recordCapture, refundOrphanCapture, refundPayment } from "../src/payments/service.js";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -144,7 +144,7 @@ describe.skipIf(!available)("CFO daily report", () => {
     expect(pend.amountMinor - pend0.amountMinor).toBe(300);
   });
 
-  it("multi-currency history on past days, including zero-decimal IRR, gives exact per-day and total figures", async () => {
+  it("multi-currency history on past days (large-magnitude second currency) gives exact per-day and total figures", async () => {
     const t = await token(["ledger:read"]);
     const U = randCur();
     let I = randCur();
@@ -160,7 +160,7 @@ describe.skipIf(!available)("CFO daily report", () => {
     await backdated("2025-03-11T11:00:00Z", U, { type: "payment", id: "cfo-f1" }, [["6010", 50n, 0n], ["1005", 0n, 50n]]);
     // Deferred revenue: 6001 paid on day 0 (before the range), recognised 1000 + 3000 + 2001 in range.
     await backdated("2025-03-09T12:00:00Z", U, { type: "payment", id: "cfo-p0" }, [["1005", 6_001n, 0n], ["2010", 0n, 6_001n]]);
-    // IRR (0 decimals) and SEK (2 decimals) have separate buckets.
+    // A second currency with large amounts has its own bucket (random codes, not a real zero-decimal currency).
     const oi = await mkOrder(5_000_000, I);
     const di = await mkDelivery(oi.id, 0, I);
     await backdated("2025-03-01T09:00:00Z", I, { type: "payment", id: "cfo-p1" }, [["1005", 10_000_000n, 0n], ["2010", 0n, 10_000_000n]]);
@@ -188,6 +188,26 @@ describe.skipIf(!available)("CFO daily report", () => {
     const one = await report(t, "2025-03-11", "2025-03-11");
     expect(cur(one, U)!.openingDeferredRevenueMinor).toBe(2_001);
     expect(cur(one, U)!.totals).toMatchObject({ grossSalesMinor: 2_001, orders: 1 });
+  });
+
+  it("a refunded orphan capture (order cancelled before the capture landed) is not a customer refund before delivery", async () => {
+    const t = await token(["ledger:read"]);
+    const CUR = randCur();
+    const before = await report(t, today(), today());
+    const b = cur(before, CUR)?.totals as Record<string, number> | undefined;
+    const b0 = (k: string) => b?.[k] ?? 0;
+
+    const order = await mkOrder(1_500, CUR);
+    const { intent } = await createPaymentIntent(db, rails, { orderId: order.id });
+    await db.update(orders).set({ state: "cancelled" }).where(eq(orders.id, order.id));
+    const out = await db.transaction((tx) => recordCapture(tx, { rail: intent.rail, intentId: intent.id, providerPaymentId: `FAKECAP-cfo-orph-${RUN}`, amount: { amountMinor: 1_500n, currency: CUR }, fee: null, raw: {} }));
+    expect(out.orphan).toBe(true);
+    await refundOrphanCapture(db, rails, out);
+
+    const after = (cur(await report(t, today(), today()), CUR)!.totals as unknown) as Totals;
+    expect(after.refundsBeforeDeliveryMinor - b0("refundsBeforeDeliveryMinor")).toBe(0);
+    expect(after.refundsMinor - b0("refundsMinor")).toBe(0);
+    expect(after.cashInMinor - b0("cashInMinor")).toBe(1_500);
   });
 
   it("an empty range returns no currencies", async () => {

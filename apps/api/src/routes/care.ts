@@ -301,9 +301,9 @@ export const careRoutes: RouteImpl[] = [
         if (row.status === "open" && !input.internal) patch.status = "in_progress";
         if (row.status !== "resolved") await c(db).update(careIssues).set(patch).where(eq(careIssues.id, row.id));
       }
-      return opsIssue(db, await loadIssue(db, row.id));
+      return { ...(await opsIssue(db, await loadIssue(db, row.id))), replayed: ins.length === 0 };
     },
-    audit: { action: "care.issue.reply", entityType: "care_issue", entityId: (i) => i.id, after: (_o, i) => ({ internal: i.internal }) },
+    audit: { action: "care.issue.reply", entityType: "care_issue", entityId: (i) => i.id, after: (_o, i) => ({ internal: i.internal }), skip: (_b, o) => o.replayed },
   }),
 
   implement(resolveCareIssueRoute, {
