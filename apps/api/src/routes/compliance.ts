@@ -21,7 +21,6 @@ import { orders, policyAcceptances, policyVersions, products, sanctionsEntries, 
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
-import { recordAudit } from "../audit.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { normalizeName } from "../compliance/match.js";
 import { COMPLIANCE_KEY, LIVE_MODE_KEY, currentPolicies, loadComplianceSettings, loadLiveMode, refreshHold, saveComplianceSettings } from "../compliance/service.js";
@@ -135,7 +134,8 @@ export const complianceRouteImpls: RouteImpl[] = [
   implement(updateComplianceSettingsRoute, {
     tags: ["compliance"],
     handler: async ({ db, input }) => {
-      const { reason: _reason, ...next } = input;
+      const { requireAttestation, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor } = input;
+      const next = { requireAttestation, perOrderMinor, periodDays, perBuyerPeriodMinor, perRecipientPeriodMinor };
       await db.insert(settings).values({ key: COMPLIANCE_KEY, value: next }).onConflictDoNothing();
       await db.select().from(settings).where(eq(settings.key, COMPLIANCE_KEY)).for("update");
       await saveComplianceSettings(db, next);

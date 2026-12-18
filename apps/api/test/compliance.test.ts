@@ -1,10 +1,10 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  apiTokens, auditLog, createDb, deliveryWindows, media, priceLists, prices, productCountries, productTranslations,
+  apiTokens, auditLog, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations, orders,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -12,7 +12,6 @@ import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
-import { applyWalletMove } from "../src/wallet/core.js";
 import { bestMatch, normalizeName, similarity } from "../src/compliance/match.js";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -58,7 +57,6 @@ describe.skipIf(!available)("compliance", () => {
   let usArea: string;
   let usWindow: string;
   let cheap: string; // 2500
-  let mediaId: string;
   let cheapSlug: string;
   let seq = 0;
   const RUN = Date.now().toString(36);
@@ -159,8 +157,6 @@ describe.skipIf(!available)("compliance", () => {
     usWindow = (await db.select().from(deliveryWindows).where(eq(deliveryWindows.serviceAreaId, usArea)))[0]!.id;
     cheapSlug = `roses-${RUN}`;
     cheap = await addProduct(cheapSlug, 2500, "US");
-    const [m] = await db.insert(media).values({ path: `pod/${RUN}.jpg`, mime: "image/jpeg" } as never).returning();
-    mediaId = m!.id;
 
     // A staff (TOTP) session: claiming needs a user principal.
     expect(await seedBootstrapAdmin(db, `ops-${RUN}@example.com`, "correct-horse-battery")).toBe("created");
