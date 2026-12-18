@@ -121,6 +121,8 @@ export async function validateDeliveryTarget(
   const [address] = await db.select().from(addresses).where(and(eq(addresses.id, t.addressId), eq(addresses.recipientId, recipient.id), isNull(addresses.archivedAt))).limit(1);
   if (!address) throw new ApiError(404, "not_found", "Address not found");
   await assertEnabled(db, address.countryCode);
+  // Countries that need a pin (IR) must have one before anything is quoted or ordered; the UI sends the buyer to the address.
+  if (address.pinRequired && (address.lat === null || address.lng === null)) throw new ApiError(409, "pin_required", "This address needs a map pin before delivery");
   const sc = await serviceCheck(db, address.countryCode, address.lat === null ? null : Number(address.lat), address.lng === null ? null : Number(address.lng));
   if (!sc.served || !sc.area) throw new ApiError(409, "outside_service_area", "We do not deliver to this address yet");
 

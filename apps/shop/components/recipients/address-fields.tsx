@@ -34,8 +34,8 @@ export function AddressFields({ country, value, onChange, t, errors }: { country
       {form.pin !== "none" && (
         <div className="space-y-1">
           <p className="text-sm font-medium">{t("rcp.pin.title")}</p>
-          <p className="text-xs text-ink-600">{form.pin === "required" ? t("rcp.pin.required") : t("rcp.pin.recommended")} {t("rcp.pin.hint")}</p>
-          <PinPicker value={value.pin} onChange={(pin) => onChange({ ...value, pin })} label={t("rcp.pin.title")} />
+          <p className="text-xs text-ink-600">{form.pin === "required" ? t("rcp.pin.required") : t("rcp.pin.recommended")} {t("rcp.pin.hint")} {t("rcp.pin.drag")}</p>
+          <PinPicker value={value.pin} onChange={(pin) => onChange({ ...value, pin })} label={t("rcp.pin.title")} locateLabel={t("rcp.pin.locate")} locatingLabel={t("rcp.pin.locating")} locateFailedLabel={t("rcp.pin.locateFailed")} />
         </div>
       )}
     </div>

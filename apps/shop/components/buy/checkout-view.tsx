@@ -39,7 +39,7 @@ function Checkout({ locale }: { locale: Locale }) {
       setQuote(q); setCart(c)
     } catch (e) {
       setQuote(null)
-      setErr(e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.error"))
+      setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.error"))
     }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -72,7 +72,7 @@ function Checkout({ locale }: { locale: Locale }) {
       await finish(r.order.id)
     } catch (e) {
       if (e instanceof ApiFail && e.status < 500) key.current = null
-      setErr(e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.payError"))
+      setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.payError"))
     } finally { setBusy(false) }
   }
 

@@ -477,5 +477,11 @@
   "bo.ops.refundState.succeeded": "Başarılı",
   "bo.ops.refundState.failed": "Başarısız",
   "bo.fin.truncated": "Yalnızca son 90 günün en yeni satırları gösteriliyor; eskileri atlandı.",
-  "bo.fin.window": "Son 90 gün"
+  "bo.fin.window": "Son 90 gün",
+  "rcp.pin.locate": "Konumumu kullan",
+  "rcp.pin.locating": "Konumunuz bulunuyor…",
+  "rcp.pin.locateFailed": "Konumunuz alınamadı. Bunun yerine haritaya dokunun.",
+  "rcp.pin.drag": "Ayarlamak için iğneyi sürükleyin.",
+  "buy.co.pinRequired": "Teslimat için bu adrese harita iğnesi gerekli. Alıcıyı açıp iğneyi yerleştirin.",
+  "bo.ops.confirmedByRecipient": "Alıcı tarafından onaylandı"
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { MAP_ATTRIBUTION, MAP_DEFAULT_CENTER, MAP_TILE_URL } from "../../lib/map-config"
@@ -8,7 +8,8 @@ import { MAP_ATTRIBUTION, MAP_DEFAULT_CENTER, MAP_TILE_URL } from "../../lib/map
 export type Pin = { lat: number; lng: number; accuracyM?: number } | null
 
 /** Tap-to-place pin on a MapLibre map (OSM raster tiles; see lib/map-config.ts). */
-export function PinPicker({ value, onChange, label }: { value: Pin; onChange: (p: Pin) => void; label: string }) {
+export function PinPicker({ value, onChange, label, locateLabel, locatingLabel, locateFailedLabel }: { value: Pin; onChange: (p: Pin) => void; label: string; locateLabel: string; locatingLabel: string; locateFailedLabel: string }) {
+  const [geo, setGeo] = useState<"idle" | "busy" | "failed">("idle")
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const marker = useRef<maplibregl.Marker | null>(null)
@@ -19,7 +20,7 @@ export function PinPicker({ value, onChange, label }: { value: Pin; onChange: (p
     if (!el.current) return
     const m = new maplibregl.Map({
       container: el.current,
-      style: { version: 8, sources: { base: { type: "raster", tiles: [MAP_TILE_URL], tileSize: 256, attribution: MAP_ATTRIBUTION } }, layers: [{ id: "base", type: "raster", source: "base" }] },
+      style: { version: 8, sources: { base: { type: "raster", tiles: [location.origin + MAP_TILE_URL], tileSize: 256, attribution: MAP_ATTRIBUTION } }, layers: [{ id: "base", type: "raster", source: "base" }] },
       center: value ? [value.lng, value.lat] : MAP_DEFAULT_CENTER,
       zoom: value ? 15 : 2,
     })
@@ -51,7 +52,30 @@ export function PinPicker({ value, onChange, label }: { value: Pin; onChange: (p
     marker.current.on("dragend", onDrag)
   }, [value])
 
-  return <div ref={el} role="application" aria-label={label} className="h-64 w-full overflow-hidden rounded-lg border border-line-200" />
+  function locate() {
+    if (!navigator.geolocation) return setGeo("failed")
+    setGeo("busy")
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const p = { lat: round(pos.coords.latitude), lng: round(pos.coords.longitude), accuracyM: Math.round(pos.coords.accuracy) }
+        cb.current(p)
+        map.current?.jumpTo({ center: [p.lng, p.lat], zoom: 16 })
+        setGeo("idle")
+      },
+      () => setGeo("failed"),
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
+  }
+
+  return (
+    <div className="space-y-2">
+      <div ref={el} role="application" aria-label={label} className="h-64 w-full touch-pan-y overflow-hidden rounded-lg border border-line-200" />
+      <button type="button" onClick={locate} disabled={geo === "busy"} className="h-11 w-full rounded-lg border border-line-200 bg-white px-3 text-sm font-medium">
+        {geo === "busy" ? locatingLabel : locateLabel}
+      </button>
+      {geo === "failed" && <p role="status" className="text-xs text-red-600">{locateFailedLabel}</p>}
+    </div>
+  )
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6
