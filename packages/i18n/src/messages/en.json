@@ -341,6 +341,7 @@
   "buy.cart.recipient": "Recipient",
   "buy.cart.address": "Address",
   "buy.cart.date": "Delivery day",
+  "buy.cart.window": "Delivery window",
   "buy.cart.noDates": "No delivery days open for this address.",
   "buy.cart.gift": "Gift message (optional)",
   "buy.cart.qty": "Quantity",

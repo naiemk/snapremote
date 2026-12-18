@@ -35,5 +35,5 @@ export type BoArea = {
   active: boolean
   timezone: string
   deliveryDays: { weekday: number; cutoffTime: string; leadDays: number; active: boolean }[]
-  deliveryWindows: { label: string; startsAt: string; endsAt: string; active: boolean }[]
+  deliveryWindows: { id: string; label: string; startsAt: string; endsAt: string; active: boolean }[]
 }

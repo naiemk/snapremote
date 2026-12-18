@@ -341,6 +341,7 @@
   "buy.cart.recipient": "Alıcı",
   "buy.cart.address": "Adres",
   "buy.cart.date": "Teslimat günü",
+  "buy.cart.window": "Teslimat aralığı",
   "buy.cart.noDates": "Bu adres için açık teslimat günü yok.",
   "buy.cart.gift": "Hediye notu (isteğe bağlı)",
   "buy.cart.qty": "Adet",

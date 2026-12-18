@@ -72,7 +72,14 @@ function Cart({ locale }: { locale: Locale }) {
         const rec = recipients.find((r) => r.id === d.recipientId)
         const dates = d.addressId && checks[d.addressId] ? candidateDates(checks[d.addressId]!.deliveryDays, new Date()) : []
         const dateOptions = d.deliveryDate && !dates.includes(d.deliveryDate) ? [d.deliveryDate, ...dates] : dates
+        const windows = d.addressId && checks[d.addressId] ? checks[d.addressId]!.deliveryWindows : []
         const edit = (b: DeliveryEdit) => run(() => api.updateDelivery(d.id, b))
+        // A window belongs to one service area: after a recipient/address change, re-pick from the new address.
+        const editAddress = async (b: DeliveryEdit) => {
+          const aid = b.addressId
+          const w = aid ? (await api.serviceArea(aid).catch(() => null))?.deliveryWindows[0]?.id ?? null : null
+          return edit({ ...b, windowId: w })
+        }
         return (
           <Card key={d.id}>
             <CardContent className="space-y-3 py-4" data-testid="cart-delivery">
@@ -84,7 +91,7 @@ function Cart({ locale }: { locale: Locale }) {
                 {t("buy.cart.recipient")}
                 <select className={field} value={d.recipientId ?? ""} onChange={(e) => {
                   const r = recipients.find((x) => x.id === e.target.value)
-                  if (r?.addresses[0]) void edit({ recipientId: r.id, addressId: r.addresses[0].id })
+                  if (r?.addresses[0]) void editAddress({ recipientId: r.id, addressId: r.addresses[0].id })
                 }}>
                   {recipients.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
@@ -92,7 +99,7 @@ function Cart({ locale }: { locale: Locale }) {
               {rec && rec.addresses.length > 1 && (
                 <label className="block text-sm">
                   {t("buy.cart.address")}
-                  <select className={field} value={d.addressId ?? ""} onChange={(e) => void edit({ addressId: e.target.value })}>
+                  <select className={field} value={d.addressId ?? ""} onChange={(e) => void editAddress({ addressId: e.target.value })}>
                     {rec.addresses.map((a) => <option key={a.id} value={a.id}>{Object.values(a.fields).filter(Boolean).slice(0, 3).join(", ")}</option>)}
                   </select>
                 </label>
@@ -104,6 +111,15 @@ function Cart({ locale }: { locale: Locale }) {
                 </select>
                 {dateOptions.length === 0 && <span className="text-xs text-ink-600">{t("buy.cart.noDates")}</span>}
               </label>
+              {windows.length > 0 && (
+                <label className="block text-sm">
+                  {t("buy.cart.window")}
+                  <select className={field} value={d.windowId ?? ""} onChange={(e) => void edit({ windowId: e.target.value })} data-testid="delivery-window">
+                    {!d.windowId && <option value="" disabled />}
+                    {windows.map((w) => <option key={w.id} value={w.id}>{w.label} ({w.startsAt.slice(0, 5)}-{w.endsAt.slice(0, 5)})</option>)}
+                  </select>
+                </label>
+              )}
               <GiftField key={d.giftMessage ?? ""} label={t("buy.cart.gift")} initial={d.giftMessage ?? ""} onSave={(v) => edit({ giftMessage: v || null })} />
               <ul className="divide-y divide-line-200 text-sm">
                 {d.items.map((l) => (
