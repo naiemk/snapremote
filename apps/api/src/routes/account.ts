@@ -18,12 +18,15 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
+import { SETTLING_INVOICES } from "../payments/crypto-settle.js";
 import { INTENT_TTL_MS } from "../payments/service.js";
 import { closePendingReferralsOfReferrer } from "../referrals/service.js";
 import { implement, type RouteImpl } from "../registry.js";
 
 /** Orders that still need fulfilment or payment handling: deletion waits until they settle. */
 const IN_FLIGHT = ["awaiting_payment", "paid", "in_progress"] as const;
+/** Slack past the intent TTL so a top-up completing right at the edge is still seen as pending. */
+const TOPUP_MARGIN_MS = 5 * 60 * 1000;
 const REDACTED = "[erased]";
 
 type ReqRow = typeof accountDeletionRequests.$inferSelect;
@@ -64,9 +67,9 @@ async function deletionBlockers(db: DbExec, uid: string): Promise<string[]> {
   if (o && o.n > 0) out.push(`${o.n} order(s) in progress`);
   const [w] = await db.select({ n: sql<number>`count(*)::int` }).from(wallets).where(and(eq(wallets.userId, uid), sql`${wallets.balanceMinor} > 0`));
   if (w && w.n > 0) out.push("wallet balance remaining (spend or refund it first)");
-  const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(walletTopups).where(and(eq(walletTopups.userId, uid), eq(walletTopups.state, "created"), sql`${walletTopups.createdAt} > now() - ${INTENT_TTL_MS / 1000} * interval '1 second'`));
+  const [t] = await db.select({ n: sql<number>`count(*)::int` }).from(walletTopups).where(and(eq(walletTopups.userId, uid), eq(walletTopups.state, "created"), sql`${walletTopups.createdAt} > now() - ${(INTENT_TTL_MS + TOPUP_MARGIN_MS) / 1000} * interval '1 second'`));
   if (t && t.n > 0) out.push(`${t.n} wallet top-up(s) pending`);
-  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(cryptoInvoices).where(and(eq(cryptoInvoices.userId, uid), sql`(${cryptoInvoices.state} = 'open' or (${cryptoInvoices.anomaly} = 'shortfall_pending' and ${cryptoInvoices.updatedAt} > now() - interval '24 hours') or (${cryptoInvoices.state} in ('underpaid','expired') and ${cryptoInvoices.expiresAt} > now() - interval '24 hours'))`));
+  const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(cryptoInvoices).where(and(eq(cryptoInvoices.userId, uid), SETTLING_INVOICES));
   if (c && c.n > 0) out.push(`${c.n} crypto invoice(s) open or still settling`);
   const [d] = await db.select({ n: sql<number>`count(*)::int` }).from(disputes)
     .innerJoin(orders, eq(orders.id, disputes.orderId))

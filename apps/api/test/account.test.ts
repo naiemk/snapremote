@@ -10,6 +10,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createOrder } from "../src/orders/service.js";
+import { applyObservation } from "../src/payments/crypto-settle.js";
+import { handleWebhookEvent } from "../src/payments/service.js";
+import { money } from "@snapremote/money";
 import { rewardReferralOnDelivery } from "../src/referrals/service.js";
 import { applyWalletMove } from "../src/wallet/core.js";
 import { INTENT_TTL_MS } from "../src/payments/service.js";
@@ -375,11 +378,50 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     expect((await db.select().from(referrals).where(eq(referrals.id, ref.id)))[0]!.state).toBe("void");
   });
 
+  it("the reward path itself closes a pending referral whose referrer is erased (reason referrer_erased)", async () => {
+    const referrer = await buyer();
+    const referred = await buyer();
+    await eraseVia(referrer);
+    const [ref] = await db.insert(referrals).values({ referrerId: referrer.id, referredId: referred.id, code: `C${RUN}${++seq}`, idempotencyKey: `rf-${RUN}${seq}` }).returning(); // pending, inserted after the erase
+    const [o] = await db.insert(orders).values({ ref: `SR-R-${RUN}${++seq}`, userId: referred.id, state: "paid", currency: "USD", subtotalMinor: 5000n, deliveryFeeMinor: 0n, discountMinor: 0n, totalMinor: 5000n, paidAt: new Date() }).returning();
+    await mkDelivery(o!.id);
+    await expect(db.transaction((tx) => rewardReferralOnDelivery(tx, o!.id))).resolves.toEqual({ rewarded: false });
+    expect((await db.select().from(referrals).where(eq(referrals.id, ref!.id)))[0]!.state).toBe("void");
+    const au = await db.select().from(auditLog).where(and(eq(auditLog.action, "referral.reward_refused"), eq(auditLog.entityId, ref!.id)));
+    expect(JSON.stringify(au[0]!.after)).toContain("referrer_erased");
+  });
+
+  it("late crypto money for an erased account is held for review, not thrown and not retried", async () => {
+    const b = await buyer();
+    await eraseVia(b);
+    const [tu] = await db.insert(walletTopups).values({ userId: b.id, currency: "USD", amountMinor: 500n, rail: "crypto", state: "created", idempotencyKey: `tu-${RUN}${++seq}` }).returning();
+    const providerId = `inv-${RUN}${seq}`;
+    const [inv] = await db.insert(cryptoInvoices).values({ topupId: tu!.id, providerId, userId: b.id, currency: "USD", amountMinor: 500n, asset: "USDT", network: "tron", address: "Tx", hostedUrl: "https://x", assetAmount: "5", expiresAt: new Date(Date.now() + 60000) }).returning();
+    const obs = { providerId, receivedMinor: 500n, lastPaymentAt: null, status: "open" as const, currency: "USD" };
+    expect((await applyObservation(db, undefined, obs)).result).toBe("replayed");
+    const [after] = await db.select().from(cryptoInvoices).where(eq(cryptoInvoices.id, inv!.id));
+    expect(after).toMatchObject({ anomaly: "needs_review", anomalyMinor: 500n, creditedMinor: 0n });
+    expect((await db.select().from(wallets).where(eq(wallets.userId, b.id))).every((w) => w.balanceMinor === 0n)).toBe(true);
+    expect((await applyObservation(db, undefined, obs)).result).toBe("replayed"); // a retry is a no-op
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "crypto.credit_refused_account_erased"), eq(auditLog.entityId, inv!.id)))).toHaveLength(1);
+  });
+
+  it("a card/PayPal top-up webhook for an erased account is flagged and acknowledged, and its retry is a no-op", async () => {
+    const b = await buyer();
+    await eraseVia(b);
+    const [tu] = await db.insert(walletTopups).values({ userId: b.id, currency: "USD", amountMinor: 500n, rail: "paypal", state: "created", providerId: `po-${RUN}${++seq}`, idempotencyKey: `tu-${RUN}${seq}` }).returning();
+    const ev = { kind: "capture_completed" as const, eventId: `ev-${RUN}${seq}`, providerId: tu!.providerId, providerPaymentId: `pp-${RUN}${seq}`, amount: money(500n, "USD"), fee: null, raw: {} };
+    expect(await handleWebhookEvent(db, "paypal", ev)).toBe("flagged");
+    expect((await db.select().from(walletTopups).where(eq(walletTopups.id, tu!.id)))[0]!.state).toBe("failed");
+    expect(await handleWebhookEvent(db, "paypal", ev)).toBe("replayed");
+    expect(await db.select().from(auditLog).where(and(eq(auditLog.action, "payment.webhook_unapplied"), eq(auditLog.entityId, `paypal:${ev.eventId}`)))).toHaveLength(1);
+  });
+
   it("an abandoned (older than the intent TTL) top-up does not block erasure; a fresh one does", async () => {
     const b = await buyer();
     const [tu] = await db.insert(walletTopups).values({ userId: b.id, currency: "USD", amountMinor: 500n, rail: "crypto", state: "created", idempotencyKey: `tu-${RUN}${++seq}` }).returning();
     expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(409);
-    await db.update(walletTopups).set({ createdAt: new Date(Date.now() - INTENT_TTL_MS - 60_000) }).where(eq(walletTopups.id, tu!.id));
+    await db.update(walletTopups).set({ createdAt: new Date(Date.now() - INTENT_TTL_MS - 6 * 60_000) }).where(eq(walletTopups.id, tu!.id));
     expect((await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).statusCode).toBe(200);
   });
 

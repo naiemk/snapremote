@@ -88,6 +88,10 @@ export async function closePendingReferralsOfReferrer(tx: DbExec, referrerId: st
 export async function rewardReferralOnDelivery(tx: DbExec, orderId: string): Promise<{ rewarded: boolean }> {
   const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order?.paidAt) return { rewarded: false };
+  // Lock order matches erasure (users first, then the referral): peek, lock the referrer, then lock and re-check the referral.
+  const [peek] = await tx.select({ referrerId: referrals.referrerId }).from(referrals).where(and(eq(referrals.referredId, order.userId), eq(referrals.state, "pending"))).limit(1);
+  if (!peek) return { rewarded: false };
+  const [referrer] = await tx.select({ anonymisedAt: users.anonymisedAt }).from(users).where(eq(users.id, peek.referrerId)).for("share").limit(1);
   const [ref] = await tx.select().from(referrals).where(and(eq(referrals.referredId, order.userId), eq(referrals.state, "pending"))).for("update");
   if (!ref) return { rewarded: false };
   if (!["paid", "in_progress", "completed"].includes(order.state)) return { rewarded: false };
@@ -95,7 +99,6 @@ export async function rewardReferralOnDelivery(tx: DbExec, orderId: string): Pro
   const net = order.totalMinor - BigInt(r!.s);
   if (net <= 0n) return { rewarded: false };
   // An erased referrer cannot be credited (wallet credits refuse erased accounts): close the referral, never block delivery.
-  const [referrer] = await tx.select({ anonymisedAt: users.anonymisedAt }).from(users).where(eq(users.id, ref.referrerId)).for("share").limit(1);
   if (!referrer || referrer.anonymisedAt) {
     await closeReferral(tx, ref, "referrer_erased", order.id);
     return { rewarded: false };
