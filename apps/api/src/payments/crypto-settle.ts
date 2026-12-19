@@ -16,6 +16,9 @@ import { netPaidMinor, refundOrphanCapture, recordCapture, type CaptureOutcome, 
 export type InvoiceRow = typeof cryptoInvoices.$inferSelect;
 export type SettleResult = "captured" | "credited" | "replayed" | "expired" | "unknown" | "currency_mismatch";
 
+/** Invoices the poller still watches (open, or settling for up to 24h): money may still arrive for them. Account erasure blocks on the same set. */
+export const SETTLING_INVOICES = sql`(${cryptoInvoices.state} = 'open' or (${cryptoInvoices.anomaly} = 'shortfall_pending' and ${cryptoInvoices.updatedAt} > now() - interval '24 hours') or (${cryptoInvoices.state} in ('underpaid','expired') and ${cryptoInvoices.expiresAt} > now() - interval '24 hours'))`;
+
 /** Received above this multiple of the invoice amount is not credited automatically: a human settles it. */
 export const OVERPAY_CAP_FACTOR = 2n;
 
@@ -94,7 +97,19 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
     const held = obs.receivedMinor > inv.amountMinor * OVERPAY_CAP_FACTOR;
     const eff = held ? (inv.creditedMinor > inv.amountMinor ? inv.creditedMinor : inv.amountMinor) : obs.receivedMinor;
     const o: Observation = { ...obs, receivedMinor: eff };
-    const res = await book(tx, inv, o);
+    let res: SettleResult;
+    try {
+      // A savepoint: if the account was erased meanwhile, only the credit is rolled back.
+      res = await tx.transaction((sp) => book(sp as Tx, inv, o));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "account_erased")) throw e;
+      // Money arrived for an erased account. There is no suspense account in the chart, so it is not journaled: the invoice is
+      // held as needs_review (never retried automatically) with the unbooked amount, and finance settles it by hand.
+      const unbooked = eff - inv.creditedMinor;
+      await tx.update(cryptoInvoices).set({ receivedMinor: obs.receivedMinor > inv.receivedMinor ? obs.receivedMinor : inv.receivedMinor, anomaly: "needs_review", anomalyMinor: unbooked, lastCheckedAt: now, updatedAt: now }).where(eq(cryptoInvoices.id, inv.id));
+      await recordAudit(tx, { actor: null, system: true, action: "crypto.credit_refused_account_erased", entityType: "crypto_invoice", entityId: inv.id, after: { unbookedMinor: unbooked.toString(), currency: inv.currency } });
+      return "replayed";
+    }
     if (held) {
       const heldMinor = obs.receivedMinor - eff;
       // A shortfall that is being paid from the wallet keeps its anomaly: payShortfall pays the order, then flags the held excess (needs_review).
@@ -292,7 +307,7 @@ export async function pollOpenInvoices(db: Db, rails: Rails, opts: { limit?: num
   const rows = await db
     .select()
     .from(cryptoInvoices)
-    .where(sql`(${cryptoInvoices.state} = 'open' or (${cryptoInvoices.anomaly} = 'shortfall_pending' and ${cryptoInvoices.updatedAt} > now() - interval '24 hours') or (${cryptoInvoices.state} in ('underpaid','expired') and ${cryptoInvoices.expiresAt} > now() - interval '24 hours'))`)
+    .where(SETTLING_INVOICES)
     .orderBy(sql`${cryptoInvoices.lastCheckedAt} asc nulls first`)
     .limit(opts.limit ?? 200);
   let changed = 0;

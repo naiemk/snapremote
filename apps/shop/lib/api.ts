@@ -1,4 +1,4 @@
-import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck, PolicyKind, PolicyVersionDto } from "@snapremote/schemas"
+import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck, PolicyKind, PolicyVersionDto, AccountProfile, AccountExport, DeletionRequestDto } from "@snapremote/schemas"
 
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
@@ -107,6 +107,10 @@ export const api = {
   updateAddress: (id: string, b: Partial<AddressPayload>) => call<{ id: string }>("PATCH", `/v1/addresses/${id}`, b),
   deleteAddress: (id: string) => call<unknown>("DELETE", `/v1/addresses/${id}`),
   serviceArea: (id: string) => call<ServiceCheck>("GET", `/v1/addresses/${id}/service-area`),
+  getAccount: () => call<AccountProfile>("GET", "/v1/account"),
+  updateAccount: (b: { name?: string; locale?: "en" | "sv" | "fa" | "tr"; phone?: string | null; marketingConsent?: boolean }) => call<AccountProfile>("PATCH", "/v1/account", b),
+  exportAccount: () => call<AccountExport>("GET", "/v1/account/export"),
+  requestDeletion: (confirmEmail: string) => call<DeletionRequestDto>("POST", "/v1/account/deletion-request", { confirmEmail }),
   confirmLink: (id: string) => call<{ token: string; path: string; expiresAt: string }>("POST", `/v1/addresses/${id}/confirm-link`),
   getConfirm: (token: string) => call<{ recipientName: string; countryCode: string; fields: Record<string, string>; lat: number | null; lng: number | null; mapPin: "none" | "recommended" | "required"; expiresAt: string }>("POST", "/v1/confirm/lookup", { token }),
   submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", "/v1/confirm", { ...b, token }),

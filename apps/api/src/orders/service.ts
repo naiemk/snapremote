@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { assertAccountLive } from "../account/guard.js";
 import {
   addresses,
   cartDeliveries,
@@ -241,6 +242,7 @@ export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Pro
 }
 
 async function insertOrder(tx: Tx, a: CreateOrderArgs) {
+  await assertAccountLive(tx, a.uid);
   const [quote] = await tx.select().from(checkoutQuotes).where(and(eq(checkoutQuotes.id, a.quoteId), eq(checkoutQuotes.userId, a.uid))).for("update");
   if (!quote) throw new ApiError(404, "not_found", "Quote not found");
   if (quote.consumedAt) throw new ApiError(409, "quote_consumed", "This quote was already used");

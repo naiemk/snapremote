@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
-import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, proposals, refunds, walletTransactions, type Db } from "@snapremote/db";
+import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, proposals, refunds, walletTopups, walletTransactions, type Db } from "@snapremote/db";
 import { money, type Money } from "@snapremote/money";
 import { recordAudit, type DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -28,7 +28,7 @@ export type PaymentRow = typeof payments.$inferSelect;
 export type RefundRow = typeof refunds.$inferSelect;
 export type IntentRow = typeof paymentIntents.$inferSelect;
 
-const INTENT_TTL_MS = 3 * 60 * 60 * 1000;
+export const INTENT_TTL_MS = 3 * 60 * 60 * 1000;
 
 const isDeadIntent = (i: IntentRow) => i.state === "expired" || i.state === "failed" || i.state === "underpaid" || ((i.state === "created" || i.state === "pending") && Boolean(i.expiresAt) && i.expiresAt! <= new Date());
 
@@ -813,8 +813,20 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
       // Not an order payment: a wallet top-up is credited once, here or by the buyer's capture call, whichever comes first.
       const topup = await findTopupByProviderId(db, rail, ev.providerId);
       if (topup) {
-        const r = await db.transaction((tx) => creditTopup(tx, { topupId: topup.id, providerPaymentId: ev.providerPaymentId, amount: ev.amount, fee: ev.fee }));
-        return r.credited ? "captured" : "replayed";
+        try {
+          const r = await db.transaction((tx) => creditTopup(tx, { topupId: topup.id, providerPaymentId: ev.providerPaymentId, amount: ev.amount, fee: ev.fee }));
+          return r.credited ? "captured" : "replayed";
+        } catch (e) {
+          if (!(e instanceof ApiError && e.code === "account_erased")) throw e;
+          // Money arrived for an erased account. No suspense account exists, so nothing is journaled: close the top-up (so the
+          // provider's retries are acknowledged, not re-applied) and flag it for finance to refund by hand.
+          if (topup.state === "failed") return "replayed";
+          await db.transaction(async (tx) => {
+            await tx.update(walletTopups).set({ state: "failed", providerPaymentId: ev.providerPaymentId, updatedAt: new Date() }).where(eq(walletTopups.id, topup.id));
+            await flag(tx, log, rail, ev, "payment for an erased account (needs finance review)", { topupId: topup.id, providerPaymentId: ev.providerPaymentId, amountMinor: ev.amount.amountMinor.toString(), currency: ev.amount.currency });
+          });
+          return "flagged";
+        }
       }
       return flag(db, log, rail, ev, "unknown payment intent", { providerId: ev.providerId, providerPaymentId: ev.providerPaymentId });
     }

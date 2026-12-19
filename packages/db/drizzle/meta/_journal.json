@@ -169,6 +169,13 @@
       "when": 1797636023071,
       "tag": "0023_gift",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797636825437,
+      "tag": "0024_account_data_rights",
+      "breakpoints": true
     }
   ]
 }

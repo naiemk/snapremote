@@ -42,11 +42,36 @@ export const users = pgTable(
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     /** "buyer" (email OTP) or "staff" (password + TOTP). Roles live in staff_roles. */
     kind: text("kind").notNull().default("buyer"),
+    /** E.164 (account profile; recipients keep their own phone). */
+    phone: text("phone"),
+    marketingConsent: boolean("marketing_consent").notNull().default(false),
+    /** Set when the account PII was erased (the row stays for ledger, payment and order references). */
+    anonymisedAt: timestamp("anonymised_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`)],
+);
+
+/** A buyer's request to erase their personal data. One open (pending) request per user; staff process it. */
+export const accountDeletionRequests = pgTable(
+  "account_deletion_requests",
+  {
+    id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    /** pending | processed | rejected */
+    status: text("status").notNull().default("pending"),
+    requestedAt: createdAt(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    processedBy: uuid("processed_by").references(() => users.id),
+    note: text("note"),
+  },
+  (t) => [
+    uniqueIndex("account_deletion_open_uq").on(t.userId).where(sql`${t.status} = 'pending'`),
+    index("account_deletion_status_idx").on(t.status, t.requestedAt),
+    check("account_deletion_status_chk", sql`${t.status} in ('pending','processed','rejected')`),
+  ],
 );
 
 export const staffRoles = pgTable(
