@@ -130,6 +130,9 @@ export const cryptoRouteImpls: RouteImpl[] = [
     mcp: false,
     handler: async ({ db, input, principal }) => {
       const pool = db as unknown as Db;
+      // Only staff who can handle payments, or allowlisted buyers, may fake a payment; never when fake rails are off.
+      const staff = !!principal && hasScope(principal.scopes, "payments:refund");
+      if (getRails().fakeRailsMode() === "off" || !(staff || (principal?.type === "user" && getRails().fakeAllowedFor(principal.email)))) throw new ApiError(404, "not_found", "Not found");
       const inv = await ownInvoice(pool, principal, input.providerId);
       const rails = getRails();
       const rail = rails.has("crypto") ? (rails.get("crypto") as CryptoRail) : null;

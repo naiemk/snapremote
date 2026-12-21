@@ -9,6 +9,7 @@ import { generateToken } from "../src/auth/tokens.js";
 import type { MailSender, OutboundMail } from "../src/auth/email.js";
 import { drainOutbox } from "../src/notifications/drain.js";
 import { enqueueNotification } from "../src/notifications/enqueue.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -158,13 +159,13 @@ describe.skipIf(!available)("notifications outbox", () => {
   });
 
   it("dev mailbox shows the latest emails", async () => {
-    const dev = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: true, devMailbox: true, rateLimit: false });
+    const dev = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
     const { DevMailbox, DevEmailSender } = await import("../src/auth/email.js");
     const mb = new DevMailbox();
     await new DevEmailSender(mb, { info: () => undefined }).sendMail({ to: "x@example.com", subject: "s", html: "<p>h</p>", text: "t" });
     expect(mb.allMail()[0]).toMatchObject({ to: "x@example.com", subject: "s" });
-    const res = await dev.inject({ method: "GET", url: "/v1/dev/mailbox" });
-    expect(res.json()).toHaveProperty("messages");
+    // The "dump everything" mode is gone: an email is required.
+    expect((await dev.inject({ method: "GET", url: "/v1/dev/mailbox", headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).statusCode).toBe(404);
     await dev.close();
   });
 });

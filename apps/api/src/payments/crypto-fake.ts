@@ -2,9 +2,6 @@ import { createHash } from "node:crypto";
 import { signBody, type CreateInvoiceInput, type InvoiceProvider, type ProviderInvoice } from "./crypto-client.js";
 import { RailError } from "./rail.js";
 
-/** Public on purpose: the fake chain exists only in devMode and tests (like the fake card rail). */
-export const FAKE_CHAIN_WEBHOOK_SECRET = "fake-chain-webhook-secret";
-
 /**
  * In-memory fake chain provider. Simulates exact, under, over, late and expired payments. State lives in the
  * process, so a separate worker process cannot see it: use it from one process (dev server, tests).
@@ -14,7 +11,7 @@ export class FakeChainProvider implements InvoiceProvider {
   private byRequest = new Map<string, string>();
   readonly calls: { op: "create" | "get"; input: unknown }[] = [];
   private forcedGetFailures = 0;
-  constructor(private opts: { hostedBase?: string; now?: () => Date } = {}) {}
+  constructor(private opts: { hostedBase?: string; now?: () => Date; webhookSecret?: string } = {}) {}
 
   private now(): Date {
     return this.opts.now ? this.opts.now() : new Date();
@@ -91,7 +88,7 @@ export class FakeChainProvider implements InvoiceProvider {
   }
 
   /** A signed webhook body for the invoice's current state, as the real provider would send it. */
-  webhookFor(providerId: string, secret = FAKE_CHAIN_WEBHOOK_SECRET, eventId?: string): { body: string; headers: Record<string, string> } {
+  webhookFor(providerId: string, secret = this.opts.webhookSecret ?? "", eventId?: string): { body: string; headers: Record<string, string> } {
     const inv = this.invoices.get(providerId)!;
     const body = JSON.stringify({
       id: eventId ?? `evt_${providerId}_${inv.receivedMinor}`,

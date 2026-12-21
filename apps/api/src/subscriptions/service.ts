@@ -14,6 +14,7 @@ import {
   users,
   type Db,
 } from "@snapremote/db";
+import { fakeAllowedForUser } from "../payments/fake-gate.js";
 import { addDays, nextDateFor, SUBSCRIPTION_LEAD_DAYS, type OpsSubscriptionDto, type SubscriptionDto } from "@snapremote/schemas";
 import type { EmailLocale } from "@snapremote/emails";
 import { and, asc, desc, eq, inArray, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
@@ -456,7 +457,7 @@ async function processClaimed(db: Db, rails: Rails, sub: Sub, cycle0: Cycle, log
     const out = await createOrder(db, rails, { uid: sub.userId, actor: null, quoteId, idempotencyKey: key });
     const order = { id: out.order.id };
     let paymentState: "captured" | "awaiting_payment" = "awaiting_payment";
-    if (out.payment.rail === "fake") {
+    if (out.payment.rail === "fake" && (await fakeAllowedForUser(db, rails, sub.userId))) {
       try {
         const cap = await capturePayment(db, rails, { intentId: out.payment.intentId });
         if (cap.payment) paymentState = "captured";

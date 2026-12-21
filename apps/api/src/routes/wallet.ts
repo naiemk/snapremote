@@ -19,6 +19,7 @@ import { implement, type RouteImpl } from "../registry.js";
 import { careRefundCapMinor } from "./care.js";
 import { num } from "./payments.js";
 import { getWallets, issueWalletCredit, listWalletTransactions, nextPromoExpiry, payOrderFromWallet } from "../wallet/service.js";
+import { resolveRail } from "../payments/rails.js";
 import { captureTopup, startTopup, type TopupRow } from "../wallet/topup.js";
 import type { WalletRow, WalletTxRow } from "../wallet/core.js";
 
@@ -90,7 +91,7 @@ export const walletRouteImpls: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const rails = getRails();
       if (input.rail && !rails.has(input.rail)) throw new ApiError(409, "rail_unavailable", `Payment method ${input.rail} is not available yet`);
-      const out = await startTopup(db as unknown as Db, rails, { userId: userId(principal), amountMinor: BigInt(input.amountMinor), currency: input.currency, rail: input.rail, idempotencyKey: input.idempotencyKey });
+      const out = await startTopup(db as unknown as Db, rails, { userId: userId(principal), amountMinor: BigInt(input.amountMinor), currency: input.currency, rail: resolveRail(rails, input.rail, principal!.email), idempotencyKey: input.idempotencyKey });
       await recordAudit(db, { actor: principal, action: "wallet.topup_start", entityType: "wallet_topup", entityId: out.topup.id, after: { amountMinor: input.amountMinor, currency: input.currency, rail: input.rail ?? null } });
       return { topup: topupDto(out.topup), approvalUrl: out.approvalUrl };
     },

@@ -15,13 +15,18 @@ const app = await buildApp({
   logLevel: config.LOG_LEVEL,
   devMode: config.DEV_MODE,
   devMailbox: config.DEV_MAILBOX,
+  devMailboxToken: config.DEV_MAILBOX_TOKEN,
+  fakeRails: config.FAKE_RAILS,
+  fakeRailEmails: config.FAKE_RAIL_EMAILS,
+  fakeWebhookSecret: config.FAKE_WEBHOOK_SECRET,
+  walletTopupMaxMinor: config.WALLET_TOPUP_MAX_MINOR,
   authSecret: config.BETTER_AUTH_SECRET ?? (config.DEV_MODE ? DEV_AUTH_SECRET : undefined),
   baseUrl: config.PUBLIC_BASE_URL ?? (config.DEV_MODE ? `http://localhost:${config.PORT}` : undefined),
   emailSender: smtp,
   mailbox,
   trustedOrigins: config.TRUSTED_ORIGINS,
   trustProxy: config.TRUST_PROXY,
-  rails: railsFromEnv({ ...process.env, PAYPAL_ENV: config.PAYPAL_ENV }, { allowFake: config.DEV_MODE }),
+  rails: railsFromEnv({ ...process.env, PAYPAL_ENV: config.PAYPAL_ENV }, { allowFake: config.FAKE_RAILS !== "off", dual: config.FAKE_RAILS === "allowlist", fakeWebhookSecret: config.FAKE_WEBHOOK_SECRET }),
 });
 if (config.BOOTSTRAP_ADMIN_EMAIL && config.BOOTSTRAP_ADMIN_PASSWORD) {
   const r = await seedBootstrapAdmin(db, config.BOOTSTRAP_ADMIN_EMAIL, config.BOOTSTRAP_ADMIN_PASSWORD, app.log);

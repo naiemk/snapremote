@@ -9,6 +9,7 @@ import type { MailSender, OutboundMail } from "../src/auth/email.js";
 import { drainOutbox } from "../src/notifications/drain.js";
 import { enqueueNotification } from "../src/notifications/enqueue.js";
 import { vapidPublicKey, webPushSenderFromEnv, type PushPayload, type PushSender, type PushTarget } from "../src/notifications/push.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -70,7 +71,7 @@ describe.skipIf(!available)("web push and preferences", () => {
   async function buyer() {
     const email = `push-${++seq}-${RUN}@example.com`;
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     return { email, h: { cookie: cookiesOf(ok) } };
   }
@@ -95,7 +96,7 @@ describe.skipIf(!available)("web push and preferences", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
   }, 180_000);
   afterAll(async () => {
     delete process.env.VAPID_PUBLIC_KEY;

@@ -9,13 +9,13 @@ import type { Rails } from "./rails.js";
  * POST /v1/webhooks/paypal. Encapsulated so the JSON parser keeps the exact raw body: the signature is
  * computed over those bytes, never over a re-serialised object.
  */
-export async function registerPaymentWebhooks(app: FastifyInstance, db: Db, rails: () => Rails, opts: { devMode: boolean }): Promise<void> {
+export async function registerPaymentWebhooks(app: FastifyInstance, db: Db, rails: () => Rails, opts: { fakeEnabled: () => boolean }): Promise<void> {
   await app.register(async (scope) => {
     scope.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => done(null, body));
     scope.post("/v1/webhooks/:rail", { schema: { hide: true }, bodyLimit: 256 * 1024 }, async (req, reply) => {
       const name = (req.params as { rail: string }).rail;
       const r = rails();
-      if (name !== "paypal" && name !== "crypto" && !(name === "fake" && opts.devMode)) throw new ApiError(404, "not_found", "Unknown rail");
+      if (name !== "paypal" && name !== "crypto" && !(name === "fake" && opts.fakeEnabled())) throw new ApiError(404, "not_found", "Unknown rail");
       if (!r.has(name)) throw new ApiError(503, "rail_not_configured", `Rail ${name} is not configured`);
       const raw = typeof req.body === "string" ? req.body : "";
       let event;

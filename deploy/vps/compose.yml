@@ -36,6 +36,11 @@ services:
       ROLE: api,worker
       DEV_MODE: "1"
       DEV_MAILBOX: "1"
+      DEV_MAILBOX_TOKEN: ${DEV_MAILBOX_TOKEN}
+      FAKE_RAILS: ${FAKE_RAILS:-off}
+      FAKE_RAIL_EMAILS: ${FAKE_RAIL_EMAILS:-}
+      FAKE_WEBHOOK_SECRET: ${FAKE_WEBHOOK_SECRET:-}
+      WALLET_TOPUP_MAX_MINOR: ${WALLET_TOPUP_MAX_MINOR:-50000}
       TRUST_PROXY: "1"
       TRUSTED_ORIGINS: "https://shop.snapremote.57-131-150-182.sslip.io,https://admin.snapremote.57-131-150-182.sslip.io,https://ops.snapremote.57-131-150-182.sslip.io"
       NODE_OPTIONS: --max-old-space-size=200

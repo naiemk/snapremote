@@ -52,7 +52,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    fake = new FakeRail();
+    fake = new FakeRail({ webhookSecret: "fake-secret" });
     rails = new Rails([fake], "fake");
     app = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: true, rateLimit: false, rails });
     const [u] = await db.insert(users).values({ email: `payer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com` }).returning();
@@ -309,7 +309,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
   });
 
   it("with a provider refund id, retry and reconcile only read the refund status and never POST again", async () => {
-    const f = new FakeRail();
+    const f = new FakeRail({ webhookSecret: "fake-secret" });
     const r2 = new Rails([f], "fake");
     const { payment } = await paid(4_000);
     f.nextRefundPending = true;
@@ -365,7 +365,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
   });
 
   it("two refunds racing with the same Idempotency-Key make one row and one rail call", async () => {
-    const f = new FakeRail();
+    const f = new FakeRail({ webhookSecret: "fake-secret" });
     const r2 = new Rails([f], "fake");
     const { payment } = await paid(3_000);
     const args = { paymentId: payment.id, amountMinor: 1_000n, reason: "same key", idempotencyKey: "key-same0001" };
@@ -449,7 +449,7 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
   });
 
   it("a refund lease stops a concurrent retry from POSTing again, and expires after a minute", async () => {
-    const f = new FakeRail();
+    const f = new FakeRail({ webhookSecret: "fake-secret" });
     const r2 = new Rails([f], "fake");
     const { payment } = await paid(3_000);
     const args = { paymentId: payment.id, amountMinor: 400n, reason: "lease", idempotencyKey: "key-lease001" };
