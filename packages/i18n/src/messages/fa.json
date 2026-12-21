@@ -378,6 +378,8 @@
   "buy.signin.sent": "کد به {email} ارسال شد.",
   "buy.signin.error": "انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.",
   "buy.signin.out": "خروج",
+  "buy.signin.google": "ادامه با گوگل",
+  "buy.signin.googleError": "ورود با گوگل انجام نشد. دوباره تلاش کنید یا از کد ایمیل استفاده کنید.",
   "buy.add.title": "افزودن به سبد",
   "buy.add.variant": "گزینه",
   "buy.add.qty": "تعداد",

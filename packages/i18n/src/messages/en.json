@@ -378,6 +378,8 @@
   "buy.signin.sent": "Code sent to {email}.",
   "buy.signin.error": "That did not work. Check the details and try again.",
   "buy.signin.out": "Sign out",
+  "buy.signin.google": "Continue with Google",
+  "buy.signin.googleError": "Google sign-in did not work. Try again or use an email code.",
   "buy.add.title": "Add to cart",
   "buy.add.variant": "Option",
   "buy.add.qty": "Quantity",

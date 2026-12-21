@@ -13,6 +13,7 @@ import {
 import { recordAudit } from "./audit.js";
 import { DEV_AUTH_SECRET } from "./config.js";
 import { createAuth } from "./auth/auth.js";
+import { configureAuthProviders } from "./auth/providers.js";
 import { DevEmailSender, DevMailbox, type EmailSender } from "./auth/email.js";
 import { resolvePrincipal } from "./auth/principal.js";
 import { ApiError, registerErrorHandlers } from "./errors.js";
@@ -58,6 +59,8 @@ export interface AppDeps {
   mailbox?: DevMailbox;
   /** Payment rails. Default: PayPal when PAYPAL_CLIENT_ID is set, else the fake rail. */
   rails?: Rails;
+  /** Google sign-in credentials; omitted = Google sign-in disabled. */
+  google?: { clientId: string; clientSecret: string };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +87,7 @@ export async function buildApp({
   emailSender,
   mailbox = new DevMailbox(),
   rails,
+  google,
 }: AppDeps): Promise<FastifyInstance> {
   if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
   if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
@@ -129,7 +133,8 @@ export async function buildApp({
     },
   });
 
-  const auth = createAuth({ db, secret: authSecret, baseURL: baseUrl, email: emailSender, trustedOrigins, rateLimit, onAudit: (e) => recordAudit(db, e) });
+  const auth = createAuth({ db, secret: authSecret, baseURL: baseUrl, email: emailSender, trustedOrigins, rateLimit, onAudit: (e) => recordAudit(db, e), google });
+  configureAuthProviders({ google: Boolean(google) });
   app.decorateRequest("principal", null);
   app.decorate("resolvePrincipal", (req: FastifyRequest) => resolvePrincipal(req, { db, auth }));
 

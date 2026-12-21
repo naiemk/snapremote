@@ -1,6 +1,7 @@
 import {
   getNotificationPreferencesRoute,
   getPushConfigRoute,
+  getAuthConfigRoute,
   listNotificationsRoute,
   previewNotificationRoute,
   resendNotificationRoute,
@@ -14,6 +15,7 @@ import {
 import { isEmailTemplate, renderEmail, sampleData } from "@snapremote/emails";
 import { notificationPreferences, notificationsOutbox, pushSubscriptions, type Db } from "@snapremote/db";
 import { and, count, desc, eq, ilike, sql } from "drizzle-orm";
+import { googleEnabled } from "../auth/providers.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { Principal } from "../auth/principal.js";
@@ -89,6 +91,11 @@ export const notificationRoutes: RouteImpl[] = [
       if (!isEmailTemplate(input.template)) throw new ApiError(400, "unknown_template", "Unknown template");
       return renderEmail(input.template, input.locale, sampleData(input.template, input.locale) as never);
     },
+  }),
+
+  implement(getAuthConfigRoute, {
+    tags: ["auth"],
+    handler: async () => ({ google: googleEnabled() }),
   }),
 
   implement(getPushConfigRoute, {

@@ -378,6 +378,8 @@
   "buy.signin.sent": "Kod skickad till {email}.",
   "buy.signin.error": "Det gick inte. Kontrollera uppgifterna och försök igen.",
   "buy.signin.out": "Logga ut",
+  "buy.signin.google": "Fortsätt med Google",
+  "buy.signin.googleError": "Inloggningen med Google misslyckades. Försök igen eller använd en e-postkod.",
   "buy.add.title": "Lägg i varukorgen",
   "buy.add.variant": "Alternativ",
   "buy.add.qty": "Antal",

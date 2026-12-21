@@ -86,6 +86,16 @@ export const getPushConfigRoute = defineRoute({
   scope: "public",
 });
 
+/** Public: which buyer sign-in methods are enabled (drives the shop sign-in UI). Under /v1/auth-config: /v1/auth/* belongs to Better Auth. */
+export const getAuthConfigRoute = defineRoute({
+  name: "get_auth_config",
+  method: "GET",
+  path: "/v1/auth-config",
+  input: z.object({}),
+  output: z.object({ google: z.boolean() }),
+  scope: "public",
+});
+
 /** Push services we accept subscriptions for. A subscription endpoint is a URL our server POSTs to, so it must not be attacker-chosen (SSRF). */
 const PUSH_HOSTS = ["fcm.googleapis.com", "web.push.apple.com"];
 const PUSH_HOST_SUFFIXES = [".push.services.mozilla.com", ".notify.windows.com"];

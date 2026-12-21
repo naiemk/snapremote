@@ -15,9 +15,14 @@ export function AuthGate({ locale, children }: { locale: Locale; children: React
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(false)
+  const [googleOn, setGoogleOn] = useState(false)
+  const [googleErr, setGoogleErr] = useState(false)
 
   useEffect(() => {
     api.session().then((s) => setState(s?.user ? "in" : "out"), () => setState("out"))
+    api.authConfig().then((c) => setGoogleOn(c.google), () => setGoogleOn(false))
+    // Better Auth redirects back with ?error=... when the Google callback is refused (e.g. a staff account)
+    if (new URLSearchParams(window.location.search).has("error")) setGoogleErr(true)
   }, [])
 
   if (state === "loading") return <p className="text-sm text-ink-600">{t("common.loading")}</p>
@@ -32,6 +37,16 @@ export function AuthGate({ locale, children }: { locale: Locale; children: React
     e.preventDefault()
     setBusy(true); setErr(false)
     try { await api.verifyOtp(email.trim(), code.trim()); setState("in") } catch { setErr(true) } finally { setBusy(false) }
+  }
+  async function google() {
+    setBusy(true); setErr(false); setGoogleErr(false)
+    try {
+      const here = new URL(window.location.href)
+      here.searchParams.delete("error")
+      const r = await api.signInGoogle(here.pathname + here.search)
+      if (!r.url) throw new Error("no url")
+      window.location.assign(r.url)
+    } catch { setGoogleErr(true); setBusy(false) }
   }
   return (
     <Card>
@@ -56,6 +71,10 @@ export function AuthGate({ locale, children }: { locale: Locale; children: React
             <Button type="submit" className="h-11 w-full" disabled={busy} data-testid="signin-verify">{t("buy.signin.verify")}</Button>
           </form>
         )}
+        {googleOn && !sent && (
+          <Button type="button" variant="outline" className="h-11 w-full" disabled={busy} onClick={google} data-testid="signin-google">{t("buy.signin.google")}</Button>
+        )}
+        {googleErr && <p className={errorText} role="alert">{t("buy.signin.googleError")}</p>}
         {err && <p className={errorText} role="alert">{t("buy.signin.error")}</p>}
       </CardContent>
     </Card>
