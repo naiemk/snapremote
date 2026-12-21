@@ -94,6 +94,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (paypal.length) throw new Error(`${paypal.join(", ")} required unless DEV_MODE=1`);
   }
   if (Boolean(c.GOOGLE_CLIENT_ID) !== Boolean(c.GOOGLE_CLIENT_SECRET)) throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together");
+  if (c.GOOGLE_REDIRECT_URI) {
+    const r = new URL(c.GOOGLE_REDIRECT_URI);
+    if (r.pathname !== "/v1/auth/callback/google") throw new Error("GOOGLE_REDIRECT_URI must end in /v1/auth/callback/google");
+    if (!c.DEV_MODE && !c.TRUSTED_ORIGINS.includes(r.origin)) throw new Error("GOOGLE_REDIRECT_URI origin must be in TRUSTED_ORIGINS");
+  } else if (c.GOOGLE_CLIENT_ID && !c.DEV_MODE) {
+    // The shop starts sign-in through its /v1 proxy, so the state cookie is on the shop host; the callback must come back there.
+    throw new Error("GOOGLE_REDIRECT_URI (https://<shop host>/v1/auth/callback/google) is required with Google sign-in unless DEV_MODE=1");
+  }
   if (c.DEV_MAILBOX && !c.DEV_MAILBOX_TOKEN) throw new Error("DEV_MAILBOX_TOKEN (32+ chars) is required when DEV_MAILBOX=1");
   if (c.FAKE_RAILS !== "off" && !c.FAKE_WEBHOOK_SECRET) throw new Error("FAKE_WEBHOOK_SECRET (32+ chars) is required when FAKE_RAILS is not off");
   if (c.FAKE_RAILS === "all") {

@@ -131,7 +131,8 @@ describe.skipIf(!(container ?? externalUrl))("google sign-in", () => {
     const [staff] = await db.select().from(users).where(eq(users.email, STAFF_EMAIL));
     expect(staff?.kind).toBe("staff");
     const r = await googleFlow(on);
-    expect(r.statusCode).toBe(403);
+    expect(r.statusCode).toBe(302);
+    expect(r.headers.location).toContain("error=staff_social_forbidden");
     expect(r.headers["set-cookie"]?.toString() ?? "").not.toContain("session_token");
     expect(await db.select().from(sessions).where(eq(sessions.userId, staff!.id))).toHaveLength(0);
     expect((await db.select().from(accounts).where(eq(accounts.userId, staff!.id))).filter((a) => a.providerId === "google")).toHaveLength(0);
@@ -148,5 +149,24 @@ describe.skipIf(!(container ?? externalUrl))("google sign-in", () => {
     const ok = await googleFlow(on);
     expect(ok.headers.location ?? "").not.toContain("error");
     expect((await db.select().from(accounts).where(eq(accounts.userId, u!.id))).map((a) => a.providerId)).toEqual(["google"]);
+  });
+
+  it("refuses a new user when Google has not verified the email", async () => {
+    profile = { sub: "g-3", email: "unverified@example.com", email_verified: false, name: "Unverified" };
+    const r = await googleFlow(on);
+    expect(r.statusCode).toBe(302);
+    expect(r.headers.location).toContain("error=email_not_verified");
+    expect(r.headers["set-cookie"]?.toString() ?? "").not.toContain("session_token");
+    expect(await db.select().from(users).where(eq(users.email, "unverified@example.com"))).toHaveLength(0);
+  });
+});
+
+describe("google config", () => {
+  const prod = { DATABASE_URL: "postgres://u:p@h/db", BETTER_AUTH_SECRET: "x".repeat(40), PUBLIC_BASE_URL: "https://api.example.com", SMTP_URL: "smtp://h", PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c", TRUSTED_ORIGINS: "https://shop.example.com", GOOGLE_CLIENT_ID: "cid", GOOGLE_CLIENT_SECRET: "cs" };
+  it("requires a redirect URI on a trusted origin with the callback path outside dev mode", () => {
+    expect(() => loadConfig(prod)).toThrow(/GOOGLE_REDIRECT_URI/);
+    expect(() => loadConfig({ ...prod, GOOGLE_REDIRECT_URI: "https://evil.example.org/v1/auth/callback/google" })).toThrow(/TRUSTED_ORIGINS/);
+    expect(() => loadConfig({ ...prod, GOOGLE_REDIRECT_URI: "https://shop.example.com/cb" })).toThrow(/callback\/google/);
+    expect(loadConfig({ ...prod, GOOGLE_REDIRECT_URI: "https://shop.example.com/v1/auth/callback/google" }).GOOGLE_REDIRECT_URI).toBe("https://shop.example.com/v1/auth/callback/google");
   });
 });

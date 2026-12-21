@@ -18,6 +18,8 @@ const AUDITED_PATHS: Record<string, string> = {
   "/sign-out": "auth.sign_out",
   // Google (social) sign-in completes on the provider callback
   "/callback/:id": "auth.sign_in",
+  // ID-token sign-in creates the session directly (the redirect start creates none and is skipped)
+  "/sign-in/social": "auth.sign_in",
 };
 
 export interface AuthOptions {
@@ -81,7 +83,8 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
     // Google: buyers only. Linking to an existing buyer needs Google to report the email as verified (and the local email to be
     // verified, the Better Auth default); staff accounts are refused in databaseHooks.account.create below.
     socialProviders: google ? { google: { clientId: google.clientId, clientSecret: google.clientSecret, ...(google.redirectURI ? { redirectURI: google.redirectURI } : {}) } } : {},
-    account: { accountLinking: { enabled: true } },
+    // Provider tokens are never used after sign-in; keep them encrypted at rest.
+    account: { accountLinking: { enabled: true }, encryptOAuthTokens: true },
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
     plugins: [
       emailOTP({
@@ -105,13 +108,25 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       },
     },
     databaseHooks: {
+      user: {
+        create: {
+          // A social sign-up must prove the address: Google reports email_verified. Email-OTP sign-up proves it by the code.
+          before: async (user, ctx) => {
+            const path = ctx?.path ?? "";
+            if ((path === "/callback/:id" || path === "/sign-in/social") && !user.emailVerified) {
+              throw new APIError("FORBIDDEN", { code: "email_not_verified", message: "Google has not verified this email address" });
+            }
+          },
+        },
+      },
       account: {
         create: {
           // Staff sign in with password + 2FA only: never link a social/OTP-less provider account to a staff user.
           before: async (acct) => {
             if (acct.providerId === "credential") return;
             const [u] = await db.select({ kind: users.kind }).from(users).where(eq(users.id, String(acct.userId))).limit(1);
-            if (u?.kind === "staff") throw new APIError("FORBIDDEN", { message: "Staff sign in with password and two-factor code" });
+            // A code makes the OAuth callback redirect to errorCallbackURL?error=... instead of a raw 403 page.
+            if (u?.kind === "staff") throw new APIError("FORBIDDEN", { code: "staff_social_forbidden", message: "Staff sign in with password and two-factor code" });
           },
         },
         update: {
