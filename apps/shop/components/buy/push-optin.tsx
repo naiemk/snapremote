@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { api } from "../../lib/api"
-import { currentSubscription, pushSupported, subscribeBrowser } from "../../lib/push"
+import { currentSubscription, pushSupported, subscribeAndRegister } from "../../lib/push"
 import { errorText, okText } from "./styles"
 
 const DISMISS_KEY = "sr.push.dismissed"
@@ -27,9 +27,7 @@ export function PushOptIn({ locale }: { locale: Locale }) {
     if (!key) return
     setState("busy")
     try {
-      const sub = await subscribeBrowser(key)
-      if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys.auth) { setState("denied"); return }
-      await api.subscribePush({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } })
+      if (!(await subscribeAndRegister(key, (sub) => api.subscribePush(sub)))) { setState("denied"); return }
       setState("done")
     } catch { setState("error") }
   }

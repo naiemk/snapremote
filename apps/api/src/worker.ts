@@ -13,6 +13,7 @@ import { reconcileCancelRefunds } from "./orders/service.js";
 import { expirePromoCredits } from "./wallet/service.js";
 import { pollOpenInvoices } from "./payments/crypto-settle.js";
 import { sweepExpiredOrders } from "./orders/expiry.js";
+import { pruneRateLimitHits } from "./rate-limit.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
@@ -23,6 +24,7 @@ export const ALERTS_EVALUATE_QUEUE = "alerts-evaluate";
 export const CRYPTO_POLL_QUEUE = "crypto-invoice-poll";
 export const FIN_RECONCILE_QUEUE = "fin-reconcile";
 export const ORDER_EXPIRY_QUEUE = "order-expiry";
+export const RATE_LIMIT_PRUNE_QUEUE = "rate-limit-prune";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
@@ -114,5 +116,11 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (r.changed || r.failed) log.info(r, "crypto invoices polled");
   });
   await boss.schedule(CRYPTO_POLL_QUEUE, "* * * * *");
+  // Drop rate-limit hits older than a day so the table stays small.
+  await boss.createQueue(RATE_LIMIT_PRUNE_QUEUE);
+  await boss.work(RATE_LIMIT_PRUNE_QUEUE, async () => {
+    await pruneRateLimitHits(db);
+  });
+  await boss.schedule(RATE_LIMIT_PRUNE_QUEUE, "7 * * * *");
   return boss;
 }

@@ -2,9 +2,10 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP, twoFactor } from "better-auth/plugins";
-import { accounts, sessions, twoFactors, users, verifications, type Db } from "@snapremote/db";
+import { accounts, authRateLimits, sessions, twoFactors, users, verifications, type Db } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
 import type { AuditEntry } from "../audit.js";
+import { consumeWindow } from "../rate-limit.js";
 import type { EmailSender } from "./email.js";
 
 const AUDITED_PATHS: Record<string, string> = {
@@ -35,6 +36,12 @@ export interface AuthOptions {
  * - buyers: email OTP (auto sign-up)
  * - staff: email + password, TOTP second factor; email OTP is refused for staff accounts.
  */
+const OTP_SEND_PATHS = new Set(["/email-otp/send-verification-otp", "/email-otp/request-password-reset", "/forget-password/email-otp", "/request-password-reset", "/forget-password"]);
+/** Tight cap per (email, client IP): an attacker cannot lock a buyer out, since other IPs keep their own budget. */
+export const OTP_SENDS_PER_EMAIL_IP = 5;
+export const OTP_WINDOW_MS = 60 * 60 * 1000;
+/** Loose cap per email across all IPs: inbox flooding. */
+
 export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit }: AuthOptions) {
   const signingOut = new WeakMap<Request, { id: string; kind?: string }>();
   const resetting = new WeakMap<Request, { id: string; kind?: string }>();
@@ -54,9 +61,14 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
     trustedOrigins,
     database: drizzleAdapter(db, {
       provider: "pg",
-      schema: { user: users, session: sessions, account: accounts, verification: verifications, twoFactor: twoFactors },
+      schema: { user: users, session: sessions, account: accounts, verification: verifications, twoFactor: twoFactors, rateLimit: authRateLimits },
     }),
-    advanced: { database: { generateId: "uuid" } },
+    advanced: {
+      database: { generateId: "uuid" },
+      // Explicit, not inferred: Secure whenever the public origin is https; never readable from script; no cross-site sends.
+      useSecureCookies: baseURL.startsWith("https://"),
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
+    },
     user: {
       additionalFields: {
         kind: { type: "string", input: false, defaultValue: "buyer" },
@@ -74,7 +86,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       }),
       twoFactor({ issuer: "SnapRemote" }),
     ],
-    rateLimit: { enabled: rateLimit },
+    rateLimit: { enabled: rateLimit, storage: "database" },
     databaseHooks: {
       account: {
         update: {
@@ -96,6 +108,15 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           // the session row is gone by the time the after hook runs; remember who is signing out
           const s = await getSessionFromCtx(ctx).catch(() => null);
           if (s) signingOut.set(ctx.request, s.user as { id: string; kind?: string });
+        }
+        // Code sends: cap per (email, IP). No per-email cap across IPs: any such cap lets an attacker lock a buyer out of OTP
+        // sign-in, which is worse than bounded inbox flooding (5/h per IP, plus Better Auth's per-IP limiter). The IP is the one
+        // the API resolved through trustProxy (app.ts overwrites x-forwarded-for with req.ip before calling the handler).
+        if (rateLimit && OTP_SEND_PATHS.has(ctx.path) && typeof body?.email === "string") {
+          const em = body.email.trim().toLowerCase();
+          const ip = ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+          const tooMany = () => new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested for this email, try again later" });
+          if (!(await consumeWindow(db, `otp-send:${em}:${ip}`, OTP_SENDS_PER_EMAIL_IP, OTP_WINDOW_MS))) throw tooMany();
         }
         const isEmailOtp = ctx.path.startsWith("/email-otp/") || ctx.path.startsWith("/sign-in/email-otp");
         const isReset = ctx.path.startsWith("/forget-password") || ctx.path.startsWith("/reset-password") || ctx.path.startsWith("/request-password-reset");

@@ -1,6 +1,6 @@
 import { sendNotification } from "web-push";
 import { notificationPreferences, pushSubscriptions, users, type Db } from "@snapremote/db";
-import { NOTIFICATION_CHANNELS, NOTIFICATION_TEMPLATES, isEssentialEmail, type NotificationChannel, type NotificationPreference } from "@snapremote/schemas";
+import { NOTIFICATION_CHANNELS, isAllowedPushEndpoint, NOTIFICATION_TEMPLATES, isEssentialEmail, type NotificationChannel, type NotificationPreference } from "@snapremote/schemas";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 
@@ -39,6 +39,7 @@ export function webPushSenderFromEnv(env: VapidEnv = process.env): PushSender | 
   return {
     publicKey,
     async send(target, payload) {
+      if (!isAllowedPushEndpoint(target.endpoint)) throw new Error("push endpoint host is not allowed");
       await sendNotification({ endpoint: target.endpoint, keys: target.keys }, JSON.stringify(payload), { vapidDetails: details, TTL: 24 * 3600 });
     },
   };
@@ -90,6 +91,12 @@ export async function sendPushToUser(
   const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   let delivered = 0;
   for (const s of subs) {
+    // Defence in depth against rows written before the allowlist existed: never POST to a non-push host; drop the row.
+    if (!isAllowedPushEndpoint(s.endpoint)) {
+      log?.error({ subscription: s.id }, "web push: stored endpoint host not allowed, row deleted");
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id));
+      continue;
+    }
     try {
       await sender.send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
       delivered++;

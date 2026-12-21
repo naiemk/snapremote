@@ -396,7 +396,8 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       const plain = await tokenWith(["catalog:read"]);
       const denied = (await rpc(plain.token, "tools/call", { name: "list_api_tokens", arguments: {} })).json().result;
       expect(denied.isError).toBe(true);
-      expect(denied.structuredContent).toMatchObject({ status: 403, code: "forbidden" });
+      // hidden from tools/list, so also not callable: same predicate
+      expect(denied.structuredContent).toMatchObject({ status: 404, code: "unknown_tool" });
 
       const who = (await rpc(plain.token, "tools/call", { name: "whoami", arguments: {} })).json().result;
       expect(who.structuredContent).toMatchObject({ type: "token", scopes: ["catalog:read"] });

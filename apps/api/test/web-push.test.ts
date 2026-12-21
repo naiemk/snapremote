@@ -63,7 +63,7 @@ describe.skipIf(!available)("web push and preferences", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let seq = 0;
   const RUN = Date.now().toString(36);
-  const sub = (n: number) => ({ endpoint: `https://push.example.com/send/${RUN}-${n}`, keys: { p256dh: "p256dh-key", auth: "auth-key" } });
+  const sub = (n: number) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${RUN}-${n}`, keys: { p256dh: "p256dh-key", auth: "auth-key" } });
 
   const cookiesOf = (res: { cookies: { name: string; value: string }[] }) => res.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
   const call = (method: "GET" | "POST" | "PUT", url: string, headers: Record<string, string>, payload?: unknown) =>
@@ -124,6 +124,20 @@ describe.skipIf(!available)("web push and preferences", () => {
     const un = await call("POST", "/v1/notifications/push/unsubscribe", h, { endpoint: sub(1).endpoint });
     expect(un.json()).toEqual({ removed: true, subscriptions: 0 });
     expect((await call("POST", "/v1/notifications/push/unsubscribe", h, { endpoint: sub(1).endpoint })).json().removed).toBe(false);
+  });
+
+  it("rejects non-push endpoints (SSRF) and never reassigns another user's endpoint", async () => {
+    const a = await buyer();
+    const b = await buyer();
+    for (const endpoint of ["http://fcm.googleapis.com/x", "https://169.254.169.254/latest", "https://evil.example.com/x", "https://fcm.googleapis.com.evil.com/x", "https://localhost:8080/x"]) {
+      expect((await call("POST", "/v1/notifications/push/subscriptions", a.h, { endpoint, keys: sub(9).keys })).statusCode).toBe(400);
+    }
+    const ep = { endpoint: "https://updates.push.services.mozilla.com/wpush/v2/" + RUN, keys: sub(1).keys };
+    expect((await call("POST", "/v1/notifications/push/subscriptions", a.h, ep)).statusCode).toBe(200);
+    // another user cannot take it over; the owner can still refresh keys
+    expect((await call("POST", "/v1/notifications/push/subscriptions", b.h, ep)).statusCode).toBe(409);
+    expect((await call("POST", "/v1/notifications/push/subscriptions", a.h, { ...ep, keys: { p256dh: "new", auth: "new" } })).statusCode).toBe(200);
+    expect((await call("POST", "/v1/notifications/push/unsubscribe", b.h, { endpoint: ep.endpoint })).json().removed).toBe(false);
   });
 
   it("preferences default to all on and update per channel x event", async () => {

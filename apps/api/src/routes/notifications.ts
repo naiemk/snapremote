@@ -104,13 +104,14 @@ export const notificationRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
       if (!vapidPublicKey()) throw new ApiError(409, "push_disabled", "Web push is not enabled on this server");
-      // Upsert by endpoint: replaying the same request (or re-subscribing a browser) is a no-op; a shared browser moves to the latest user.
+      // Upsert by endpoint: replaying the same request (or re-subscribing a browser) is a no-op. An endpoint owned by another user is never reassigned.
       const [row] = await pool(db)
         .insert(pushSubscriptions)
         .values({ userId: uid, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, userAgent: input.userAgent ?? null })
-        .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId: uid, p256dh: input.keys.p256dh, auth: input.keys.auth, userAgent: input.userAgent ?? null } })
+        .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { p256dh: input.keys.p256dh, auth: input.keys.auth, userAgent: input.userAgent ?? null }, setWhere: eq(pushSubscriptions.userId, uid) })
         .returning({ id: pushSubscriptions.id });
-      return { id: row!.id, subscriptions: await countSubs(pool(db), uid) };
+      if (!row) throw new ApiError(409, "endpoint_in_use", "This push endpoint is registered to another account");
+      return { id: row.id, subscriptions: await countSubs(pool(db), uid) };
     },
     audit: { action: "push.subscribe", entityType: "push_subscription", entityId: (_i, o) => o.id, after: (o) => ({ subscriptions: o.subscriptions }) },
   }),

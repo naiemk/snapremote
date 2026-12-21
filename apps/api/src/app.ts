@@ -1,4 +1,5 @@
 import swagger from "@fastify/swagger";
+import { consumeWindow } from "./rate-limit.js";
 import { sql } from "drizzle-orm";
 import { healthRoute, problemSchema } from "@snapremote/schemas";
 import type { Db } from "@snapremote/db";
@@ -59,6 +60,12 @@ export interface AppDeps {
   rails?: Rails;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Only a well-formed UUID from the client is trusted as a request id; anything else (log injection, huge values) is replaced. */
+export function safeRequestId(h: string | string[] | undefined): string {
+  return typeof h === "string" && UUID_RE.test(h) ? h : crypto.randomUUID();
+}
+
 export async function buildApp({
   db,
   logLevel = "info",
@@ -91,7 +98,7 @@ export async function buildApp({
   if (fakeRails === "off" && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider needs FAKE_RAILS=allowlist or all");
   rails.configurePolicy(fakeRails, fakeRailEmails).configureTopupMax(walletTopupMaxMinor);
   configureRails(rails);
-  const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
+  const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => safeRequestId(req.headers["x-request-id"]) });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandlers(app);
@@ -166,27 +173,36 @@ export async function buildApp({
   await registerMediaHttp(app, db);
   await registerTiles(app, { enabledCountries: () => enabledCountries(db) });
   if (rateLimit) {
-    // Public confirm endpoints take a guessable-in-theory secret: cap attempts per client IP (token bucket, in memory).
-    const bucket = new Map<string, { tokens: number; at: number }>();
+    // Public confirm endpoints take a guessable-in-theory secret: cap attempts per client IP (sliding window in Postgres,
+    // so the cap holds across restarts and API replicas).
     const CAP = 20;
-    const PER_MS = 60_000 / CAP; // one attempt every 3 s sustained, bursts of 20
+    const WINDOW_MS = 60_000;
     app.addHook("onRequest", async (req, reply) => {
       // Also anonymous "request a product" posts, so the staff queue cannot be flooded.
       const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests"));
       if (!limited) return;
-      const now = Date.now();
-      const b = bucket.get(req.ip) ?? { tokens: CAP, at: now };
-      b.tokens = Math.min(CAP, b.tokens + (now - b.at) / PER_MS);
-      b.at = now;
-      if (bucket.size > 10_000) bucket.clear();
-      if (b.tokens < 1) {
-        bucket.set(req.ip, b);
-        return reply.code(429).header("retry-after", "3").send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
+      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : "product-requests";
+      if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, CAP, WINDOW_MS))) {
+        return reply.code(429).header("retry-after", String(WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
       }
-      b.tokens -= 1;
-      bucket.set(req.ip, b);
     });
   }
+
+  // CSRF for cookie-authenticated mutations on our own routes (Better Auth checks /v1/auth/* itself): a browser always
+  // sends Origin on a cross-origin POST, so a present-but-untrusted Origin (or Sec-Fetch-Site: cross-site) is refused.
+  // Bearer-token calls carry no ambient credentials and are exempt; server-to-server calls send no Origin.
+  const csrfOrigins = new Set([new URL(publicBase).origin, ...(trustedOrigins ?? [])].map((o) => o.replace(/\/$/, "")));
+  app.addHook("onRequest", async (req) => {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return;
+    if (!req.headers.cookie || req.headers.authorization || req.url.startsWith("/v1/auth/")) return;
+    const origin = req.headers.origin;
+    const site = req.headers["sec-fetch-site"];
+    // Backoffice BFF uploads (multipart through the Next server) rely on the SameSite=Lax session cookie: Lax cookies are not
+    // sent on cross-site POSTs, so those requests carry no cookie here and never reach this check.
+    if ((typeof origin === "string" && origin !== "null" ? !csrfOrigins.has(origin) : origin === "null") || site === "cross-site") {
+      throw new ApiError(403, "csrf_origin", "Cross-origin request refused");
+    }
+  });
 
   registerRestRoutes(app, routeImpls, db);
   registerMcp(app, routeImpls, db);

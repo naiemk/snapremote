@@ -33,3 +33,27 @@ export async function unsubscribeBrowser(): Promise<string | null> {
   await sub.unsubscribe()
   return endpoint
 }
+
+type PushKeys = { endpoint: string; keys: { p256dh: string; auth: string } }
+const toKeys = (sub: PushSubscriptionJSON | null): PushKeys | null =>
+  sub?.endpoint && sub.keys?.p256dh && sub.keys.auth ? { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } } : null
+
+/**
+ * Subscribes this browser and registers it with the API. A shared browser may still hold the previous account's
+ * endpoint, which the API refuses with 409 `endpoint_in_use`: drop that browser subscription, subscribe afresh and
+ * register the new endpoint. Returns false when permission was declined or the subscription is unusable.
+ */
+export async function subscribeAndRegister(publicKey: string, register: (sub: PushKeys) => Promise<unknown>): Promise<boolean> {
+  const first = toKeys(await subscribeBrowser(publicKey))
+  if (!first) return false
+  try {
+    await register(first)
+  } catch (err) {
+    if ((err as { status?: number; code?: string })?.status !== 409 || (err as { code?: string }).code !== "endpoint_in_use") throw err
+    await unsubscribeBrowser()
+    const fresh = toKeys(await subscribeBrowser(publicKey))
+    if (!fresh) return false
+    await register(fresh)
+  }
+  return true
+}

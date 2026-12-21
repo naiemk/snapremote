@@ -17,16 +17,20 @@ function jsonSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
   return out;
 }
 
+/** The single visibility predicate: ListTools and CallTool both use it, so a tool that is hidden cannot be called. */
+export function toolVisible(i: RouteImpl, principal: Principal | null): boolean {
+  return !!(
+    i.mcp &&
+    (i.def.scope === "public" ||
+      // "self" routes act on the signed-in buyer's own data: tokens and staff never see them.
+      (i.def.scope === "self" ? (i.def.name === "whoami" ? !!principal : principal?.type === "user") : principal && hasScope(principal.scopes, i.def.scope)))
+  );
+}
+
 /** MCP tool definitions derived from the route registry (name, description, zod -> JSON Schema). */
 export function toolList(impls: RouteImpl[], principal: Principal | null) {
   return impls
-    .filter(
-      (i) =>
-        i.mcp &&
-        (i.def.scope === "public" ||
-          // "self" routes act on the signed-in buyer's own data: tokens and staff never see them.
-          (i.def.scope === "self" ? i.def.name === "whoami" ? !!principal : principal?.type === "user" : principal && hasScope(principal.scopes, i.def.scope))),
-    )
+    .filter((i) => toolVisible(i, principal))
     .map((i) => ({
       name: i.name,
       description: `${i.def.method} ${i.def.path} (scope: ${i.def.scope})`,
@@ -52,7 +56,7 @@ export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): v
     const server = new Server({ name: "snapremote", version: "0.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolList(impls, principal) }));
     server.setRequestHandler(CallToolRequestSchema, async (call) => {
-      const impl = impls.find((i) => i.mcp && i.name === call.params.name);
+      const impl = impls.find((i) => i.name === call.params.name && toolVisible(i, principal));
       if (!impl) return errorResult(new ApiError(404, "unknown_tool", `Unknown tool: ${call.params.name}`));
       try {
         const out = impl.def.output.parse(await invoke(impl, { db, principal }, call.params.arguments)) as Record<string, unknown>;
