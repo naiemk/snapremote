@@ -16,6 +16,10 @@ const AUDITED_PATHS: Record<string, string> = {
   "/two-factor/enable": "auth.two_factor_enable",
   "/two-factor/disable": "auth.two_factor_disable",
   "/sign-out": "auth.sign_out",
+  // Google (social) sign-in completes on the provider callback
+  "/callback/:id": "auth.sign_in",
+  // ID-token sign-in creates the session directly (the redirect start creates none and is skipped)
+  "/sign-in/social": "auth.sign_in",
 };
 
 export interface AuthOptions {
@@ -29,6 +33,8 @@ export interface AuthOptions {
   rateLimit: boolean;
   /** Receives auth events (sign-in, 2FA changes, password changes, sign-out). */
   onAudit: (entry: AuditEntry) => Promise<void>;
+  /** Google sign-in for buyers; omitted = disabled. */
+  google?: { clientId: string; clientSecret: string; redirectURI?: string };
 }
 
 /**
@@ -42,7 +48,7 @@ export const OTP_SENDS_PER_EMAIL_IP = 5;
 export const OTP_WINDOW_MS = 60 * 60 * 1000;
 /** Loose cap per email across all IPs: inbox flooding. */
 
-export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit }: AuthOptions) {
+export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit, google }: AuthOptions) {
   const signingOut = new WeakMap<Request, { id: string; kind?: string }>();
   const resetting = new WeakMap<Request, { id: string; kind?: string }>();
   const audit = async (user: { id: string; kind?: string }, action: string, entityId: string) => {
@@ -74,6 +80,11 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
         kind: { type: "string", input: false, defaultValue: "buyer" },
       },
     },
+    // Google: buyers only. Linking to an existing buyer needs Google to report the email as verified (and the local email to be
+    // verified, the Better Auth default); staff accounts are refused in databaseHooks.account.create below.
+    socialProviders: google ? { google: { clientId: google.clientId, clientSecret: google.clientSecret, ...(google.redirectURI ? { redirectURI: google.redirectURI } : {}) } } : {},
+    // Provider tokens are never used after sign-in; keep them encrypted at rest.
+    account: { accountLinking: { enabled: true }, encryptOAuthTokens: true },
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
     plugins: [
       emailOTP({
@@ -97,7 +108,27 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       },
     },
     databaseHooks: {
+      user: {
+        create: {
+          // A social sign-up must prove the address: Google reports email_verified. Email-OTP sign-up proves it by the code.
+          before: async (user, ctx) => {
+            const path = ctx?.path ?? "";
+            if ((path === "/callback/:id" || path === "/sign-in/social") && !user.emailVerified) {
+              throw new APIError("FORBIDDEN", { code: "email_not_verified", message: "Google has not verified this email address" });
+            }
+          },
+        },
+      },
       account: {
+        create: {
+          // Staff sign in with password + 2FA only: never link a social/OTP-less provider account to a staff user.
+          before: async (acct) => {
+            if (acct.providerId === "credential") return;
+            const [u] = await db.select({ kind: users.kind }).from(users).where(eq(users.id, String(acct.userId))).limit(1);
+            // A code makes the OAuth callback redirect to errorCallbackURL?error=... instead of a raw 403 page.
+            if (u?.kind === "staff") throw new APIError("FORBIDDEN", { code: "staff_social_forbidden", message: "Staff sign in with password and two-factor code" });
+          },
+        },
         update: {
           // Covers change-password and both reset-password flows.
           after: async (acct) => {
@@ -152,7 +183,9 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
         }
       }),
       after: createAuthMiddleware(async (ctx) => {
-        if (ctx.context.returned instanceof Error) return;
+        // The OAuth callback ends in a redirect, which Better Auth surfaces as a thrown APIError even on success: a new session
+        // distinguishes a completed sign-in from a refused one.
+        if (ctx.context.returned instanceof Error && !(ctx.path === "/callback/:id" && ctx.context.newSession)) return;
         if (ctx.path === "/email-otp/reset-password" || ctx.path === "/reset-password") {
           const who = resetting.get(ctx.request ?? (ctx as never));
           if (who) await audit(who, "auth.password_reset", who.id);

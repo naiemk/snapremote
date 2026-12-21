@@ -34,6 +34,7 @@ const app = await buildApp({
   emailSender: smtp,
   mailbox,
   trustedOrigins: config.TRUSTED_ORIGINS,
+  google: config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET ? { clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET, redirectURI: config.GOOGLE_REDIRECT_URI } : undefined,
   trustProxy: config.TRUST_PROXY,
   rails: railsFromEnv({ ...process.env, PAYPAL_ENV: config.PAYPAL_ENV }, { allowFake: config.FAKE_RAILS !== "off", dual: config.FAKE_RAILS === "allowlist", fakeWebhookSecret: config.FAKE_WEBHOOK_SECRET }),
 });

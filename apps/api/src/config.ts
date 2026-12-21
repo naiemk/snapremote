@@ -40,8 +40,8 @@ const envSchema = z.object({
   WALLET_TOPUP_MAX_MINOR: z.preprocess(blank, z.coerce.number().int().positive().default(50000)),
   /** SMTP connection URL for outbound email, e.g. smtps://user:pass@host:465, or direct:// to deliver to each
    *  recipient's MX on port 25. Required unless DEV_MODE=1. */
-  SMTP_URL: z.string().min(1).optional(),
-  SMTP_FROM: z.string().min(1).default("SnapRemote <no-reply@localhost>"),
+  SMTP_URL: z.preprocess(blank, z.string().min(1).optional()),
+  SMTP_FROM: z.preprocess(blank, z.string().min(1).default("SnapRemote <no-reply@localhost>")),
   /** EHLO name for direct:// delivery (match the sending IP's reverse DNS). */
   SMTP_HELO: z.preprocess(blank, z.string().min(1).optional()),
   /** DKIM signing: all three or none. The key file is a PEM private key. */
@@ -72,6 +72,11 @@ const envSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().min(1).optional(),
   VAPID_PRIVATE_KEY: z.string().min(1).optional(),
   VAPID_SUBJECT: z.string().min(1).optional(),
+  /** Google sign-in for buyers. Both or neither (blank = unset). Redirect URI: ${PUBLIC_BASE_URL}/v1/auth/callback/google. */
+  GOOGLE_CLIENT_ID: z.preprocess(blank, z.string().min(1).optional()),
+  GOOGLE_CLIENT_SECRET: z.preprocess(blank, z.string().min(1).optional()),
+  /** Override the OAuth callback, e.g. https://<shop host>/v1/auth/callback/google so the state cookie (set via the shop's /v1 proxy) is on the same host. */
+  GOOGLE_REDIRECT_URI: z.preprocess(blank, z.string().url().optional()),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
 });
@@ -87,6 +92,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (missing.length) throw new Error(`${missing.join(", ")} required unless DEV_MODE=1`);
     const paypal = (["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID"] as const).filter((k) => !c[k]);
     if (paypal.length) throw new Error(`${paypal.join(", ")} required unless DEV_MODE=1`);
+  }
+  if (Boolean(c.GOOGLE_CLIENT_ID) !== Boolean(c.GOOGLE_CLIENT_SECRET)) throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together");
+  if (c.GOOGLE_REDIRECT_URI) {
+    const r = new URL(c.GOOGLE_REDIRECT_URI);
+    if (r.pathname !== "/v1/auth/callback/google") throw new Error("GOOGLE_REDIRECT_URI must end in /v1/auth/callback/google");
+    if (!c.DEV_MODE && !c.TRUSTED_ORIGINS.includes(r.origin)) throw new Error("GOOGLE_REDIRECT_URI origin must be in TRUSTED_ORIGINS");
+  } else if (c.GOOGLE_CLIENT_ID && !c.DEV_MODE) {
+    // The shop starts sign-in through its /v1 proxy, so the state cookie is on the shop host; the callback must come back there.
+    throw new Error("GOOGLE_REDIRECT_URI (https://<shop host>/v1/auth/callback/google) is required with Google sign-in unless DEV_MODE=1");
   }
   if (c.DEV_MAILBOX && !c.DEV_MAILBOX_TOKEN) throw new Error("DEV_MAILBOX_TOKEN (32+ chars) is required when DEV_MAILBOX=1");
   if (c.FAKE_RAILS !== "off" && !c.FAKE_WEBHOOK_SECRET) throw new Error("FAKE_WEBHOOK_SECRET (32+ chars) is required when FAKE_RAILS is not off");

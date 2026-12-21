@@ -51,6 +51,10 @@ export const api = {
   session: () => call<{ user: { id: string; email: string } } | null>("GET", "/v1/auth/get-session"),
   sendOtp: (email: string) => call<unknown>("POST", "/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" }),
   verifyOtp: (email: string, otp: string) => call<unknown>("POST", "/v1/auth/sign-in/email-otp", { email, otp }),
+  /** Which optional buyer sign-in methods the API enabled. */
+  authConfig: () => call<{ google: boolean }>("GET", "/v1/auth-config"),
+  /** Better Auth social sign-in; resolves to the provider URL the browser must navigate to. */
+  signInGoogle: (callbackURL: string) => call<{ url?: string }>("POST", "/v1/auth/sign-in/social", { provider: "google", callbackURL, errorCallbackURL: callbackURL }),
   /** Drops this browser's push subscription (and the server row, while the session still exists) before ending the session, so a shared browser does not keep the previous account's endpoint. */
   signOut: async () => {
     try {

@@ -378,6 +378,8 @@
   "buy.signin.sent": "Kod {email} adresine gönderildi.",
   "buy.signin.error": "Olmadı. Bilgileri kontrol edip tekrar deneyin.",
   "buy.signin.out": "Çıkış yap",
+  "buy.signin.google": "Google ile devam et",
+  "buy.signin.googleError": "Google ile giriş yapılamadı. Tekrar deneyin veya e-posta kodunu kullanın.",
   "buy.add.title": "Sepete ekle",
   "buy.add.variant": "Seçenek",
   "buy.add.qty": "Adet",
