@@ -10,6 +10,7 @@ import { seedBootstrapAdmin } from "../src/seed.js";
 import { setProcessorBalanceSource } from "../src/finance/reconcile.js";
 import { evaluateAlerts } from "../src/alerts/engine.js";
 import { generateToken } from "../src/auth/tokens.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -93,7 +94,7 @@ describe.skipIf(!available)("reconciliation, period close and manual entries", (
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
     expect(await seedBootstrapAdmin(db, `admin-${RUN}@example.com`, "correct-horse-battery")).toBe("created");
     const pw = "correct-horse-battery";
     const first = cookiesOf(await call("POST", "/v1/auth/sign-in/email", {}, { email: `admin-${RUN}@example.com`, password: pw }));
@@ -110,7 +111,7 @@ describe.skipIf(!available)("reconciliation, period close and manual entries", (
     ops = await staffSession(`ops-${RUN}@example.com`, ["ops"], admin);
     const email = `buyer-${RUN}@example.com`;
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     buyer = { cookie: cookiesOf(await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } })) };
   }, 180_000);
 

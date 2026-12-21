@@ -5,6 +5,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -67,7 +68,7 @@ describe.skipIf(!available)("catalog search", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: "http://localhost:3000", devMode: true, devMailbox: true, rateLimit: false });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: "http://localhost:3000", devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
     staff = await tokenHeaders(["catalog:read", "catalog:write"]);
     await addProduct(`apple-${RUN}`, { en: "Red Apple", fa: "سیب قرمز", sv: "Rött äpple" }, "US");
     await addProduct(`rice-${RUN}`, { en: "Basmati Rice", fa: "برنج دودی" }, "US");

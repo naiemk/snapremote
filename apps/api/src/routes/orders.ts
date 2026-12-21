@@ -29,7 +29,7 @@ import { DEFAULT_DELIVERY_PRICING, DELIVERY_PRICING_KEY, loadPricingMap, pricing
 import { loadOrderExpirySettings, ORDER_EXPIRY_KEY, saveOrderExpirySettings, sweepExpiredOrders } from "../orders/expiry.js";
 import { cancelOrder, createOrder, createQuote, hashTrackingToken, latestIntent, newTrackingToken, orderDto, orderSummary, ownOrder, payOrder, refundedTotal } from "../orders/service.js";
 import { capturePayment } from "../payments/service.js";
-import { getRails } from "../payments/rails.js";
+import { getRails, resolveRail } from "../payments/rails.js";
 import type { RailName } from "../payments/rail.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { DbExec } from "../audit.js";
@@ -107,7 +107,7 @@ export const orderRoutes: RouteImpl[] = [
     tags: ["orders"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, rail: railOf(input.rail) });
+      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, rail: resolveRail(getRails(), railOf(input.rail), principal!.email) });
     },
     // createOrder writes its own `order.create` audit row in the creating transaction.
     audit: { manual: true, action: "order.create", entityType: "order", entityId: (_i, o) => o.order.id },
@@ -130,7 +130,7 @@ export const orderRoutes: RouteImpl[] = [
     tags: ["orders"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id, railOf(input.rail));
+      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id, resolveRail(getRails(), railOf(input.rail), principal!.email));
       // The fake rail has no provider page: its "approval" is the shop's own return flow, which captures.
       if (payment.rail === "fake") payment.approvalUrl = `${(process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "")}/checkout/return?order=${input.id}`;
       await recordAudit(db, { actor: principal, action: "order.pay_start", entityType: "order", entityId: input.id, after: { intentId: payment.intentId, rail: payment.rail } });

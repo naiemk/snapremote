@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { generateToken } from "../src/auth/tokens.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 // TEST_DATABASE_URL: use an existing empty Postgres (handy when the host cannot reach container ports).
@@ -51,7 +52,7 @@ describe.skipIf(!available)("staff administration", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
   }, 120_000);
   afterAll(async () => {
     await app?.close();

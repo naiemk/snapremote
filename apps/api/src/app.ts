@@ -21,7 +21,8 @@ import { registerTiles } from "./tiles.js";
 import { enabledCountries } from "./routes/recipients.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
-import { configureRails, getRails, railsFromEnv, type Rails } from "./payments/rails.js";
+import { configureRails, getRails, railsFromEnv, type FakeRailsMode, type Rails } from "./payments/rails.js";
+import { timingSafeEqual, createHash } from "node:crypto";
 import { registerPaymentWebhooks } from "./payments/webhook.js";
 
 export interface AppDeps {
@@ -29,8 +30,18 @@ export interface AppDeps {
   logLevel?: string;
   /** Dev conveniences (dev secret/base URL, console email sender). Off by default. */
   devMode?: boolean;
-  /** Mount GET /v1/dev/mailbox. Off by default; only for the dev box. */
+  /** Mount GET /v1/dev/mailbox. Off by default; only for the dev box. Also needs devMailboxToken. */
   devMailbox?: boolean;
+  /** Secret (32+ chars) every dev mailbox request must send in x-dev-mailbox-token. */
+  devMailboxToken?: string;
+  /** Fake payment rails: off | allowlist | all. Default: "all" under devMode (tests, local dev), else "off". main.ts passes FAKE_RAILS. */
+  fakeRails?: FakeRailsMode;
+  /** Buyer emails ("*@domain" allowed) that may use the fake rails in allowlist mode. */
+  fakeRailEmails?: string[];
+  /** Secret the fake rail webhooks must present. */
+  fakeWebhookSecret?: string;
+  /** Largest single wallet top-up in minor units. Default 50000. */
+  walletTopupMaxMinor?: number;
   /** Better Auth rate limiting. On by default; tests may turn it off. */
   rateLimit?: boolean;
   /** Fastify trustProxy: true, hop count, or CIDR list. Set to the gateway hop count so req.ip is the real client. */
@@ -53,6 +64,11 @@ export async function buildApp({
   logLevel = "info",
   devMode = false,
   devMailbox = false,
+  devMailboxToken,
+  fakeRails = devMode ? "all" : "off",
+  fakeRailEmails = [],
+  fakeWebhookSecret,
+  walletTopupMaxMinor = 50_000,
   rateLimit = true,
   trustProxy = false,
   authSecret = devMode ? DEV_AUTH_SECRET : undefined,
@@ -64,10 +80,16 @@ export async function buildApp({
 }: AppDeps): Promise<FastifyInstance> {
   if (!authSecret || !baseUrl) throw new Error("authSecret and baseUrl are required unless devMode");
   if (!emailSender && !devMode) throw new Error("emailSender is required unless devMode");
-  // The fake rail accepts a public webhook secret: it may only exist in devMode/tests.
-  rails ??= railsFromEnv(process.env, { allowFake: devMode });
-  if (!devMode && (rails.has("fake") || rails.defaultRail === "fake")) throw new Error("the fake payment rail is only allowed in devMode");
-  if (!devMode && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider is only allowed in devMode");
+  if (devMailbox && (!devMailboxToken || devMailboxToken.length < 32)) throw new Error("devMailboxToken (32+ chars) is required when devMailbox is on");
+  if (fakeRails === "all") {
+    const host = new URL(baseUrl).hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") throw new Error("fakeRails=all is only allowed on localhost or 127.0.0.1");
+  }
+  // Fake rails only exist when explicitly enabled (FAKE_RAILS), never merely because of devMode.
+  rails ??= railsFromEnv(process.env, { allowFake: fakeRails !== "off", dual: fakeRails === "allowlist", fakeWebhookSecret });
+  if (fakeRails === "off" && (rails.has("fake") || rails.defaultRail === "fake")) throw new Error("the fake payment rail needs FAKE_RAILS=allowlist or all");
+  if (fakeRails === "off" && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider needs FAKE_RAILS=allowlist or all");
+  rails.configurePolicy(fakeRails, fakeRailEmails).configureTopupMax(walletTopupMaxMinor);
   configureRails(rails);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
   app.setValidatorCompiler(validatorCompiler);
@@ -127,15 +149,20 @@ export async function buildApp({
     },
   });
 
-  if (devMailbox) {
+  if (devMailbox && devMailboxToken) {
+    const digest = (v: string) => createHash("sha256").update(v).digest();
+    const want = digest(devMailboxToken);
     app.get("/v1/dev/mailbox", { schema: { hide: true } }, async (req) => {
-      const email = (req.query as { email?: string }).email;
-      if (email) return { entry: mailbox.get(email) ?? null };
-      return { entries: mailbox.all(), messages: mailbox.allMail() };
+      const sent = req.headers["x-dev-mailbox-token"];
+      const email = (req.query as { email?: unknown }).email;
+      if (typeof sent !== "string" || !timingSafeEqual(digest(sent), want) || typeof email !== "string" || !email) {
+        throw new ApiError(404, "not_found", "Not found");
+      }
+      return { entry: mailbox.get(email) ?? null };
     });
   }
 
-  await registerPaymentWebhooks(app, db, getRails, { devMode });
+  await registerPaymentWebhooks(app, db, getRails, { fakeEnabled: () => fakeRails !== "off" });
   await registerMediaHttp(app, db);
   await registerTiles(app, { enabledCountries: () => enabledCountries(db) });
   if (rateLimit) {

@@ -5,6 +5,8 @@ export const SHOP = D ? `https://shop.${D}` : "http://localhost:3100"
 
 /** Buyer flow on the fake rail: sign in (dev mailbox OTP), add to cart, checkout, paid order. Returns a skip reason when the box cannot do it. */
 export async function buyPaidOrder(page: Page, request: APIRequestContext): Promise<{ skip: string } | { orderId: string; api: APIRequestContext }> {
+  const mailboxToken = process.env.E2E_DEV_MAILBOX_TOKEN
+  if (!mailboxToken) return { skip: "E2E_DEV_MAILBOX_TOKEN not set" }
   // Catalog must have at least one product, otherwise there is nothing to buy.
   await page.goto(`${SHOP}/?lang=en`)
   await page.waitForLoadState("networkidle")
@@ -13,14 +15,14 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
   const href = await product.getAttribute("href")
 
   // Sign in with the email OTP; the code comes from the dev mailbox.
-  const email = `e2e+${Date.now()}@example.com`
+  const email = `e2e+${Date.now()}@e2e.example.com`
   await page.goto(`${SHOP}/orders?lang=en`)
   await page.getByTestId("signin-email").fill(email)
   await page.getByTestId("signin-send").click()
   await expect(page.getByTestId("signin-code")).toBeVisible()
   let otp: string | undefined
   for (let i = 0; i < 10 && !otp; i++) {
-    const r = await request.get(`${SHOP}/v1/dev/mailbox`, { params: { email } })
+    const r = await request.get(`${SHOP}/v1/dev/mailbox`, { params: { email }, headers: { "x-dev-mailbox-token": mailboxToken } })
     if (r.ok()) otp = ((await r.json()) as { entry: { otp: string } | null }).entry?.otp
     else break
     if (!otp) await page.waitForTimeout(500)

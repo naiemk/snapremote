@@ -10,6 +10,7 @@ import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 // TEST_DATABASE_URL: use an existing empty Postgres (handy when the host cannot reach container ports).
@@ -55,7 +56,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
   }, 120_000);
 
   afterAll(async () => {
@@ -79,7 +80,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     const email = "buyer@example.com";
     const send = await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
     expect(send.statusCode).toBe(200);
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     expect(entry.otp).toMatch(/^\d{6}$/);
 
     const bad = await post("/v1/auth/sign-in/email-otp", { email, otp: "000000" });
@@ -99,12 +100,12 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     const email = "resetter@example.com";
     // the account must exist for a reset OTP to be sent: create it via a sign-in OTP first
     await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
-    const first = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json().entry.otp;
+    const first = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json().entry.otp;
     expect((await post("/v1/auth/sign-in/email-otp", { email, otp: first })).statusCode).toBe(200);
     for (let i = 0; i < 2; i++) {
       const send = await post("/v1/auth/email-otp/send-verification-otp", { email, type: "forget-password" });
       expect(send.statusCode).toBe(200);
-      const otp = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json().entry.otp;
+      const otp = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json().entry.otp;
       const res = await post("/v1/auth/email-otp/reset-password", { email, otp, password: `new-long-password-${i}` });
       expect(res.statusCode).toBe(200);
     }
@@ -291,7 +292,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
   it("archived users cannot sign in and lose their session", async () => {
     const email = "archived@example.com";
     await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
-    const otp = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json().entry.otp;
+    const otp = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json().entry.otp;
     const signedIn = await post("/v1/auth/sign-in/email-otp", { email, otp });
     expect(signedIn.statusCode).toBe(200);
     const cookie = cookiesOf(signedIn);
@@ -352,7 +353,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
     it("buyer sessions get buyer tools; tokens never see them; the kill switch is not a tool", async () => {
       const email = "mcp-buyer@example.com";
       await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
-      const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+      const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
       const cookie = cookiesOf(await post("/v1/auth/sign-in/email-otp", { email, otp: entry.otp }));
       const call = (method: string, params?: unknown) =>
         app.inject({ method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream", "content-type": "application/json", cookie }, payload: { jsonrpc: "2.0", id: 1, method, params } });

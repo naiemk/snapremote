@@ -13,6 +13,7 @@ import { FakeRail } from "../src/payments/fake.js";
 import { Rails, configureRails, getRails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { bestMatch, normalizeName, similarity } from "../src/compliance/match.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -69,7 +70,7 @@ describe.skipIf(!available)("compliance", () => {
     app.inject({ method, url, headers: { origin: BASE, ...headers }, ...(payload === undefined ? {} : { payload: payload as object }) });
   async function signIn(email: string) {
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${encodeURIComponent(email)}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${encodeURIComponent(email)}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     return { cookie: cookiesOf(ok) };
   }
@@ -148,9 +149,9 @@ describe.skipIf(!available)("compliance", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    fake = new FakeRail();
+    fake = new FakeRail({ webhookSecret: "fake-secret" });
     rails = new Rails([fake], "fake");
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails });
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
     usArea = await mkArea("US", `us-all-${RUN}`);
     await mkArea("IR", `ir-all-${RUN}`);
@@ -410,8 +411,8 @@ describe.skipIf(!available)("compliance", () => {
 
   it("refuses a live rail while the gate is closed and allows it once open", async () => {
     const prevRails = getRails();
-    const liveFake = Object.assign(new FakeRail(), { live: true });
-    const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails: new Rails([liveFake], "fake") });
+    const liveFake = Object.assign(new FakeRail({ webhookSecret: "fake-secret" }), { live: true });
+    const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails: new Rails([liveFake], "fake") });
     try {
       const b = await buyerWithCart(lines());
       await fill(b.h, b.cartDeliveryId, lines());
@@ -551,8 +552,8 @@ describe.skipIf(!available)("compliance", () => {
     const oid = p.res.json().order.id as string;
     const t = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", idempotencyKey: idem() });
     expect(t.statusCode).toBe(200);
-    const liveFake = Object.assign(new FakeRail(), { live: true });
-    const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails: new Rails([liveFake], "fake") });
+    const liveFake = Object.assign(new FakeRail({ webhookSecret: "fake-secret" }), { live: true });
+    const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails: new Rails([liveFake], "fake") });
     try {
       const cap = await app2.inject({ method: "POST", url: `/v1/orders/${oid}/capture`, headers: { origin: BASE, ...p.h }, payload: {} });
       expect(cap.statusCode).toBe(409);
