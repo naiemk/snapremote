@@ -1,13 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { LANG_COOKIE, LANG_HEADER, detectLocale, isLocale } from "@snapremote/i18n"
+import { areaForHost } from "./lib/area"
 
-/** Host `admin.*` serves /admin/*, `ops.*` serves /ops/*; anything else (localhost) serves both. */
-function areaForHost(host: string | null): "admin" | "ops" | null {
-  const h = (host ?? "").toLowerCase()
-  if (h.startsWith("admin.")) return "admin"
-  if (h.startsWith("ops.")) return "ops"
-  return null
-}
+/** Host `admin.*` serves /admin/*, `ops.*` serves /ops/* (see lib/area.ts); anything else (localhost) serves both. */
 
 export function middleware(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("lang")

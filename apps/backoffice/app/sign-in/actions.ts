@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation"
 import { cookies, headers } from "next/headers"
 import { apiCall } from "../../lib/session"
+import { areaForHost } from "../../lib/area"
 
 export type FormState = { error?: string; secret?: string; uri?: string; backup?: string[] } | null
 
@@ -21,8 +22,8 @@ export async function verifyCode(_: FormState, fd: FormData): Promise<FormState>
   if (!res.ok) return { error: res.status === 429 ? "rate" : "code" }
   // A server-action redirect is rendered without the middleware's host rewrite, so "/" would show the
   // area chooser on admin./ops. hosts; go to the host's area explicitly.
-  const host = ((await headers()).get("host") ?? "").toLowerCase()
-  redirect(host.startsWith("admin.") ? "/admin" : host.startsWith("ops.") ? "/ops" : "/")
+  const area = areaForHost((await headers()).get("host"))
+  redirect(area ? `/${area}` : "/")
 }
 
 /** First sign-in: password confirms, the API returns the TOTP secret and backup codes. */
