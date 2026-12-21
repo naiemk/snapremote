@@ -12,7 +12,7 @@ import { applyWalletMove } from "./core.js";
 import { hostedUrlOf, insertInvoice } from "../payments/crypto-settle.js";
 import { assertLiveGate } from "../compliance/service.js";
 import { assertRailAllowed } from "../payments/rail-settings.js";
-import { walletTopupMax } from "./limits.js";
+import { assertFakeAllowed } from "../payments/fake-gate.js";
 
 export type TopupRow = typeof walletTopups.$inferSelect;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -28,9 +28,10 @@ export interface StartTopupArgs {
 /** Creates (or replays) a top-up with the provider. Nothing is credited until the capture is confirmed. */
 export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promise<{ topup: TopupRow; approvalUrl: string | null; replayed: boolean }> {
   if (a.amountMinor <= 0n) throw new ApiError(400, "invalid_amount", "Top-up amount must be positive");
-  if (a.amountMinor > walletTopupMax()) throw new ApiError(400, "topup_too_large", `Top-up amount exceeds the maximum of ${walletTopupMax()} minor units`);
+  if (a.amountMinor > rails.topupMax()) throw new ApiError(400, "topup_too_large", `Top-up amount exceeds the maximum of ${rails.topupMax()} minor units`);
   const railName = a.rail ?? rails.defaultRail;
   const rail = rails.get(railName);
+  await assertFakeAllowed(db, rails, railName, a.userId);
   // The buyer's country, when we know it (their latest address); otherwise the rail must be enabled in the default market (most restrictive reading).
   const [adr] = await db.select({ c: addresses.countryCode }).from(addresses).innerJoin(recipients, eq(recipients.id, addresses.recipientId)).where(eq(recipients.userId, a.userId)).orderBy(desc(addresses.createdAt)).limit(1);
   await assertRailAllowed(db, railName, adr?.c ?? null);
@@ -95,6 +96,8 @@ export async function captureTopup(db: Db, rails: Rails, a: { topupId: string; u
   if (t.state === "credited") return { topup: t, pending: false };
   if (t.state === "failed") throw new ApiError(409, "topup_closed", "This top-up failed");
   if (!t.providerId) throw new ApiError(409, "topup_not_ready", "Top-up has no provider id");
+  await assertFakeAllowed(db, rails, t.rail, t.userId);
+  if (t.amountMinor > rails.topupMax()) throw new ApiError(400, "topup_too_large", `Top-up amount exceeds the maximum of ${rails.topupMax()} minor units`);
   await assertLiveGate(db, rails.get(t.rail));
   let res;
   try {

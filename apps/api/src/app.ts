@@ -21,8 +21,7 @@ import { registerTiles } from "./tiles.js";
 import { enabledCountries } from "./routes/recipients.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
-import { configureFakePolicy, configureRails, getRails, railsFromEnv, type FakeRailsMode, type Rails } from "./payments/rails.js";
-import { configureWalletTopupMax } from "./wallet/limits.js";
+import { configureRails, getRails, railsFromEnv, type FakeRailsMode, type Rails } from "./payments/rails.js";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { registerPaymentWebhooks } from "./payments/webhook.js";
 
@@ -90,8 +89,7 @@ export async function buildApp({
   rails ??= railsFromEnv(process.env, { allowFake: fakeRails !== "off", dual: fakeRails === "allowlist", fakeWebhookSecret });
   if (fakeRails === "off" && (rails.has("fake") || rails.defaultRail === "fake")) throw new Error("the fake payment rail needs FAKE_RAILS=allowlist or all");
   if (fakeRails === "off" && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider needs FAKE_RAILS=allowlist or all");
-  configureFakePolicy(fakeRails, fakeRailEmails);
-  configureWalletTopupMax(walletTopupMaxMinor);
+  rails.configurePolicy(fakeRails, fakeRailEmails).configureTopupMax(walletTopupMaxMinor);
   configureRails(rails);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => (req.headers["x-request-id"] as string) ?? crypto.randomUUID() });
   app.setValidatorCompiler(validatorCompiler);

@@ -4,8 +4,14 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import { signBody } from "../src/payments/crypto-client.js";
+import { createPaymentIntent } from "../src/payments/service.js";
+import { captureTopup, startTopup } from "../src/wallet/topup.js";
+import { fakeAllowedForUser } from "../src/payments/fake-gate.js";
+import { orders, users } from "@snapremote/db";
+import { eq } from "drizzle-orm";
 import { FakeRail } from "../src/payments/fake.js";
-import { Rails, configureFakePolicy, fakeAllowedFor, railsFromEnv, resolveRail } from "../src/payments/rails.js";
+import { Rails, railsFromEnv, resolveRail } from "../src/payments/rails.js";
 
 const TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 const SECRET = "test-fake-webhook-secret-0123456789abcdef";
@@ -31,13 +37,15 @@ describe("config", () => {
 
 describe("policy", () => {
   it("allowlist matches exact emails and *@domain only", () => {
-    configureFakePolicy("allowlist", [ALLOWED, "*@e2e.example.com"]);
+    const r0 = new Rails([new FakeRail({ webhookSecret: SECRET })], "fake");
+    const fakeAllowedFor = (e: string | null) => r0.fakeAllowedFor(e);
+    r0.configurePolicy("allowlist", [ALLOWED, "*@e2e.example.com"]);
     expect(fakeAllowedFor(ALLOWED.toUpperCase())).toBe(true);
     expect(fakeAllowedFor("x+1@e2e.example.com")).toBe(true);
     expect(fakeAllowedFor("x@evil-e2e.example.com")).toBe(false);
     expect(fakeAllowedFor("someone@example.com")).toBe(false);
     expect(fakeAllowedFor(null)).toBe(false);
-    configureFakePolicy("off");
+    r0.configurePolicy("off");
     expect(fakeAllowedFor(ALLOWED)).toBe(false);
   });
   it("resolveRail refuses the fake rail to non-allowlisted buyers and defaults allowlisted ones to it", () => {
@@ -46,7 +54,7 @@ describe("policy", () => {
     expect(rails.defaultRail).toBe("paypal");
     expect(rails.has("fake")).toBe(true);
     expect(rails.has("crypto")).toBe(true);
-    configureFakePolicy("allowlist", [ALLOWED]);
+    rails.configurePolicy("allowlist", [ALLOWED]);
     expect(() => resolveRail(rails, "fake", "rando@example.com")).toThrow(/not available/);
     expect(() => resolveRail(rails, "crypto", "rando@example.com")).toThrow(/not available/);
     expect(resolveRail(rails, undefined, "rando@example.com")).toBeUndefined();
@@ -54,8 +62,8 @@ describe("policy", () => {
     expect(resolveRail(rails, "paypal", ALLOWED)).toBe("paypal");
     // Fake-only box: a non-allowlisted buyer cannot fall onto the default fake rail.
     const fakeOnly = new Rails([new FakeRail({ webhookSecret: SECRET })], "fake");
+    fakeOnly.configurePolicy("allowlist", [ALLOWED]);
     expect(() => resolveRail(fakeOnly, undefined, "rando@example.com")).toThrow(/not available/);
-    configureFakePolicy("off");
   });
   it("the fake rail refuses forged and unconfigured webhook signatures", async () => {
     const body = JSON.stringify({ id: "e1", type: "capture_completed", providerPaymentId: "p" });
@@ -124,6 +132,8 @@ afterAll(async () => {
 describe.skipIf(!(container ?? externalUrl))("fake rails over HTTP (allowlist mode)", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let close: () => Promise<void>;
+  let rails: Rails;
+  let dbh: ReturnType<typeof createDb>["db"];
   const RUN = Date.now().toString(36);
   let seq = 0;
   const cookiesOf = (res: { cookies: { name: string; value: string }[] }) => res.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
@@ -150,7 +160,8 @@ describe.skipIf(!(container ?? externalUrl))("fake rails over HTTP (allowlist mo
     await runMigrations(url);
     const d = createDb(url);
     close = d.close;
-    const rails = railsFromEnv({ PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c" } as NodeJS.ProcessEnv, { allowFake: true, dual: true, fakeWebhookSecret: SECRET });
+    dbh = d.db;
+    rails = railsFromEnv({ PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c" } as NodeJS.ProcessEnv, { allowFake: true, dual: true, fakeWebhookSecret: SECRET });
     app = await buildApp({
       db: d.db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: TOKEN, rateLimit: false,
       fakeRails: "allowlist", fakeRailEmails: [ALLOWED], fakeWebhookSecret: SECRET, walletTopupMaxMinor: 50_000, rails,
@@ -194,7 +205,51 @@ describe.skipIf(!(container ?? externalUrl))("fake rails over HTTP (allowlist mo
     expect((await hook("fake-secret")).statusCode).toBe(400);
     expect((await hook("")).statusCode).toBe(400);
     expect((await hook(SECRET)).statusCode).toBe(200);
-    const forged = await app.inject({ method: "POST", url: "/v1/webhooks/crypto", headers: { "content-type": "application/json", "x-crypto-signature": "fake-chain-webhook-secret" }, payload: "{}" });
+    const forged = await app.inject({ method: "POST", url: "/v1/webhooks/crypto", headers: { "content-type": "application/json", "x-crypto-signature": signBody("fake-chain-webhook-secret", "{}") }, payload: "{}" });
     expect(forged.statusCode).toBe(401);
+  });
+
+  async function userIdOf(email: string) {
+    return (await dbh.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1))[0]!.id;
+  }
+
+  it("a non-allowlisted buyer cannot simulate even their OWN invoice", async () => {
+    const email = `own${++seq}@example.com`;
+    const rando = await signIn(email);
+    rails.configurePolicy("all");
+    let pid: string;
+    try {
+      const s = await topup(rando, 1000, "crypto");
+      expect(s.statusCode).toBe(200);
+      pid = (s.json().approvalUrl as string).split("/").pop()!;
+    } finally {
+      rails.configurePolicy("allowlist", [ALLOWED]);
+    }
+    expect((await call("POST", `/v1/crypto-invoices/${pid}/simulate`, rando, { scenario: "exact" })).statusCode).toBe(404);
+  });
+
+  it("capture of a fake top-up created while the hole was open is refused for a non-allowlisted buyer", async () => {
+    const email = `cap${++seq}@example.com`;
+    await signIn(email);
+    const userId = await userIdOf(email);
+    rails.configurePolicy("all");
+    let id: string;
+    try {
+      id = (await startTopup(dbh, rails, { userId, amountMinor: 1000n, currency: "USD", rail: "fake", idempotencyKey: `cap-${RUN}-${seq}` })).topup.id;
+    } finally {
+      rails.configurePolicy("allowlist", [ALLOWED]);
+    }
+    await expect(captureTopup(dbh, rails, { topupId: id })).rejects.toMatchObject({ status: 409, code: "rail_unavailable" });
+    await expect(startTopup(dbh, rails, { userId, amountMinor: 1000n, currency: "USD", rail: "fake", idempotencyKey: `cap2-${RUN}-${seq}` })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("the central gate covers payment intents and subscription auto-capture decisions", async () => {
+    const email = `gate${++seq}@example.com`;
+    await signIn(email);
+    const userId = await userIdOf(email);
+    expect(await fakeAllowedForUser(dbh, rails, userId)).toBe(false);
+    expect(await fakeAllowedForUser(dbh, rails, await userIdOf(ALLOWED.toLowerCase()).catch(async () => (await signIn(ALLOWED), userIdOf(ALLOWED))))).toBe(true);
+    const [o] = await dbh.insert(orders).values({ ref: `SR-G-${RUN}-${seq}`, userId, currency: "USD", subtotalMinor: 1000n, totalMinor: 1000n }).returning();
+    await expect(createPaymentIntent(dbh, rails, { orderId: o!.id, rail: "fake" })).rejects.toMatchObject({ status: 409, code: "rail_unavailable" });
   });
 });

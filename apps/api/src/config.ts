@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** compose passes unset vars as ""; treat that as unset. */
+const blank = (v: unknown) => (v === "" ? undefined : v);
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -23,18 +26,18 @@ const envSchema = z.object({
   /** "1" mounts GET /v1/dev/mailbox (returns the latest OTP per email). Dev box only. */
   DEV_MAILBOX: z.string().optional().transform((v) => v === "1"),
   /** Secret for GET /v1/dev/mailbox (header x-dev-mailbox-token, 32+ chars). Required when DEV_MAILBOX=1. */
-  DEV_MAILBOX_TOKEN: z.string().min(32).optional(),
+  DEV_MAILBOX_TOKEN: z.preprocess(blank, z.string().min(32).optional()),
   /** Fake payment rails (fake card, fake chain, /simulate): off (default), allowlist (only FAKE_RAIL_EMAILS buyers) or all (localhost only). */
-  FAKE_RAILS: z.enum(["off", "allowlist", "all"]).default("off"),
+  FAKE_RAILS: z.preprocess(blank, z.enum(["off", "allowlist", "all"]).default("off")),
   /** Comma-separated buyer emails allowed on the fake rails in allowlist mode; "*@domain" matches a whole domain. */
   FAKE_RAIL_EMAILS: z
     .string()
     .default("")
     .transform((s) => s.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean)),
   /** Secret the fake rail webhooks must present (32+ chars). Required when FAKE_RAILS is not off. */
-  FAKE_WEBHOOK_SECRET: z.string().min(32).optional(),
-  /** Largest single wallet top-up, in minor units. */
-  WALLET_TOPUP_MAX_MINOR: z.coerce.number().int().positive().default(50000),
+  FAKE_WEBHOOK_SECRET: z.preprocess(blank, z.string().min(32).optional()),
+  /** Largest single wallet top-up, in minor units of the wallet currency (no per-currency caps). */
+  WALLET_TOPUP_MAX_MINOR: z.preprocess(blank, z.coerce.number().int().positive().default(50000)),
   /** SMTP connection URL for outbound email, e.g. smtps://user:pass@host:465. Required unless DEV_MODE=1. */
   SMTP_URL: z.string().min(1).optional(),
   SMTP_FROM: z.string().min(1).default("SnapRemote <no-reply@localhost>"),

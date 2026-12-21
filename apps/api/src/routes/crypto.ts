@@ -16,7 +16,7 @@ import { CryptoRail } from "../payments/crypto.js";
 import { FakeChainProvider } from "../payments/crypto-fake.js";
 import { syncInvoice, type InvoiceRow } from "../payments/crypto-settle.js";
 import { CARD_RAILS, effectiveRails, loadRailSettings, updateRailSettings, type RailSettings } from "../payments/rail-settings.js";
-import { fakeAllowedFor, fakeRailsMode, getRails } from "../payments/rails.js";
+import { getRails } from "../payments/rails.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { num } from "./payments.js";
 
@@ -132,7 +132,7 @@ export const cryptoRouteImpls: RouteImpl[] = [
       const pool = db as unknown as Db;
       // Only staff who can handle payments, or allowlisted buyers, may fake a payment; never when fake rails are off.
       const staff = !!principal && hasScope(principal.scopes, "payments:refund");
-      if (fakeRailsMode() === "off" || !(staff || (principal?.type === "user" && fakeAllowedFor(principal.email)))) throw new ApiError(404, "not_found", "Not found");
+      if (getRails().fakeRailsMode() === "off" || !(staff || (principal?.type === "user" && getRails().fakeAllowedFor(principal.email)))) throw new ApiError(404, "not_found", "Not found");
       const inv = await ownInvoice(pool, principal, input.providerId);
       const rails = getRails();
       const rail = rails.has("crypto") ? (rails.get("crypto") as CryptoRail) : null;

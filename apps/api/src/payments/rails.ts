@@ -6,8 +6,42 @@ import { ApiError } from "../errors.js";
 import { PayPalRail, type PayPalEnv } from "./paypal.js";
 import type { PaymentRail, RailName } from "./rail.js";
 
+export type FakeRailsMode = "off" | "allowlist" | "all";
+
 export class Rails {
   private map = new Map<RailName, PaymentRail>();
+  private policyMode: FakeRailsMode = "off";
+  private policyEmails: string[] = [];
+  private topupMaxMinor = 50_000n;
+  /** Per-instance fake-rail policy (set by buildApp from FAKE_RAILS / FAKE_RAIL_EMAILS). Default: no fake rail for anyone. */
+  configurePolicy(mode: FakeRailsMode, emails: string[] = []): this {
+    this.policyMode = mode;
+    this.policyEmails = emails.map((e) => e.trim().toLowerCase()).filter(Boolean);
+    return this;
+  }
+  fakeRailsMode(): FakeRailsMode {
+    return this.policyMode;
+  }
+  /** True when this buyer may use the fake rails. Entries are exact emails or "*@domain". */
+  fakeAllowedFor(email: string | null | undefined): boolean {
+    if (this.policyMode === "all") return true;
+    if (this.policyMode === "off" || !email) return false;
+    const e = email.toLowerCase();
+    return this.policyEmails.some((x) => (x.startsWith("*@") ? e.endsWith(x.slice(1)) : x === e));
+  }
+  /** Is this rail a fake (fake card, or the in-process fake chain)? */
+  isFake(name: string): boolean {
+    if (name === "fake") return true;
+    return name === "crypto" && this.map.has("crypto") && !!(this.map.get("crypto") as { isFake?: boolean }).isFake;
+  }
+  /** Largest single wallet top-up, in minor units of the wallet currency (WALLET_TOPUP_MAX_MINOR). */
+  configureTopupMax(minor: number | bigint): this {
+    this.topupMaxMinor = BigInt(minor);
+    return this;
+  }
+  topupMax(): bigint {
+    return this.topupMaxMinor;
+  }
   constructor(
     rails: PaymentRail[],
     /** The rail used for new intents when the caller does not choose. */
@@ -41,40 +75,18 @@ export interface RailsOpts {
   dual?: boolean;
 }
 
-export type FakeRailsMode = "off" | "allowlist" | "all";
-
-interface FakePolicy {
-  mode: FakeRailsMode;
-  emails: string[];
-}
-let policy: FakePolicy = { mode: "off", emails: [] };
-/** Process-wide fake-rail policy (set by buildApp from FAKE_RAILS / FAKE_RAIL_EMAILS). */
-export function configureFakePolicy(mode: FakeRailsMode, emails: string[] = []): void {
-  policy = { mode, emails: emails.map((e) => e.trim().toLowerCase()).filter(Boolean) };
-}
-export function fakeRailsMode(): FakeRailsMode {
-  return policy.mode;
-}
-/** True when this buyer may use the fake rails. Entries are exact emails or "*@domain". */
-export function fakeAllowedFor(email: string | null | undefined): boolean {
-  if (policy.mode === "all") return true;
-  if (policy.mode === "off" || !email) return false;
-  const e = email.toLowerCase();
-  return policy.emails.some((x) => (x.startsWith("*@") ? e.endsWith(x.slice(1)) : x === e));
-}
-
 /**
  * The rail a buyer ends up on. Fake rails (fake card, fake chain) are refused to buyers outside the policy.
  * Allowlisted buyers default to the fake rail in allowlist mode; everyone else gets the default rail.
  */
 export function resolveRail(rails: Rails, requested: RailName | undefined, email: string | null | undefined): RailName | undefined {
-  const allowed = fakeAllowedFor(email);
+  const allowed = rails.fakeAllowedFor(email);
   const refuse = (n: string): never => {
     throw new ApiError(409, "rail_unavailable", `Payment method ${n} is not available`);
   };
-  const isFake = (n: RailName): boolean => n === "fake" || (n === "crypto" && rails.has("crypto") && !!(rails.get("crypto") as { isFake?: boolean }).isFake);
+  const isFake = (n: RailName): boolean => rails.isFake(n);
   let eff = requested;
-  if (!eff && policy.mode === "allowlist" && allowed && rails.has("fake")) eff = "fake";
+  if (!eff && rails.fakeRailsMode() === "allowlist" && allowed && rails.has("fake")) eff = "fake";
   const check = eff ?? rails.defaultRail;
   if (isFake(check) && !allowed) refuse(check);
   return eff;

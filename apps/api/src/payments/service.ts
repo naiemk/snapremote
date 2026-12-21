@@ -1,3 +1,4 @@
+import { assertFakeAllowed } from "./fake-gate.js";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { auditLog, deliveries, journalEntries, orderEvents, orderItems, orders, paymentIntents, payments, proposals, refunds, walletTopups, walletTransactions, type Db } from "@snapremote/db";
@@ -71,6 +72,7 @@ export async function createPaymentIntent(db: Conn, rails: Rails, args: CreateIn
     if (due <= 0n) throw new ApiError(409, "order_not_payable", "Order is already fully paid");
 
     const dls = await tx.selectDistinct({ c: deliveries.countryCode }).from(deliveries).where(eq(deliveries.orderId, order.id));
+    await assertFakeAllowed(tx, rails, railName, order.userId);
     await assertRailAllowed(tx, railName, dls.flatMap((d) => (d.c ? [d.c] : [])));
     await assertLiveGate(tx, rail);
     const urlFor = async (i: IntentRow) => (railName === "crypto" ? hostedUrlOf(tx, { intentId: i.id }) : i.providerId && rail.approvalUrlFor ? rail.approvalUrlFor(i.providerId) : null);
@@ -150,6 +152,10 @@ export async function capturePayment(db: Db, rails: Rails, args: { intentId: str
   if (!ord || (ord.state !== "draft" && ord.state !== "awaiting_payment")) throw new ApiError(409, "order_not_payable", `Order is ${ord?.state ?? "missing"}; nothing was captured`);
 
   const rail = rails.get(intent.rail);
+  if (rails.isFake(intent.rail)) {
+    const [o] = await db.select({ userId: orders.userId }).from(orders).where(eq(orders.id, intent.orderId)).limit(1);
+    await assertFakeAllowed(db, rails, intent.rail, o?.userId ?? null);
+  }
   await assertLiveGate(db, rail);
   let res;
   try {
