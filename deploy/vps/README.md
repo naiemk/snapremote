@@ -27,5 +27,6 @@ Lives in `~/services/snapremote` on the VPS. Images come from GHCR (`:main`, bui
 
 Hosts: `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io`, and under the shared Trustless Commerce domain
 `https://snapremote.trustless-commerce.com`, `https://sr-{admin,ops,api}.trustless-commerce.com` (one-level names, so Cloudflare's
-universal cert covers them). The public hosts are set in the server `.env`: `PUBLIC_BASE_URL` (api), `PUBLIC_API_URL`, `TRUSTED_ORIGINS`.
+universal cert covers them). The public hosts are set in the server `.env`: `PUBLIC_BASE_URL` (api), `PUBLIC_API_URL`, `TRUSTED_ORIGINS`, `SHOP_BASE_URL`,
+`CARE_EVIDENCE_HOSTS` (older api hosts whose media URLs stay valid as care evidence).
 E2E against it: `E2E_DOMAIN=snapremote.57-131-150-182.sslip.io pnpm --dir apps/e2e exec playwright test`.
