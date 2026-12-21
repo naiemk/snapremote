@@ -30,3 +30,8 @@ Hosts: `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io`, and un
 universal cert covers them). The public hosts are set in the server `.env`: `PUBLIC_BASE_URL` (api), `PUBLIC_API_URL`, `TRUSTED_ORIGINS`, `SHOP_BASE_URL`,
 `CARE_EVIDENCE_HOSTS` (older api hosts whose media URLs stay valid as care evidence).
 E2E against it: `E2E_DOMAIN=snapremote.57-131-150-182.sslip.io pnpm --dir apps/e2e exec playwright test`.
+
+Mail: `SMTP_URL=direct://` delivers straight to each recipient's MX from the VPS (port 25), signed with DKIM
+(`SMTP_DKIM_DOMAIN`, `SMTP_DKIM_SELECTOR`, `SMTP_DKIM_KEY_PATH=/run/sr-secrets/<key>.pem`, key file in `./secrets/`).
+`SMTP_HELO` should match the IP's reverse DNS. Addresses at reserved test domains (`*.example.com`, `.test`, …) never
+leave the box; they land in the dev mailbox, so e2e keeps working.

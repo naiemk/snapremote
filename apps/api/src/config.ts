@@ -38,9 +38,16 @@ const envSchema = z.object({
   FAKE_WEBHOOK_SECRET: z.preprocess(blank, z.string().min(32).optional()),
   /** Largest single wallet top-up, in minor units of the wallet currency (no per-currency caps). */
   WALLET_TOPUP_MAX_MINOR: z.preprocess(blank, z.coerce.number().int().positive().default(50000)),
-  /** SMTP connection URL for outbound email, e.g. smtps://user:pass@host:465. Required unless DEV_MODE=1. */
+  /** SMTP connection URL for outbound email, e.g. smtps://user:pass@host:465, or direct:// to deliver to each
+   *  recipient's MX on port 25. Required unless DEV_MODE=1. */
   SMTP_URL: z.string().min(1).optional(),
   SMTP_FROM: z.string().min(1).default("SnapRemote <no-reply@localhost>"),
+  /** EHLO name for direct:// delivery (match the sending IP's reverse DNS). */
+  SMTP_HELO: z.preprocess(blank, z.string().min(1).optional()),
+  /** DKIM signing: all three or none. The key file is a PEM private key. */
+  SMTP_DKIM_DOMAIN: z.preprocess(blank, z.string().min(1).optional()),
+  SMTP_DKIM_SELECTOR: z.preprocess(blank, z.string().min(1).optional()),
+  SMTP_DKIM_KEY_PATH: z.preprocess(blank, z.string().min(1).optional()),
   /** Fastify trustProxy: "true"/"false", a hop count (e.g. 1), or a CIDR/IP list. Default false. */
   TRUST_PROXY: z
     .string()

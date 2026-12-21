@@ -43,6 +43,12 @@ services:
       WALLET_TOPUP_MAX_MINOR: ${WALLET_TOPUP_MAX_MINOR:-50000}
       SHOP_BASE_URL: ${SHOP_BASE_URL:-}
       CARE_EVIDENCE_HOSTS: ${CARE_EVIDENCE_HOSTS:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-SnapRemote <no-reply@localhost>}
+      SMTP_HELO: ${SMTP_HELO:-}
+      SMTP_DKIM_DOMAIN: ${SMTP_DKIM_DOMAIN:-}
+      SMTP_DKIM_SELECTOR: ${SMTP_DKIM_SELECTOR:-}
+      SMTP_DKIM_KEY_PATH: ${SMTP_DKIM_KEY_PATH:-}
       TRUST_PROXY: "1"
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-https://shop.snapremote.57-131-150-182.sslip.io,https://admin.snapremote.57-131-150-182.sslip.io,https://ops.snapremote.57-131-150-182.sslip.io}
       NODE_OPTIONS: --max-old-space-size=200
@@ -51,6 +57,7 @@ services:
     user: "${HOST_UID:-1001}:${HOST_GID:-1001}"
     volumes:
       - ./uploads:/data/uploads
+      - ./secrets:/run/sr-secrets:ro
     networks: [internal, vps-edge]
 
   sr-shop:

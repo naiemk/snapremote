@@ -65,18 +65,84 @@ export class DevEmailSender implements EmailSender, MailSender {
   }
 }
 
-/** Production sender: plain SMTP via nodemailer. The OTP is never logged. */
+/** DKIM signing for outbound mail. */
+export interface DkimOptions {
+  domainName: string;
+  keySelector: string;
+  privateKey: string;
+}
+
+export interface SmtpOptions {
+  /** EHLO name for direct delivery; should match the sending IP's PTR. */
+  helo?: string;
+  dkim?: DkimOptions;
+  /** MX lookup, injectable for tests. */
+  resolveMx?: (domain: string) => Promise<{ exchange: string; priority: number }[]>;
+}
+
+/** `direct://` sends straight to the recipient domain's MX on port 25 (no relay). */
+export const DIRECT_SMTP_URL = "direct://";
+
+type Transport = { sendMail(m: Record<string, unknown>): Promise<unknown> };
+
+/**
+ * Production sender via nodemailer. SMTP_URL is a relay URL (smtps://user:pass@host:465) or `direct://`,
+ * which delivers to the recipient's MX itself (opportunistic STARTTLS), DKIM-signed when configured.
+ * The OTP is never logged.
+ */
 export class SmtpEmailSender implements EmailSender, MailSender {
-  private readonly transport;
+  private readonly relay?: Transport;
+  private readonly resolveMx: NonNullable<SmtpOptions["resolveMx"]>;
   constructor(
     smtpUrl: string,
     private readonly from: string,
+    private readonly opts: SmtpOptions = {},
   ) {
-    this.transport = nodemailer.createTransport(smtpUrl);
+    this.resolveMx = opts.resolveMx ?? resolveMxDns;
+    if (smtpUrl !== DIRECT_SMTP_URL) {
+      this.relay = opts.dkim ? nodemailer.createTransport(smtpUrl, { dkim: opts.dkim }) : nodemailer.createTransport(smtpUrl);
+    }
+  }
+  /** The transport for one recipient: the relay, or nodemailer pointed at each MX in priority order. */
+  protected async deliver(message: Record<string, unknown> & { to: string }): Promise<void> {
+    if (this.relay) {
+      await this.relay.sendMail(message);
+      return;
+    }
+    const domain = message.to.slice(message.to.lastIndexOf("@") + 1).toLowerCase();
+    if (!domain) throw new Error("recipient has no domain");
+    const mx = (await this.resolveMx(domain).catch(() => [])).sort((a, b) => a.priority - b.priority).map((r) => r.exchange);
+    const hosts = mx.length ? mx : [domain];
+    let lastErr: unknown;
+    for (const host of hosts) {
+      try {
+        await this.transportFor(host).sendMail(message);
+        return;
+      } catch (err) {
+        lastErr = err;
+        // A 5xx is the recipient refusing the message; another MX will say the same.
+        if (typeof (err as { responseCode?: number }).responseCode === "number" && (err as { responseCode: number }).responseCode >= 500) break;
+      }
+    }
+    throw lastErr;
+  }
+  protected transportFor(host: string): Transport {
+    return nodemailer.createTransport({
+      host,
+      port: 25,
+      secure: false,
+      name: this.opts.helo,
+      // MX-to-MX TLS is opportunistic: many MX certs don't match their hostname.
+      tls: { rejectUnauthorized: false },
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 30_000,
+      ...(this.opts.dkim ? { dkim: this.opts.dkim } : {}),
+    });
   }
   async sendOtp(email: string, otp: string, type: OtpType): Promise<void> {
     const subject = type === "sign-in" ? "Your SnapRemote sign-in code" : "Your SnapRemote verification code";
-    await this.transport.sendMail({
+    await this.deliver({
       from: this.from,
       to: email,
       subject,
@@ -84,6 +150,34 @@ export class SmtpEmailSender implements EmailSender, MailSender {
     });
   }
   async sendMail(mail: OutboundMail): Promise<void> {
-    await this.transport.sendMail({ from: this.from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text });
+    await this.deliver({ from: this.from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text });
+  }
+}
+
+async function resolveMxDns(domain: string) {
+  const { resolveMx } = await import("node:dns/promises");
+  return resolveMx(domain);
+}
+
+/** RFC 2606/6761 names that can never receive mail. */
+export function isReservedEmailDomain(email: string): boolean {
+  const d = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+  return /(^|\.)(example\.(com|net|org)|test|invalid|localhost|example)$/.test(d);
+}
+
+/**
+ * Real SMTP for real addresses; reserved test domains (e2e users at *.example.com) go to the dev mailbox
+ * instead, so tests keep working on a box with SMTP and never send mail that would bounce.
+ */
+export class SinkingEmailSender implements EmailSender, MailSender {
+  constructor(
+    private readonly real: EmailSender & MailSender,
+    private readonly sink: EmailSender & MailSender,
+  ) {}
+  sendOtp(email: string, otp: string, type: OtpType): Promise<void> {
+    return (isReservedEmailDomain(email) ? this.sink : this.real).sendOtp(email, otp, type);
+  }
+  sendMail(mail: OutboundMail): Promise<void> {
+    return (isReservedEmailDomain(mail.to) ? this.sink : this.real).sendMail(mail);
   }
 }

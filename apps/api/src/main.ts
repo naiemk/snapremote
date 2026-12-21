@@ -1,7 +1,8 @@
 import { createDb } from "@snapremote/db";
 import { buildApp } from "./app.js";
 import { DEV_AUTH_SECRET, loadConfig } from "./config.js";
-import { DevEmailSender, DevMailbox, SmtpEmailSender, type EmailSender, type MailSender } from "./auth/email.js";
+import { readFileSync } from "node:fs";
+import { DevEmailSender, DevMailbox, SinkingEmailSender, SmtpEmailSender, type DkimOptions, type EmailSender, type MailSender } from "./auth/email.js";
 import { seedBootstrapAdmin } from "./seed.js";
 import { railsFromEnv } from "./payments/rails.js";
 import { startWorker } from "./worker.js";
@@ -9,7 +10,15 @@ import { startWorker } from "./worker.js";
 const config = loadConfig();
 const { db, close } = createDb(config.DATABASE_URL);
 const mailbox = new DevMailbox();
-const smtp = config.SMTP_URL ? new SmtpEmailSender(config.SMTP_URL, config.SMTP_FROM) : undefined;
+const dkimParts = [config.SMTP_DKIM_DOMAIN, config.SMTP_DKIM_SELECTOR, config.SMTP_DKIM_KEY_PATH];
+if (dkimParts.some(Boolean) && !dkimParts.every(Boolean)) throw new Error("set SMTP_DKIM_DOMAIN, SMTP_DKIM_SELECTOR and SMTP_DKIM_KEY_PATH together");
+const dkim: DkimOptions | undefined =
+  config.SMTP_DKIM_DOMAIN && config.SMTP_DKIM_SELECTOR && config.SMTP_DKIM_KEY_PATH
+    ? { domainName: config.SMTP_DKIM_DOMAIN, keySelector: config.SMTP_DKIM_SELECTOR, privateKey: readFileSync(config.SMTP_DKIM_KEY_PATH, "utf8") }
+    : undefined;
+const realSmtp = config.SMTP_URL ? new SmtpEmailSender(config.SMTP_URL, config.SMTP_FROM, { helo: config.SMTP_HELO, dkim }) : undefined;
+// Reserved test domains (e2e users) never leave the box: they land in the dev mailbox.
+const smtp = realSmtp ? new SinkingEmailSender(realSmtp, new DevEmailSender(mailbox, { info: () => {} })) : undefined;
 const app = await buildApp({
   db,
   logLevel: config.LOG_LEVEL,
