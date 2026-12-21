@@ -67,7 +67,7 @@ describe.skipIf(!available)("rate limits persist in Postgres", () => {
     expect(await consumeWindow(db, key, 2, 200)).toBe(true);
   });
 
-  // Better Auth's own limiter allows 3 sends a minute per IP, so the hourly/daily budgets are pre-spent through the same keys.
+  // Better Auth's own limiter allows 3 sends a minute per IP, so the hourly budget are pre-spent through the same keys.
   const spend = async (key: string, n: number) => {
     for (let i = 0; i < n; i++) await consumeWindow(db, key, 1000, 24 * 60 * 60 * 1000);
   };
@@ -83,17 +83,6 @@ describe.skipIf(!available)("rate limits persist in Postgres", () => {
     expect(sent.length).toBe(0);
     expect((await sendFrom(app, email, "198.51.100.2")).statusCode).toBe(200);
     expect(sent.length).toBe(1);
-    await app.close();
-  });
-
-  it("OTP sends keep a per-email daily cap across all IPs", async () => {
-    const sent: string[] = [];
-    const app = await mk(sent);
-    const email = `bomb-${RUN}@example.com`;
-    await spend(`otp-send-day:${email}`, 30);
-    expect((await sendFrom(app, email, "198.51.100.30")).statusCode).toBe(429);
-    expect(sent.length).toBe(0);
-    expect((await sendFrom(app, `other-${RUN}@example.com`, "198.51.100.30")).statusCode).toBe(200);
     await app.close();
   });
 

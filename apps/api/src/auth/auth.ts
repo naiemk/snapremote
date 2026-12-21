@@ -41,8 +41,6 @@ const OTP_SEND_PATHS = new Set(["/email-otp/send-verification-otp", "/email-otp/
 export const OTP_SENDS_PER_EMAIL_IP = 5;
 export const OTP_WINDOW_MS = 60 * 60 * 1000;
 /** Loose cap per email across all IPs: inbox flooding. */
-export const OTP_SENDS_PER_EMAIL_DAY = 30;
-export const OTP_DAY_MS = 24 * 60 * 60 * 1000;
 
 export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit }: AuthOptions) {
   const signingOut = new WeakMap<Request, { id: string; kind?: string }>();
@@ -111,14 +109,14 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           const s = await getSessionFromCtx(ctx).catch(() => null);
           if (s) signingOut.set(ctx.request, s.user as { id: string; kind?: string });
         }
-        // Code sends: tight cap per (email, IP) plus a loose per-email daily cap against inbox flooding. The IP is the one
+        // Code sends: cap per (email, IP). No per-email cap across IPs: any such cap lets an attacker lock a buyer out of OTP
+        // sign-in, which is worse than bounded inbox flooding (5/h per IP, plus Better Auth's per-IP limiter). The IP is the one
         // the API resolved through trustProxy (app.ts overwrites x-forwarded-for with req.ip before calling the handler).
         if (rateLimit && OTP_SEND_PATHS.has(ctx.path) && typeof body?.email === "string") {
           const em = body.email.trim().toLowerCase();
           const ip = ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
           const tooMany = () => new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested for this email, try again later" });
           if (!(await consumeWindow(db, `otp-send:${em}:${ip}`, OTP_SENDS_PER_EMAIL_IP, OTP_WINDOW_MS))) throw tooMany();
-          if (!(await consumeWindow(db, `otp-send-day:${em}`, OTP_SENDS_PER_EMAIL_DAY, OTP_DAY_MS))) throw tooMany();
         }
         const isEmailOtp = ctx.path.startsWith("/email-otp/") || ctx.path.startsWith("/sign-in/email-otp");
         const isReset = ctx.path.startsWith("/forget-password") || ctx.path.startsWith("/reset-password") || ctx.path.startsWith("/request-password-reset");
