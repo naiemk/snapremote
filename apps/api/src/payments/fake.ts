@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { mulRatio, money, type Money } from "@snapremote/money";
 import {
   RailError,
@@ -19,8 +19,14 @@ export interface FakeRailOptions {
   /** Processor fee as basis points of the amount plus a fixed minor amount. Default 2.9% + 30. */
   feeBps?: bigint;
   feeFixedMinor?: bigint;
-  /** Shared secret the fake webhook must present in x-fake-signature. */
+  /** Shared secret the fake webhook must present in x-fake-signature (FAKE_WEBHOOK_SECRET). Unset: every fake webhook is refused. */
   webhookSecret?: string;
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const x = createHash("sha256").update(a).digest();
+  const y = createHash("sha256").update(b).digest();
+  return timingSafeEqual(x, y);
 }
 
 const h = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -101,7 +107,7 @@ export class FakeRail implements PaymentRail {
 
   /** Body: { id, type: "capture_completed" | "refund_completed" | "refund_failed" | other, ... } with header x-fake-signature = secret. */
   async parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>): Promise<WebhookEvent> {
-    if (headers["x-fake-signature"] !== (this.opts.webhookSecret ?? "fake-secret")) throw new RailError("bad_signature", "bad fake signature");
+    if (!this.opts.webhookSecret || !safeEqual(String(headers["x-fake-signature"] ?? ""), this.opts.webhookSecret)) throw new RailError("bad_signature", "bad fake signature");
     const b = JSON.parse(rawBody) as {
       id: string;
       type: string;

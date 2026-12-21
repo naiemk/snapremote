@@ -14,6 +14,7 @@ import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { reconcileCancelRefunds } from "../src/orders/service.js";
 import { reconcileOrphanCaptures } from "../src/payments/service.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -68,7 +69,7 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     app.inject({ method, url, headers: { origin: BASE, ...headers }, ...(payload === undefined ? {} : { payload: payload as object }) });
   async function signIn(email: string) {
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     const cookie = cookiesOf(ok);
     // Checkout needs the current policies accepted.
@@ -152,8 +153,8 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    rails = new Rails([new FakeRail()], "fake");
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
+    rails = new Rails([new FakeRail({ webhookSecret: "fake-secret" })], "fake");
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails });
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
     usArea = await mkArea("US", "us-all");
     await mkArea("IR", "ir-all");

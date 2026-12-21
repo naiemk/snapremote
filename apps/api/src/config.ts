@@ -22,6 +22,19 @@ const envSchema = z.object({
   DEV_MODE: z.string().optional().transform((v) => v === "1"),
   /** "1" mounts GET /v1/dev/mailbox (returns the latest OTP per email). Dev box only. */
   DEV_MAILBOX: z.string().optional().transform((v) => v === "1"),
+  /** Secret for GET /v1/dev/mailbox (header x-dev-mailbox-token, 32+ chars). Required when DEV_MAILBOX=1. */
+  DEV_MAILBOX_TOKEN: z.string().min(32).optional(),
+  /** Fake payment rails (fake card, fake chain, /simulate): off (default), allowlist (only FAKE_RAIL_EMAILS buyers) or all (localhost only). */
+  FAKE_RAILS: z.enum(["off", "allowlist", "all"]).default("off"),
+  /** Comma-separated buyer emails allowed on the fake rails in allowlist mode; "*@domain" matches a whole domain. */
+  FAKE_RAIL_EMAILS: z
+    .string()
+    .default("")
+    .transform((s) => s.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean)),
+  /** Secret the fake rail webhooks must present (32+ chars). Required when FAKE_RAILS is not off. */
+  FAKE_WEBHOOK_SECRET: z.string().min(32).optional(),
+  /** Largest single wallet top-up, in minor units. */
+  WALLET_TOPUP_MAX_MINOR: z.coerce.number().int().positive().default(50000),
   /** SMTP connection URL for outbound email, e.g. smtps://user:pass@host:465. Required unless DEV_MODE=1. */
   SMTP_URL: z.string().min(1).optional(),
   SMTP_FROM: z.string().min(1).default("SnapRemote <no-reply@localhost>"),
@@ -64,6 +77,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (missing.length) throw new Error(`${missing.join(", ")} required unless DEV_MODE=1`);
     const paypal = (["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_WEBHOOK_ID"] as const).filter((k) => !c[k]);
     if (paypal.length) throw new Error(`${paypal.join(", ")} required unless DEV_MODE=1`);
+  }
+  if (c.DEV_MAILBOX && !c.DEV_MAILBOX_TOKEN) throw new Error("DEV_MAILBOX_TOKEN (32+ chars) is required when DEV_MAILBOX=1");
+  if (c.FAKE_RAILS !== "off" && !c.FAKE_WEBHOOK_SECRET) throw new Error("FAKE_WEBHOOK_SECRET (32+ chars) is required when FAKE_RAILS is not off");
+  if (c.FAKE_RAILS === "all") {
+    const host = c.PUBLIC_BASE_URL ? new URL(c.PUBLIC_BASE_URL).hostname : c.DEV_MODE ? "localhost" : "";
+    if (host !== "localhost" && host !== "127.0.0.1") throw new Error("FAKE_RAILS=all is only allowed when PUBLIC_BASE_URL is localhost or 127.0.0.1");
   }
   return c;
 }

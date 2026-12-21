@@ -17,6 +17,7 @@ import { rewardReferralOnDelivery } from "../src/referrals/service.js";
 import { applyWalletMove } from "../src/wallet/core.js";
 import { INTENT_TTL_MS } from "../src/payments/service.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -63,7 +64,7 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     app.inject({ method, url, headers: { origin: BASE, ...headers }, ...(payload === undefined ? {} : { payload: payload as object }) });
   async function signIn(email: string) {
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     return { cookie: ok.cookies.map((c) => `${c.name}=${c.value}`).join("; "), id: ok.json().user.id as string };
   }
@@ -88,7 +89,7 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false });
+    app = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false });
     // A real admin (password + TOTP) session processes the requests.
     const pw = "correct-horse-battery";
     expect(await seedBootstrapAdmin(db, `admin-${RUN}@example.com`, pw)).toBe("created");

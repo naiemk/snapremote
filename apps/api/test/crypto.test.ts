@@ -16,9 +16,11 @@ import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 import { CryptoRail } from "../src/payments/crypto.js";
-import { FakeChainProvider, FAKE_CHAIN_WEBHOOK_SECRET } from "../src/payments/crypto-fake.js";
+import { FakeChainProvider } from "../src/payments/crypto-fake.js";
 import { pollOpenInvoices, syncInvoice } from "../src/payments/crypto-settle.js";
 import { evaluateAlerts } from "../src/alerts/engine.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
+const FAKE_CHAIN_WEBHOOK_SECRET = "test-chain-webhook-secret-0123456789";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -74,7 +76,7 @@ describe.skipIf(!available)("crypto rail", () => {
     app.inject({ method, url, headers: { origin: BASE, ...headers }, ...(payload === undefined ? {} : { payload: payload as object }) });
   async function signIn(email: string) {
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     const cookie = cookiesOf(ok);
     // Checkout needs the current policies accepted.
@@ -158,10 +160,10 @@ describe.skipIf(!available)("crypto rail", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    fake = new FakeRail();
-    chain = new FakeChainProvider();
+    fake = new FakeRail({ webhookSecret: "fake-secret" });
+    chain = new FakeChainProvider({ webhookSecret: FAKE_CHAIN_WEBHOOK_SECRET });
     rails = new Rails([fake, new CryptoRail(chain, { webhookSecret: FAKE_CHAIN_WEBHOOK_SECRET, fake: true })], "fake");
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails });
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
     usArea = await mkArea("US", `us-all-${RUN}`);
     await mkArea("IR", `ir-all-${RUN}`);
@@ -392,7 +394,7 @@ describe.skipIf(!available)("crypto rail", () => {
 
   it("the provider cannot set our amount: createIntent rejects a different amount or currency", async () => {
     const mk = (over: Partial<{ amountMinor: bigint; currency: string }>) => {
-      const p = new FakeChainProvider();
+      const p = new FakeChainProvider({ webhookSecret: FAKE_CHAIN_WEBHOOK_SECRET });
       const orig = p.createInvoice.bind(p);
       p.createInvoice = async (i) => {
         const inv = await orig(i);

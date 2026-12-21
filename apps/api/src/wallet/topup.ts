@@ -12,6 +12,7 @@ import { applyWalletMove } from "./core.js";
 import { hostedUrlOf, insertInvoice } from "../payments/crypto-settle.js";
 import { assertLiveGate } from "../compliance/service.js";
 import { assertRailAllowed } from "../payments/rail-settings.js";
+import { walletTopupMax } from "./limits.js";
 
 export type TopupRow = typeof walletTopups.$inferSelect;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -27,6 +28,7 @@ export interface StartTopupArgs {
 /** Creates (or replays) a top-up with the provider. Nothing is credited until the capture is confirmed. */
 export async function startTopup(db: Db, rails: Rails, a: StartTopupArgs): Promise<{ topup: TopupRow; approvalUrl: string | null; replayed: boolean }> {
   if (a.amountMinor <= 0n) throw new ApiError(400, "invalid_amount", "Top-up amount must be positive");
+  if (a.amountMinor > walletTopupMax()) throw new ApiError(400, "topup_too_large", `Top-up amount exceeds the maximum of ${walletTopupMax()} minor units`);
   const railName = a.rail ?? rails.defaultRail;
   const rail = rails.get(railName);
   // The buyer's country, when we know it (their latest address); otherwise the rail must be enabled in the default market (most restrictive reading).

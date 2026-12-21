@@ -47,7 +47,7 @@ describe.skipIf(!available)("CFO dashboard and exports", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    app = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: true, rateLimit: false, rails: new Rails([new FakeRail()], "fake") });
+    app = await buildApp({ db, logLevel: "silent", baseUrl: "http://localhost:3000", devMode: true, rateLimit: false, rails: new Rails([new FakeRail({ webhookSecret: "fake-secret" })], "fake") });
     const [u] = await db.insert(users).values({ email: `dash-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com` }).returning();
     userId = u!.id;
 

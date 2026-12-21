@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test"
 import { SHOP, buyPaidOrder } from "./helpers/checkout.js"
 
 // Money path on the fake payment rail: sign in (dev mailbox OTP), add to cart, checkout, paid order, public tracking.
-// Needs the API to run with DEV_MAILBOX=1 and a seeded demo catalog; otherwise the test skips cleanly.
+// Needs E2E_DEV_MAILBOX_TOKEN (= the API's DEV_MAILBOX_TOKEN), the API with DEV_MAILBOX=1, FAKE_RAILS=allowlist with FAKE_RAIL_EMAILS=*@e2e.example.com, and a seeded demo catalog; otherwise the test skips cleanly.
 
 test.use({ viewport: { width: 360, height: 780 } })
 

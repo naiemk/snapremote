@@ -16,6 +16,7 @@ import { careRefundCapMinor } from "../src/routes/care.js";
 import { RailError } from "../src/payments/rail.js";
 import { Rails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -70,7 +71,7 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     app.inject({ method, url, headers: { origin: BASE, ...headers }, ...(payload === undefined ? {} : { payload: payload as object }) });
   async function signIn(email: string) {
     await app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE } });
-    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}` })).json();
+    const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
     const ok = await app.inject({ method: "POST", url: "/v1/auth/sign-in/email-otp", payload: { email, otp: entry.otp }, headers: { origin: BASE } });
     const cookie = cookiesOf(ok);
     // Checkout needs the current policies accepted.
@@ -163,9 +164,9 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     const d = createDb(url);
     db = d.db;
     close = d.close;
-    fake = new FakeRail();
+    fake = new FakeRail({ webhookSecret: "fake-secret" });
     rails = new Rails([fake], "fake");
-    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, rateLimit: false, rails });
+    app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails });
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
     usArea = await mkArea("US", `us-all-${RUN}`);
     await mkArea("IR", `ir-all-${RUN}`);
