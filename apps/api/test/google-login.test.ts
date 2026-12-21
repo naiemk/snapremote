@@ -97,6 +97,18 @@ describe.skipIf(!(container ?? externalUrl))("google sign-in", () => {
     expect(r.statusCode).toBeGreaterThanOrEqual(400);
   });
 
+  it("uses GOOGLE_REDIRECT_URI when set (callback via the shop proxy)", async () => {
+    const shop = "https://shop.example.com/v1/auth/callback/google";
+    const viaShop = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, rateLimit: false, google: { clientId: "cid", clientSecret: "csecret", redirectURI: shop } });
+    try {
+      const r = await viaShop.inject({ method: "POST", url: "/v1/auth/sign-in/social", headers: { origin: BASE, "content-type": "application/json" }, payload: { provider: "google", callbackURL: "/" } });
+      const authUrl = new URL((r.json() as { url: string }).url);
+      expect(authUrl.searchParams.get("redirect_uri")).toBe(shop);
+    } finally {
+      await viaShop.close();
+    }
+  });
+
   it("reports enabled when configured", async () => {
     configureAuthProviders({ google: true });
     expect((await on.inject({ method: "GET", url: "/v1/auth-config" })).json()).toEqual({ google: true });

@@ -32,7 +32,7 @@ export interface AuthOptions {
   /** Receives auth events (sign-in, 2FA changes, password changes, sign-out). */
   onAudit: (entry: AuditEntry) => Promise<void>;
   /** Google sign-in for buyers; omitted = disabled. */
-  google?: { clientId: string; clientSecret: string };
+  google?: { clientId: string; clientSecret: string; redirectURI?: string };
 }
 
 /**
@@ -80,7 +80,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
     },
     // Google: buyers only. Linking to an existing buyer needs Google to report the email as verified (and the local email to be
     // verified, the Better Auth default); staff accounts are refused in databaseHooks.account.create below.
-    socialProviders: google ? { google: { clientId: google.clientId, clientSecret: google.clientSecret } } : {},
+    socialProviders: google ? { google: { clientId: google.clientId, clientSecret: google.clientSecret, ...(google.redirectURI ? { redirectURI: google.redirectURI } : {}) } } : {},
     account: { accountLinking: { enabled: true } },
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
     plugins: [

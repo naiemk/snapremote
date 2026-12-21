@@ -75,6 +75,8 @@ const envSchema = z.object({
   /** Google sign-in for buyers. Both or neither (blank = unset). Redirect URI: ${PUBLIC_BASE_URL}/v1/auth/callback/google. */
   GOOGLE_CLIENT_ID: z.preprocess(blank, z.string().min(1).optional()),
   GOOGLE_CLIENT_SECRET: z.preprocess(blank, z.string().min(1).optional()),
+  /** Override the OAuth callback, e.g. https://<shop host>/v1/auth/callback/google so the state cookie (set via the shop's /v1 proxy) is on the same host. */
+  GOOGLE_REDIRECT_URI: z.preprocess(blank, z.string().url().optional()),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
 });

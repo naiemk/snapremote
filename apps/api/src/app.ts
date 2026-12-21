@@ -60,7 +60,7 @@ export interface AppDeps {
   /** Payment rails. Default: PayPal when PAYPAL_CLIENT_ID is set, else the fake rail. */
   rails?: Rails;
   /** Google sign-in credentials; omitted = Google sign-in disabled. */
-  google?: { clientId: string; clientSecret: string };
+  google?: { clientId: string; clientSecret: string; redirectURI?: string };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
