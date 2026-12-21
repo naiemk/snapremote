@@ -37,8 +37,12 @@ export interface AuthOptions {
  * - staff: email + password, TOTP second factor; email OTP is refused for staff accounts.
  */
 const OTP_SEND_PATHS = new Set(["/email-otp/send-verification-otp", "/email-otp/request-password-reset", "/forget-password/email-otp", "/request-password-reset", "/forget-password"]);
-export const OTP_SENDS_PER_EMAIL = 5;
+/** Tight cap per (email, client IP): an attacker cannot lock a buyer out, since other IPs keep their own budget. */
+export const OTP_SENDS_PER_EMAIL_IP = 5;
 export const OTP_WINDOW_MS = 60 * 60 * 1000;
+/** Loose cap per email across all IPs: inbox flooding. */
+export const OTP_SENDS_PER_EMAIL_DAY = 30;
+export const OTP_DAY_MS = 24 * 60 * 60 * 1000;
 
 export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit }: AuthOptions) {
   const signingOut = new WeakMap<Request, { id: string; kind?: string }>();
@@ -107,10 +111,14 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           const s = await getSessionFromCtx(ctx).catch(() => null);
           if (s) signingOut.set(ctx.request, s.user as { id: string; kind?: string });
         }
-        // Per-email cap on anything that sends a code, on top of the per-IP limit: nobody can email-bomb an inbox.
+        // Code sends: tight cap per (email, IP) plus a loose per-email daily cap against inbox flooding. The IP is the one
+        // the API resolved through trustProxy (app.ts overwrites x-forwarded-for with req.ip before calling the handler).
         if (rateLimit && OTP_SEND_PATHS.has(ctx.path) && typeof body?.email === "string") {
-          const ok = await consumeWindow(db, `otp-send:${body.email.trim().toLowerCase()}`, OTP_SENDS_PER_EMAIL, OTP_WINDOW_MS);
-          if (!ok) throw new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested for this email, try again later" });
+          const em = body.email.trim().toLowerCase();
+          const ip = ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+          const tooMany = () => new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested for this email, try again later" });
+          if (!(await consumeWindow(db, `otp-send:${em}:${ip}`, OTP_SENDS_PER_EMAIL_IP, OTP_WINDOW_MS))) throw tooMany();
+          if (!(await consumeWindow(db, `otp-send-day:${em}`, OTP_SENDS_PER_EMAIL_DAY, OTP_DAY_MS))) throw tooMany();
         }
         const isEmailOtp = ctx.path.startsWith("/email-otp/") || ctx.path.startsWith("/sign-in/email-otp");
         const isReset = ctx.path.startsWith("/forget-password") || ctx.path.startsWith("/reset-password") || ctx.path.startsWith("/request-password-reset");

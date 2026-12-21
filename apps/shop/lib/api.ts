@@ -1,5 +1,7 @@
 import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck, PolicyKind, PolicyVersionDto, AccountProfile, AccountExport, DeletionRequestDto } from "@snapremote/schemas"
 
+import { unsubscribeBrowser } from "./push"
+
 /** Buyer API client (browser). Same-origin `/v1/*` is proxied to the API at runtime (see app/v1/[...path]/route.ts). */
 export class ApiFail extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
@@ -49,7 +51,14 @@ export const api = {
   session: () => call<{ user: { id: string; email: string } } | null>("GET", "/v1/auth/get-session"),
   sendOtp: (email: string) => call<unknown>("POST", "/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" }),
   verifyOtp: (email: string, otp: string) => call<unknown>("POST", "/v1/auth/sign-in/email-otp", { email, otp }),
-  signOut: () => call<unknown>("POST", "/v1/auth/sign-out", {}),
+  /** Drops this browser's push subscription (and the server row, while the session still exists) before ending the session, so a shared browser does not keep the previous account's endpoint. */
+  signOut: async () => {
+    try {
+      const endpoint = await unsubscribeBrowser()
+      if (endpoint) await api.unsubscribePush(endpoint)
+    } catch { /* best effort: sign-out must still happen */ }
+    return call<unknown>("POST", "/v1/auth/sign-out", {})
+  },
   getCart: () => call<CartDto>("GET", "/v1/cart"),
   addDelivery: (b: { recipientId: string; addressId: string; deliveryDate: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
   updateDelivery: (id: string, b: DeliveryEdit) => call<CartDto>("PATCH", `/v1/cart/deliveries/${id}`, b),

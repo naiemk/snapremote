@@ -91,9 +91,10 @@ export async function sendPushToUser(
   const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   let delivered = 0;
   for (const s of subs) {
-    // Defence in depth against rows written before the allowlist existed: never POST to a non-push host.
+    // Defence in depth against rows written before the allowlist existed: never POST to a non-push host; drop the row.
     if (!isAllowedPushEndpoint(s.endpoint)) {
-      log?.error({ subscription: s.id }, "web push skipped: endpoint host not allowed");
+      log?.error({ subscription: s.id }, "web push: stored endpoint host not allowed, row deleted");
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, s.id));
       continue;
     }
     try {

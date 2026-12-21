@@ -156,7 +156,7 @@ export async function buildApp({
       if (!limited) return;
       const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : "product-requests";
       if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, CAP, WINDOW_MS))) {
-        return reply.code(429).header("retry-after", "3").send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
+        return reply.code(429).header("retry-after", String(WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
       }
     });
   }
@@ -170,6 +170,8 @@ export async function buildApp({
     if (!req.headers.cookie || req.headers.authorization || req.url.startsWith("/v1/auth/")) return;
     const origin = req.headers.origin;
     const site = req.headers["sec-fetch-site"];
+    // Backoffice BFF uploads (multipart through the Next server) rely on the SameSite=Lax session cookie: Lax cookies are not
+    // sent on cross-site POSTs, so those requests carry no cookie here and never reach this check.
     if ((typeof origin === "string" && origin !== "null" ? !csrfOrigins.has(origin) : origin === "null") || site === "cross-site") {
       throw new ApiError(403, "csrf_origin", "Cross-origin request refused");
     }

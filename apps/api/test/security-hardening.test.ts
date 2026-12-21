@@ -17,13 +17,18 @@ describe("push endpoint allowlist", () => {
       expect(isAllowedPushEndpoint(u), u).toBe(false);
     }
   });
-  it("sendPushToUser skips a stored endpoint outside the allowlist", async () => {
+  it("sendPushToUser skips and deletes a stored endpoint outside the allowlist", async () => {
     const rows = [{ id: "1", endpoint: "https://internal.example/x", p256dh: "a", auth: "b" }];
-    const db = { select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rows), { limit: async () => [] }) }) }) };
+    let deleted = 0;
+    const db = {
+      select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rows), { limit: async () => [] }) }) }),
+      delete: () => ({ where: async () => void deleted++ }),
+    };
     const sent: string[] = [];
     const n = await sendPushToUser(db as never, { publicKey: "k", send: async (t) => void sent.push(t.endpoint) }, "u", "order_confirmed", { title: "t", body: "b", url: "/" });
     expect(n).toBe(0);
     expect(sent).toEqual([]);
+    expect(deleted).toBe(1);
   });
 });
 
@@ -51,5 +56,16 @@ describe("MCP tool visibility", () => {
     }
     expect(toolVisible(impls[1]!, token)).toBe(false);
     expect(toolVisible(impls[0]!, null)).toBe(true);
+  });
+});
+
+describe("CSRF origin hook", () => {
+  it("blocks Origin: null on a cookie-authenticated mutation", async () => {
+    const { buildApp } = await import("../src/app.js");
+    const app = await buildApp({ db: {} as never, logLevel: "silent", baseUrl: "http://localhost:3000", authSecret: "x".repeat(40), devMode: true });
+    const res = await app.inject({ method: "POST", url: "/v1/cart/deliveries", headers: { origin: "null", cookie: "better-auth.session_token=x" }, payload: {} });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe("csrf_origin");
+    await app.close();
   });
 });

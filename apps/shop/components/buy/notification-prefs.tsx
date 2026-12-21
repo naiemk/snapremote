@@ -5,7 +5,7 @@ import { isEssentialEmail, type NotificationPreference, type NotificationPrefere
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { api } from "../../lib/api"
-import { currentSubscription, pushSupported, subscribeBrowser, unsubscribeBrowser } from "../../lib/push"
+import { currentSubscription, pushSupported, subscribeAndRegister, unsubscribeBrowser } from "../../lib/push"
 import { AuthGate } from "./auth-gate"
 import { errorText, okText } from "./styles"
 
@@ -38,9 +38,7 @@ function Inner({ locale }: { locale: Locale }) {
     if (!pushKey) return
     setMsg(null)
     try {
-      const sub = await subscribeBrowser(pushKey)
-      if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys.auth) { setMsg({ ok: false, text: t("buy.push.denied") }); return }
-      await api.subscribePush({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } })
+      if (!(await subscribeAndRegister(pushKey, (sub) => api.subscribePush(sub)))) { setMsg({ ok: false, text: t("buy.push.denied") }); return }
       setThisDevice(true); setData(await api.getNotificationPrefs())
     } catch { setMsg({ ok: false, text: t("buy.push.error") }) }
   }

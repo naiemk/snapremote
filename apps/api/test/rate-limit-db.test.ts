@@ -67,18 +67,33 @@ describe.skipIf(!available)("rate limits persist in Postgres", () => {
     expect(await consumeWindow(db, key, 2, 200)).toBe(true);
   });
 
-  it("per-email OTP sends are capped across client IPs, and by case", async () => {
+  // Better Auth's own limiter allows 3 sends a minute per IP, so the hourly/daily budgets are pre-spent through the same keys.
+  const spend = async (key: string, n: number) => {
+    for (let i = 0; i < n; i++) await consumeWindow(db, key, 1000, 24 * 60 * 60 * 1000);
+  };
+  const sendFrom = (app: Awaited<ReturnType<typeof mk>>, email: string, ip: string) =>
+    app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email, type: "sign-in" }, headers: { origin: BASE, "x-forwarded-for": ip } });
+
+  it("OTP sends are capped per (email, IP): one IP cannot lock the buyer out of other IPs", async () => {
+    const sent: string[] = [];
+    const app = await mk(sent);
+    const email = `victim-${RUN}@example.com`;
+    await spend(`otp-send:${email}:198.51.100.1`, 5);
+    expect((await sendFrom(app, email.toUpperCase(), "198.51.100.1")).statusCode).toBe(429);
+    expect(sent.length).toBe(0);
+    expect((await sendFrom(app, email, "198.51.100.2")).statusCode).toBe(200);
+    expect(sent.length).toBe(1);
+    await app.close();
+  });
+
+  it("OTP sends keep a per-email daily cap across all IPs", async () => {
     const sent: string[] = [];
     const app = await mk(sent);
     const email = `bomb-${RUN}@example.com`;
-    const send = (n: number, e = email) =>
-      app.inject({ method: "POST", url: "/v1/auth/email-otp/send-verification-otp", payload: { email: e, type: "sign-in" }, headers: { origin: BASE, "x-forwarded-for": `198.51.100.${n}` } });
-    const codes: number[] = [];
-    for (let i = 1; i <= 6; i++) codes.push((await send(i, i % 2 ? email : email.toUpperCase())).statusCode);
-    expect(codes.slice(0, 5).every((c) => c === 200)).toBe(true);
-    expect(codes[5]).toBe(429);
-    expect(sent.length).toBe(5);
-    expect((await send(50, `other-${RUN}@example.com`)).statusCode).toBe(200);
+    await spend(`otp-send-day:${email}`, 30);
+    expect((await sendFrom(app, email, "198.51.100.30")).statusCode).toBe(429);
+    expect(sent.length).toBe(0);
+    expect((await sendFrom(app, `other-${RUN}@example.com`, "198.51.100.30")).statusCode).toBe(200);
     await app.close();
   });
 
