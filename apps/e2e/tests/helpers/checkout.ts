@@ -2,6 +2,8 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test"
 
 const D = process.env.E2E_DOMAIN
 export const SHOP = D ? `https://shop.${D}` : "http://localhost:3100"
+/** The dev mailbox is read from the API host directly: the shop proxy does not forward x-dev-mailbox-token. */
+export const API = process.env.E2E_API_URL ?? (D ? `https://api.${D}` : "http://localhost:3000")
 
 /** Buyer flow on the fake rail: sign in (dev mailbox OTP), add to cart, checkout, paid order. Returns a skip reason when the box cannot do it. */
 export async function buyPaidOrder(page: Page, request: APIRequestContext): Promise<{ skip: string } | { orderId: string; api: APIRequestContext }> {
@@ -22,7 +24,7 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
   await expect(page.getByTestId("signin-code")).toBeVisible()
   let otp: string | undefined
   for (let i = 0; i < 10 && !otp; i++) {
-    const r = await request.get(`${SHOP}/v1/dev/mailbox`, { params: { email }, headers: { "x-dev-mailbox-token": mailboxToken } })
+    const r = await request.get(`${API}/v1/dev/mailbox`, { params: { email }, headers: { "x-dev-mailbox-token": mailboxToken } })
     if (r.ok()) otp = ((await r.json()) as { entry: { otp: string } | null }).entry?.otp
     else break
     if (!otp) await page.waitForTimeout(500)

@@ -86,7 +86,16 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       }),
       twoFactor({ issuer: "SnapRemote" }),
     ],
-    rateLimit: { enabled: rateLimit, storage: "database" },
+    rateLimit: {
+      enabled: rateLimit,
+      storage: "database",
+      // Per client IP. Better Auth's default for OTP sends (3/min) is too tight behind carrier NAT, where many buyers share
+      // one IP; the per (email, IP) cap below still bounds sends to any one address.
+      customRules: {
+        "/email-otp/send-verification-otp": { window: 60, max: 10 },
+        "/sign-in/email-otp": { window: 60, max: 10 },
+      },
+    },
     databaseHooks: {
       account: {
         update: {
