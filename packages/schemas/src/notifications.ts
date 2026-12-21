@@ -86,12 +86,28 @@ export const getPushConfigRoute = defineRoute({
   scope: "public",
 });
 
+/** Push services we accept subscriptions for. A subscription endpoint is a URL our server POSTs to, so it must not be attacker-chosen (SSRF). */
+const PUSH_HOSTS = ["fcm.googleapis.com", "web.push.apple.com"];
+const PUSH_HOST_SUFFIXES = [".push.services.mozilla.com", ".notify.windows.com"];
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443")) return false;
+  const h = u.hostname.toLowerCase();
+  return PUSH_HOSTS.includes(h) || PUSH_HOST_SUFFIXES.some((s) => h.endsWith(s) && h.length > s.length);
+}
+const pushEndpointSchema = z.string().url().max(2048).refine(isAllowedPushEndpoint, "endpoint must be an https URL on a known push service");
+
 export const subscribePushRoute = defineRoute({
   name: "subscribe_push",
   method: "POST",
   path: "/v1/notifications/push/subscriptions",
   input: z.object({
-    endpoint: z.string().url().max(2048),
+    endpoint: pushEndpointSchema,
     keys: z.object({ p256dh: z.string().min(1).max(512), auth: z.string().min(1).max(512) }),
     userAgent: z.string().max(300).optional(),
     idempotencyKey,

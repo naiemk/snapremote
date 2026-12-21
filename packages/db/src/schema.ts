@@ -1930,3 +1930,26 @@ export const policyAcceptances = pgTable(
   },
   (t) => [uniqueIndex("policy_acceptances_uq").on(t.userId, t.kind, t.version)],
 );
+
+/** Better Auth's database-backed rate limiter (model "rateLimit": key, count, lastRequest in epoch ms). */
+export const authRateLimits = pgTable(
+  "auth_rate_limits",
+  {
+    id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+    key: text("key").notNull(),
+    count: integer("count").notNull(),
+    lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+  },
+  (t) => [uniqueIndex("auth_rate_limits_key_uq").on(t.key)],
+);
+
+/** Sliding-window hits for our own limiters (public confirm endpoints, per-email OTP sends). Pruned on write. */
+export const rateLimitHits = pgTable(
+  "rate_limit_hits",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    key: text("key").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("rate_limit_hits_key_at_idx").on(t.key, t.at)],
+);

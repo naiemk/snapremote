@@ -2,9 +2,10 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP, twoFactor } from "better-auth/plugins";
-import { accounts, sessions, twoFactors, users, verifications, type Db } from "@snapremote/db";
+import { accounts, authRateLimits, sessions, twoFactors, users, verifications, type Db } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
 import type { AuditEntry } from "../audit.js";
+import { consumeWindow } from "../rate-limit.js";
 import type { EmailSender } from "./email.js";
 
 const AUDITED_PATHS: Record<string, string> = {
@@ -35,6 +36,10 @@ export interface AuthOptions {
  * - buyers: email OTP (auto sign-up)
  * - staff: email + password, TOTP second factor; email OTP is refused for staff accounts.
  */
+const OTP_SEND_PATHS = new Set(["/email-otp/send-verification-otp", "/email-otp/request-password-reset", "/forget-password/email-otp", "/request-password-reset", "/forget-password"]);
+export const OTP_SENDS_PER_EMAIL = 5;
+export const OTP_WINDOW_MS = 60 * 60 * 1000;
+
 export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLimit, onAudit }: AuthOptions) {
   const signingOut = new WeakMap<Request, { id: string; kind?: string }>();
   const resetting = new WeakMap<Request, { id: string; kind?: string }>();
@@ -54,9 +59,14 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
     trustedOrigins,
     database: drizzleAdapter(db, {
       provider: "pg",
-      schema: { user: users, session: sessions, account: accounts, verification: verifications, twoFactor: twoFactors },
+      schema: { user: users, session: sessions, account: accounts, verification: verifications, twoFactor: twoFactors, rateLimit: authRateLimits },
     }),
-    advanced: { database: { generateId: "uuid" } },
+    advanced: {
+      database: { generateId: "uuid" },
+      // Explicit, not inferred: Secure whenever the public origin is https; never readable from script; no cross-site sends.
+      useSecureCookies: baseURL.startsWith("https://"),
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
+    },
     user: {
       additionalFields: {
         kind: { type: "string", input: false, defaultValue: "buyer" },
@@ -74,7 +84,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       }),
       twoFactor({ issuer: "SnapRemote" }),
     ],
-    rateLimit: { enabled: rateLimit },
+    rateLimit: { enabled: rateLimit, storage: "database" },
     databaseHooks: {
       account: {
         update: {
@@ -96,6 +106,11 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           // the session row is gone by the time the after hook runs; remember who is signing out
           const s = await getSessionFromCtx(ctx).catch(() => null);
           if (s) signingOut.set(ctx.request, s.user as { id: string; kind?: string });
+        }
+        // Per-email cap on anything that sends a code, on top of the per-IP limit: nobody can email-bomb an inbox.
+        if (rateLimit && OTP_SEND_PATHS.has(ctx.path) && typeof body?.email === "string") {
+          const ok = await consumeWindow(db, `otp-send:${body.email.trim().toLowerCase()}`, OTP_SENDS_PER_EMAIL, OTP_WINDOW_MS);
+          if (!ok) throw new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested for this email, try again later" });
         }
         const isEmailOtp = ctx.path.startsWith("/email-otp/") || ctx.path.startsWith("/sign-in/email-otp");
         const isReset = ctx.path.startsWith("/forget-password") || ctx.path.startsWith("/reset-password") || ctx.path.startsWith("/request-password-reset");

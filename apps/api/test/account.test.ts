@@ -267,7 +267,7 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     const [it] = await db.insert(paymentIntents).values({ orderId: o.id, rail: "crypto", state: "pending", amountMinor: 100n, currency: "USD", idempotencyKey: `pi-${RUN}${seq}` }).returning();
     await db.insert(payments).values({ intentId: it!.id, orderId: o.id, rail: "crypto", providerPaymentId: `pp-${RUN}${seq}`, amountMinor: 100n, currency: "USD", raw: { secret: "RAWSECRET" } });
     await db.insert(walletTopups).values({ userId: b.id, currency: "USD", amountMinor: 500n, rail: "crypto", state: "credited", idempotencyKey: `tu-${RUN}${seq}` });
-    await call("POST", "/v1/notifications/push/subscriptions", b.h, { endpoint: "https://push.example/x", keys: { p256dh: "P256KEY", auth: "AUTHKEY" }, idempotencyKey: `pk-${RUN}-${seq}` });
+    await call("POST", "/v1/notifications/push/subscriptions", b.h, { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "P256KEY", auth: "AUTHKEY" }, idempotencyKey: `pk-${RUN}-${seq}` });
     const res = await call("GET", "/v1/account/export", b.h);
     expect(res.statusCode).toBe(200);
     const body = res.json() as Json;
