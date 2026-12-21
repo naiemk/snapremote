@@ -40,8 +40,8 @@ const envSchema = z.object({
   WALLET_TOPUP_MAX_MINOR: z.preprocess(blank, z.coerce.number().int().positive().default(50000)),
   /** SMTP connection URL for outbound email, e.g. smtps://user:pass@host:465, or direct:// to deliver to each
    *  recipient's MX on port 25. Required unless DEV_MODE=1. */
-  SMTP_URL: z.string().min(1).optional(),
-  SMTP_FROM: z.string().min(1).default("SnapRemote <no-reply@localhost>"),
+  SMTP_URL: z.preprocess(blank, z.string().min(1).optional()),
+  SMTP_FROM: z.preprocess(blank, z.string().min(1).default("SnapRemote <no-reply@localhost>")),
   /** EHLO name for direct:// delivery (match the sending IP's reverse DNS). */
   SMTP_HELO: z.preprocess(blank, z.string().min(1).optional()),
   /** DKIM signing: all three or none. The key file is a PEM private key. */

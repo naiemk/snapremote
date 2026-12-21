@@ -8,6 +8,14 @@ import { loadConfig } from "../src/config.js";
 import { configureAuthProviders } from "../src/auth/providers.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
 
+describe("config blanks", () => {
+  it("treats an empty SMTP_URL/SMTP_FROM (compose ${VAR:-}) as unset", () => {
+    const c = loadConfig({ DATABASE_URL: "postgres://u:p@h/db", DEV_MODE: "1", SMTP_URL: "", SMTP_FROM: "" });
+    expect(c.SMTP_URL).toBeUndefined();
+    expect(c.SMTP_FROM).toBe("SnapRemote <no-reply@localhost>");
+  });
+});
+
 describe("google config", () => {
   const base = { DATABASE_URL: "postgres://x", DEV_MODE: "1" };
   it("blank means unset", () => {
