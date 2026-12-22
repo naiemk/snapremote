@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { acceptPoliciesAndPay, buyPaidOrder, SHOP } from "./helpers/checkout.js"
+import { acceptPoliciesAndPay, buyPaidOrder, SHOP, walkCheckout } from "./helpers/checkout.js"
 
 const REQUIRE = process.env.E2E_REQUIRE === "1"
 /** Skip, or fail when E2E_REQUIRE=1 (CI against a prepared box must not pass by skipping). */
@@ -19,19 +19,16 @@ test("buyer subscribes from the cart and manages it", async ({ browser }) => {
   skipOrFail("skip" in bought, "skip" in bought ? bought.skip : "")
   if ("skip" in bought) return
 
-  const rid = ((await (await ctx.request.get(`${SHOP}/v1/recipients`)).json()) as { recipients?: { id: string }[] } | { id: string }[])
-  const rec = Array.isArray(rid) ? rid[0] : rid.recipients?.[0]
-  skipOrFail(!rec, "no recipient")
-  if (!rec) return
-
+  // Basket-first: add without choosing anyone, then walk checkout so the delivery gets the saved address and a date.
   await page.goto(`${SHOP}/?lang=en`)
   await page.locator('a[href^="/p/"]').first().click()
   await expect(page.getByTestId("add-to-cart")).toBeVisible()
-  await page.getByTestId("recipient").selectOption(rec.id)
   await page.getByTestId("add-to-cart-btn").click()
   await expect(page.getByTestId("add-to-cart").getByRole("status").getByRole("link")).toBeVisible({ timeout: 15_000 })
   await page.goto(`${SHOP}/cart?lang=en`)
   await expect(page.getByTestId("cart-line").first()).toBeVisible({ timeout: 15_000 })
+  // The subscribe box sits on the checkout review, next to Pay.
+  await walkCheckout(page, { name: "Test Buyer", email: "unused@e2e.example.com" })
 
   await page.getByTestId("subscribe-cadence").first().selectOption("weekly")
   // Any outstanding policies must be accepted before Subscribe enables.
@@ -46,7 +43,7 @@ test("buyer subscribes from the cart and manages it", async ({ browser }) => {
   const nextDate = ((await (await ctx.request.get(`${SHOP}/v1/subscriptions`)).json()) as { subscriptions: { nextDate: string }[] }).subscriptions[0]?.nextDate
   expect(cartDate).toBeTruthy()
   expect(nextDate).not.toBe(cartDate)
-  await page.goto(`${SHOP}/checkout?lang=en`)
+  await page.goto(`${SHOP}/checkout/review?lang=en`)
   await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
   await acceptPoliciesAndPay(page)
   await page.getByTestId("fake-approve").click()
