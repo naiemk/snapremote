@@ -95,6 +95,24 @@ export function scopesForRoles(roles: readonly string[]): Scope[] {
   return [...out];
 }
 
+/**
+ * Routes a guest-checkout (anonymous) session may call, besides the public ones: cart, quote, order, pay, own orders, tracking,
+ * a problem report on their own order, and the recipients/addresses a delivery needs. Every other `self` route is account-only
+ * and answers 403 `account_required` (wallet, referrals, subscriptions, reviews, account data, notification prefs, push).
+ * An allow-list, so a new `self` route is account-only until it is added here.
+ */
+export const GUEST_ROUTES: ReadonlySet<string> = new Set([
+  "whoami",
+  "list_recipients", "create_recipient", "get_recipient", "update_recipient", "delete_recipient",
+  "create_address", "update_address", "delete_address", "check_address_service_area", "create_address_confirm_link",
+  "get_cart", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery",
+  "add_cart_item", "update_cart_item", "remove_cart_item", "add_cart_package", "remove_cart_package",
+  "quote_checkout", "create_order", "pay_order", "capture_order_payment", "list_orders", "get_order", "cancel_order", "create_tracking_link",
+  "create_care_issue", "list_my_care_issues", "get_my_care_issue", "reply_my_care_issue",
+  "accept_policies", "list_my_policy_acceptances",
+  "get_crypto_invoice", "simulate_crypto_payment",
+]);
+
 /** "public" needs no principal; "self" needs any authenticated principal; otherwise the scope must be held. */
 export function hasScope(held: readonly string[], required: string): boolean {
   if (required === "public" || required === "self") return true;
@@ -165,6 +183,8 @@ export const principalSchema = z.object({
   email: z.string().nullable(),
   roles: z.array(z.string()),
   scopes: z.array(z.string()),
+  /** True for a guest-checkout session. */
+  anonymous: z.boolean().optional(),
 });
 export type PrincipalInfo = z.infer<typeof principalSchema>;
 

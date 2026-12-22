@@ -14,6 +14,7 @@ export function sampleData<T extends EmailTemplate>(template: T, locale: EmailLo
   const orderUrl = "https://shop.example.com/orders/SR-1042";
   const all: { [K in EmailTemplate]: EmailData<K> } = {
     order_confirmed: { name: n.buyer, orderRef, total: n.total, orderUrl },
+    order_confirmed_guest: { name: n.buyer, orderRef, total: n.total, trackingUrl: "https://shop.example.com/t/abc123", signInUrl: "https://shop.example.com/account" },
     payment_failed: { name: n.buyer, orderRef, total: n.total, retryUrl: "https://shop.example.com/orders/SR-1042/pay" },
     delivery_scheduled: { name: n.buyer, orderRef, recipientName: n.recipient, deliveryDate: n.date, orderUrl },
     out_for_delivery: { name: n.buyer, orderRef, recipientName: n.recipient, orderUrl },

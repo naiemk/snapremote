@@ -11,7 +11,7 @@ import { errorText, field, okText } from "./styles"
 
 export function AddPackage({ locale, planId }: { locale: Locale; planId: string }) {
   return (
-    <AuthGate locale={locale}>
+    <AuthGate locale={locale} guest="create">
       <Form locale={locale} planId={planId} />
     </AuthGate>
   )

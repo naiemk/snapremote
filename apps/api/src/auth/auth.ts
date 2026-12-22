@@ -1,11 +1,12 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { emailOTP, twoFactor } from "better-auth/plugins";
+import { anonymous, emailOTP, twoFactor } from "better-auth/plugins";
 import { accounts, authRateLimits, sessions, twoFactors, users, verifications, type Db } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
 import type { AuditEntry } from "../audit.js";
 import { consumeWindow } from "../rate-limit.js";
+import { claimGuestOrders, linkGuestAccount } from "./guest.js";
 import type { EmailSender } from "./email.js";
 
 const AUDITED_PATHS: Record<string, string> = {
@@ -20,7 +21,14 @@ const AUDITED_PATHS: Record<string, string> = {
   "/callback/:id": "auth.sign_in",
   // ID-token sign-in creates the session directly (the redirect start creates none and is skipped)
   "/sign-in/social": "auth.sign_in",
+  // guest checkout session
+  "/sign-in/anonymous": "auth.sign_in",
 };
+
+/** Sign-ins that prove an email address: a guest's orders for that address are claimed on completion. */
+const CLAIM_PATHS = new Set(["/sign-in/email-otp", "/callback/:id", "/sign-in/social"]);
+/** Guest sessions per client IP per hour. */
+export const ANONYMOUS_SIGN_INS_PER_IP_HOUR = 10;
 
 export interface AuthOptions {
   db: Db;
@@ -96,6 +104,18 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
         },
       }),
       twoFactor({ issuer: "SnapRemote" }),
+      // Guest checkout. The guest is a buyer (users.kind default); onLinkAccount runs when they later sign in with OTP or Google
+      // in the same browser. Better Auth deletes the guest user afterwards: it owns nothing by then (a failure there is only logged).
+      anonymous({
+        onLinkAccount: async ({ anonymousUser, newUser }) => {
+          try {
+            await linkGuestAccount(db, anonymousUser.user.id, newUser.user);
+          } catch (err) {
+            // Sign-in must still succeed; the guest user keeps its rows (so it is not deleted) and the email claim below still applies.
+            console.error("guest link failed", err);
+          }
+        },
+      }),
     ],
     rateLimit: {
       enabled: rateLimit,
@@ -105,6 +125,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       customRules: {
         "/email-otp/send-verification-otp": { window: 60, max: 10 },
         "/sign-in/email-otp": { window: 60, max: 10 },
+        "/sign-in/anonymous": { window: 60 * 60, max: ANONYMOUS_SIGN_INS_PER_IP_HOUR },
       },
     },
     databaseHooks: {
@@ -190,6 +211,14 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           const who = resetting.get(ctx.request ?? (ctx as never));
           if (who) await audit(who, "auth.password_reset", who.id);
           return;
+        }
+        if (CLAIM_PATHS.has(ctx.path) && ctx.context.newSession) {
+          const u = ctx.context.newSession.user as { id: string };
+          try {
+            await claimGuestOrders(db, u);
+          } catch (err) {
+            console.error("guest order claim failed", err);
+          }
         }
         const action = AUDITED_PATHS[ctx.path];
         if (!action) return;

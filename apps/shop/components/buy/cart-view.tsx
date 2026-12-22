@@ -15,7 +15,7 @@ export const SUB_RULES: SubRule[] = ["best_match", "contact_me", "refund"]
 
 export function CartView({ locale }: { locale: Locale }) {
   return (
-    <AuthGate locale={locale}>
+    <AuthGate locale={locale} guest="create">
       <Cart locale={locale} />
     </AuthGate>
   )

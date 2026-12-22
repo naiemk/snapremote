@@ -183,6 +183,13 @@
       "when": 1797856588174,
       "tag": "0025_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797938189865,
+      "tag": "0026_guest_checkout",
+      "breakpoints": true
     }
   ]
 }

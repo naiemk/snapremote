@@ -42,6 +42,8 @@ export const users = pgTable(
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     /** "buyer" (email OTP) or "staff" (password + TOTP). Roles live in staff_roles. */
     kind: text("kind").notNull().default("buyer"),
+    /** Guest checkout (Better Auth anonymous plugin): a throwaway buyer with a placeholder email; links to a real account later. */
+    isAnonymous: boolean("is_anonymous").notNull().default(false),
     /** E.164 (account profile; recipients keep their own phone). */
     phone: text("phone"),
     marketingConsent: boolean("marketing_consent").notNull().default(false),
@@ -697,6 +699,8 @@ export const orders = pgTable(
     /** Human reference, e.g. SR-26-000123 */
     ref: text("ref").notNull(),
     userId: uuid("user_id").notNull().references(() => users.id),
+    /** Where buyer emails for this order go (guest checkout); null = the account email. Lowercased. */
+    receiptEmail: text("receipt_email"),
     cartId: uuid("cart_id").references(() => carts.id),
     state: orderState("state").notNull().default("draft"),
     currency: currency(),

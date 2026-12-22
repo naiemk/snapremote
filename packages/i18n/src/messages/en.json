@@ -1241,7 +1241,7 @@
   "shop.home.basketsEmpty": "Family baskets are not available for this country yet. Browse the catalog instead.",
   "shop.home.gifts": "Gifts and occasions",
   "shop.trust.secure.title": "Secure checkout",
-  "shop.trust.secure.body": "Review everything before you pay. Sign-in uses a one-time code.",
+  "shop.trust.secure.body": "Review everything before you pay. Checkout works as a guest, no account needed.",
   "shop.trust.delivery.title": "Home delivery",
   "shop.trust.delivery.body": "A local shopper brings it to your family's door.",
   "shop.trust.support.title": "Support in your language",
@@ -1259,5 +1259,16 @@
   "shop.acct.startShopping": "Start shopping",
   "shop.acct.tile.orders": "Orders and invoices",
   "shop.acct.tile.support": "Support",
-  "shop.acct.more": "More"
+  "shop.acct.more": "More",
+  "buy.guest.title": "Checkout as a guest",
+  "buy.guest.email": "Email for your receipt",
+  "buy.guest.emailHelp": "We send your receipt and a tracking link here. No account needed.",
+  "buy.guest.emailInvalid": "Enter a valid email address.",
+  "buy.guest.haveAccount": "Have an account?",
+  "buy.guest.signin": "Sign in instead",
+  "buy.guest.back": "Continue as guest",
+  "buy.guest.bannerTitle": "Create an account to keep your orders",
+  "buy.guest.bannerBody": "You are shopping as a guest. Sign in with your email or Google and these orders join your account.",
+  "buy.guest.bannerCta": "Create an account",
+  "buy.guest.error": "We could not start your guest session. Try again."
 }

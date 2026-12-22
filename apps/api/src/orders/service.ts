@@ -218,6 +218,8 @@ export interface CreateOrderArgs {
   quoteId: string;
   idempotencyKey: string;
   rail?: RailName;
+  /** Lowercased receipt address; omitted = the account email (system-created orders). */
+  receiptEmail?: string;
 }
 
 export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Promise<{ order: OrderDto; payment: PaymentStart; replayed: boolean }> {
@@ -259,6 +261,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
     .values({
       ref,
       userId: a.uid,
+      receiptEmail: a.receiptEmail ?? null,
       cartId: cart.id,
       currency: body.currency,
       subtotalMinor: BigInt(body.subtotalMinor),
@@ -371,6 +374,7 @@ export const orderSummary = (o: typeof orders.$inferSelect) => ({
   paidAt: o.paidAt?.toISOString() ?? null,
   createdAt: o.createdAt.toISOString(),
   complianceHold: o.complianceHold,
+  receiptEmail: o.receiptEmail,
 });
 
 export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {

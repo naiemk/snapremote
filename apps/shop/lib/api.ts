@@ -48,7 +48,9 @@ export const api = {
   getNotificationPrefs: () => call<NotificationPreferences>("GET", "/v1/notifications/preferences"),
   updateNotificationPrefs: (preferences: NotificationPreference[]) => call<NotificationPreferences>("PUT", "/v1/notifications/preferences", { preferences, idempotencyKey: crypto.randomUUID() }),
   /** Better Auth session, or null when signed out. */
-  session: () => call<{ user: { id: string; email: string } } | null>("GET", "/v1/auth/get-session"),
+  session: () => call<{ user: { id: string; email: string; isAnonymous?: boolean | null } } | null>("GET", "/v1/auth/get-session"),
+  /** Starts a guest (anonymous) buyer session; rate-limited per IP. */
+  signInAnonymous: () => call<unknown>("POST", "/v1/auth/sign-in/anonymous", {}),
   sendOtp: (email: string) => call<unknown>("POST", "/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" }),
   verifyOtp: (email: string, otp: string) => call<unknown>("POST", "/v1/auth/sign-in/email-otp", { email, otp }),
   /** Which optional buyer sign-in methods the API enabled. */
@@ -77,7 +79,7 @@ export const api = {
   /** Acceptance is naturally idempotent (one row per user, kind and version), so no key is needed. */
   acceptPolicies: (b: { kinds: PolicyKind[]; versions?: Partial<Record<PolicyKind, string>> }) => call<{ accepted: unknown[] }>("POST", "/v1/policies/accept", b),
   quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
-  createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" }) =>
+  createOrder: (b: { quoteId: string; idempotencyKey: string; receiptEmail?: string; rail?: "fake" | "paypal" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
   payOrder: (id: string) => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}` }),
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),

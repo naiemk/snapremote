@@ -108,7 +108,10 @@ export const orderRoutes: RouteImpl[] = [
     tags: ["orders"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, rail: resolveRail(getRails(), railOf(input.rail), principal!.email) });
+      // A guest has no real address on file: the receipt email is required. A signed-in buyer defaults to the account email.
+      if (principal!.anonymous && !input.receiptEmail) throw new ApiError(400, "receipt_email_required", "Enter an email address for your receipt");
+      const receiptEmail = input.receiptEmail ?? (principal!.email ? principal!.email.toLowerCase() : undefined);
+      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, receiptEmail, rail: resolveRail(getRails(), railOf(input.rail), principal!.email) });
     },
     // createOrder writes its own `order.create` audit row in the creating transaction.
     audit: { manual: true, action: "order.create", entityType: "order", entityId: (_i, o) => o.order.id },

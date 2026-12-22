@@ -235,6 +235,8 @@ export const orderDtoSchema = z.object({
   createdAt: iso,
   /** True while the order waits on a routine compliance check. A flag only: screening details never reach the buyer. */
   complianceHold: z.boolean(),
+  /** Where this order's emails go (guest checkout, or the account email by default). Null on older orders: the account email. */
+  receiptEmail: z.string().nullable(),
   deliveries: z.array(orderDeliverySchema),
   events: z.array(orderEventDtoSchema),
 });
@@ -254,7 +256,13 @@ export const createOrderRoute = defineRoute({
   name: "create_order",
   method: "POST",
   path: "/v1/orders",
-  input: z.object({ quoteId: uuid, idempotencyKey: z.string().min(8).max(100), rail: paymentRailSchema.optional() }),
+  input: z.object({
+    quoteId: uuid,
+    idempotencyKey: z.string().min(8).max(100),
+    rail: paymentRailSchema.optional(),
+    /** Email for the receipt and order updates. Required for a guest session; a signed-in buyer defaults to the account email. */
+    receiptEmail: z.string().trim().toLowerCase().email().max(254).optional(),
+  }),
   output: z.object({ order: orderDtoSchema, payment: paymentStartSchema, replayed: z.boolean() }),
   scope: "self",
 });

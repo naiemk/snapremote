@@ -78,7 +78,7 @@ export const routeImpls: RouteImpl[] = [
     tags: ["auth"],
     handler: async ({ principal }) => {
       const p = principal!;
-      return { type: p.type, id: p.id, email: p.email, roles: p.roles, scopes: p.scopes };
+      return { type: p.type, id: p.id, email: p.anonymous ? null : p.email, roles: p.roles, scopes: p.scopes, ...(p.anonymous ? { anonymous: true } : {}) };
     },
   }),
 

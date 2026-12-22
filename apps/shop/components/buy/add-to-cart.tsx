@@ -13,7 +13,7 @@ export type VariantOption = { id: string; label: string; price: string }
 
 export function AddToCart({ locale, variants }: { locale: Locale; variants: VariantOption[] }) {
   return (
-    <AuthGate locale={locale}>
+    <AuthGate locale={locale} guest="create">
       <AddForm locale={locale} variants={variants} />
     </AuthGate>
   )

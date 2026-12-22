@@ -10,7 +10,7 @@ import { AuthGate } from "./auth-gate"
 import { errorText, field, okText } from "./styles"
 
 export function MyIssues({ locale }: { locale: Locale }) {
-  return <AuthGate locale={locale}><Inner locale={locale} /></AuthGate>
+  return <AuthGate locale={locale} guest="accept"><Inner locale={locale} /></AuthGate>
 }
 
 function Inner({ locale }: { locale: Locale }) {

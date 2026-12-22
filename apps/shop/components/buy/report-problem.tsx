@@ -11,7 +11,7 @@ import { AuthGate } from "./auth-gate"
 import { errorText, field } from "./styles"
 
 export function ReportProblem({ locale, id }: { locale: Locale; id: string }) {
-  return <AuthGate locale={locale}><Form locale={locale} id={id} /></AuthGate>
+  return <AuthGate locale={locale} guest="accept"><Form locale={locale} id={id} /></AuthGate>
 }
 
 function Form({ locale, id }: { locale: Locale; id: string }) {
