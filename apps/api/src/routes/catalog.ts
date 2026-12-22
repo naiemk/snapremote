@@ -144,7 +144,7 @@ function variantDto(b: Bundle, v: Row<typeof productVariants>): Variant {
     name: v.name as LocText,
     weightG: v.weightG,
     active: v.active,
-    prices: (b.prices.get(v.id) ?? []).map((p) => ({ priceListId: p.priceListId, amountMinor: Number(p.amountMinor), currency: p.currency })),
+    prices: (b.prices.get(v.id) ?? []).map((p) => ({ priceListId: p.priceListId, amountMinor: Number(p.amountMinor), compareAtMinor: p.compareAtMinor == null ? null : Number(p.compareAtMinor), currency: p.currency })),
   };
 }
 
@@ -273,10 +273,13 @@ export async function publicDtos(db: DbExec, ids: string[], country: string, loc
         name: pickName(v.name as LocText, locale) || null,
         weightG: v.weightG,
         price: { amountMinor: Number(pr.amountMinor), currency: pr.currency },
+        compareAt: pr.compareAtMinor == null ? null : { amountMinor: Number(pr.compareAtMinor), currency: pr.currency },
       });
     }
     if (variants.length === 0) continue;
     const priceFrom = variants.map((v) => v.price).reduce<Money>((m, x) => (x.currency === m.currency && x.amountMinor < m.amountMinor ? x : m), variants[0]!.price);
+    const cheapest = variants.find((v) => v.price === priceFrom);
+    const pct = variants.reduce((m, v) => (v.compareAt ? Math.max(m, Math.round(((v.compareAt.amountMinor - v.price.amountMinor) * 100) / v.compareAt.amountMinor)) : m), 0);
     const cat = p.categoryId ? catById.get(p.categoryId) : undefined;
     out.push({
       id: p.id,
@@ -290,6 +293,8 @@ export async function publicDtos(db: DbExec, ids: string[], country: string, loc
       images: (b.media.get(p.id) ?? []).map(mediaImage),
       variants,
       priceFrom,
+      compareAtFrom: cheapest?.compareAt ?? null,
+      discountPct: pct >= 1 ? Math.min(99, pct) : null,
     });
   }
   return out;
@@ -602,10 +607,12 @@ export const catalogRouteImpls: RouteImpl[] = [
     handler: async ({ db, input }) => {
       const productId = await productIdOfVariant(db, input.id);
       const list = await draftListForUpdate(db, input.priceListId);
+      const compareAt = input.compareAtMinor == null ? null : BigInt(input.compareAtMinor);
+      if (compareAt !== null && compareAt <= BigInt(input.amountMinor)) throw new ApiError(400, "invalid_compare_at", "The compare-at price must be higher than the price");
       await db
         .insert(prices)
-        .values({ priceListId: list.id, variantId: input.id, amountMinor: BigInt(input.amountMinor), currency: list.currency })
-        .onConflictDoUpdate({ target: [prices.priceListId, prices.variantId], set: { amountMinor: BigInt(input.amountMinor), currency: list.currency } });
+        .values({ priceListId: list.id, variantId: input.id, amountMinor: BigInt(input.amountMinor), compareAtMinor: compareAt, currency: list.currency })
+        .onConflictDoUpdate({ target: [prices.priceListId, prices.variantId], set: { amountMinor: BigInt(input.amountMinor), compareAtMinor: compareAt, currency: list.currency } });
       await touchProduct(db, productId);
       return loadVariant(db, input.id);
     },
@@ -790,9 +797,17 @@ export const catalogRouteImpls: RouteImpl[] = [
         const p = like(input.q);
         conds.push(sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and pt.approved and pt.name ilike ${p})`);
       }
+      // Offer = a compare-at price on an active variant in a published list usable for the country.
+      const offerExists = sql`exists (select 1 from product_variants pv join prices pr on pr.variant_id = pv.id join price_lists pl on pl.id = pr.price_list_id
+        where pv.product_id = ${products.id} and pv.active and pv.archived_at is null and pr.compare_at_minor is not null and pl.status = 'published' and (pl.country_code = ${input.country} or pl.country_code is null))`;
+      if (input.onSale === "true" || input.sort === "discount") conds.push(offerExists);
       const where = and(...conds);
       const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(products).where(where);
-      const rows = await db.select({ id: products.id }).from(products).where(where).orderBy(asc(products.createdAt), asc(products.slug)).limit(input.limit).offset(input.offset);
+      const discountOrder = sql`(select max((pr.compare_at_minor - pr.amount_minor) * 100.0 / pr.compare_at_minor) from product_variants pv join prices pr on pr.variant_id = pv.id join price_lists pl on pl.id = pr.price_list_id
+        where pv.product_id = ${products.id} and pv.active and pv.archived_at is null and pr.compare_at_minor is not null and pl.status = 'published' and (pl.country_code = ${input.country} or pl.country_code is null)) desc nulls last`;
+      const rows = await db.select({ id: products.id }).from(products).where(where)
+        .orderBy(...(input.sort === "discount" ? [discountOrder, asc(products.slug)] : [asc(products.createdAt), asc(products.slug)]))
+        .limit(input.limit).offset(input.offset);
       return { products: await publicDtos(db, rows.map((r) => r.id), input.country, input.locale), total: n };
     },
   }),

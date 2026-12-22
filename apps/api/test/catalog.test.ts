@@ -132,7 +132,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect((await call("POST", "/v1/admin/products", { slug: "olive-oil" })).statusCode).toBe(409);
 
     const priced = await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 899 });
-    expect(priced.json().prices).toEqual([{ priceListId, amountMinor: 899, currency: "USD" }]);
+    expect(priced.json().prices).toEqual([{ priceListId, amountMinor: 899, compareAtMinor: null, currency: "USD" }]);
     expect((await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 1 }, opsLike)).statusCode).toBe(403);
     expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`, undefined, opsLike)).statusCode).toBe(403);
     expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`, undefined, opsLike)).statusCode).toBe(403);
@@ -311,6 +311,28 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     // the US list wins and only prices v1; v2 is not mixed in from the global list
     expect(shown.variants.map((v: { sku: string; price: { amountMinor: number } }) => [v.sku, v.price.amountMinor])).toEqual([["OL-1", 500]]);
     await call("DELETE", `/v1/admin/products/${p.id}`);
+  });
+
+  it("lists deals with was-price and percent off, biggest discount first", async () => {
+    const mk = async (slug: string, sku: string) => (await call("POST", "/v1/admin/products", { slug, translations: [{ locale: "en", name: slug, approved: true }], countries: ["US"], variants: [{ sku }] })).json();
+    const a = await mk("deal-a", "DL-A");
+    const b = await mk("deal-b", "DL-B");
+    const c = await mk("deal-c", "DL-C");
+    const list = (await call("POST", "/v1/admin/price-lists", { name: "DL", currency: "USD", countryCode: "US" })).json().id;
+    expect((await call("PUT", `/v1/admin/variants/${a.variants[0].id}/prices/${list}`, { amountMinor: 800, compareAtMinor: 800 })).statusCode).toBe(400);
+    await call("PUT", `/v1/admin/variants/${a.variants[0].id}/prices/${list}`, { amountMinor: 800, compareAtMinor: 1000 });
+    await call("PUT", `/v1/admin/variants/${b.variants[0].id}/prices/${list}`, { amountMinor: 500, compareAtMinor: 1000 });
+    await call("PUT", `/v1/admin/variants/${c.variants[0].id}/prices/${list}`, { amountMinor: 300 });
+    await call("POST", `/v1/admin/price-lists/${list}/publish`);
+    for (const p of [a, b, c]) await call("POST", `/v1/admin/products/${p.id}/publish`);
+    const deals = (await pub("country=US&locale=en&onSale=true&sort=discount")).json();
+    expect(deals.products.map((p: { slug: string }) => p.slug)).toEqual(["deal-b", "deal-a"]);
+    expect(deals.products.map((p: { discountPct: number }) => p.discountPct)).toEqual([50, 20]);
+    expect(deals.products[0].compareAtFrom.amountMinor).toBe(1000);
+    expect(deals.total).toBe(2);
+    const plain = (await app.inject({ url: "/v1/catalog/products/deal-c?country=US" })).json();
+    expect(plain.discountPct).toBeNull();
+    for (const p of [a, b, c]) await call("DELETE", `/v1/admin/products/${p.id}`);
   });
 
   it("a disabled country shows nothing through REST and MCP", async () => {

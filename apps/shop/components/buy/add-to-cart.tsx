@@ -6,6 +6,7 @@ import type { DeliveryWindowDto, RecipientDto } from "@snapremote/schemas"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
+import { addVariant, cartCount, findItem, useStore } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 import { errorText, field, okText } from "./styles"
 
@@ -74,13 +75,7 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
   }
 
   if (!recipients) return <p className="text-sm text-ink-600">{t("common.loading")}</p>
-  if (recipients.length === 0)
-    return (
-      <div className="space-y-2">
-        <p className="text-sm text-ink-600">{t("buy.add.noRecipients")}</p>
-        <Button asChild variant="outline" className="h-11"><Link href="/recipients/new">{t("buy.add.addRecipient")}</Link></Button>
-      </div>
-    )
+  if (recipients.length === 0) return <FirstAdd locale={locale} variantId={variantId} />
   return (
     <div className="space-y-3" data-testid="add-to-cart">
       {variants.length > 1 && (
@@ -117,6 +112,23 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
           {msg.text}{" "}
           {msg.ok && <Link href="/cart" className="font-medium underline">{t("buy.add.viewCart")}</Link>}
         </p>
+      )}
+    </div>
+  )
+}
+
+/** No recipient yet: the button opens the bottom sheet that creates one, then adds the item (no navigation away). */
+function FirstAdd({ locale, variantId }: { locale: Locale; variantId: string }) {
+  const t = createT(locale)
+  const cart = useStore((s) => s.cart)
+  const rid = useStore((s) => s.recipientId)
+  const added = !!findItem(cart, rid, variantId) && cartCount(cart) > 0
+  return (
+    <div className="space-y-3" data-testid="add-to-cart">
+      <p className="text-sm text-ink-600">{t("buy.add.noRecipients")}</p>
+      <Button className="h-11 w-full" onClick={() => void addVariant(variantId)} data-testid="add-to-cart-btn">{t("buy.add.title")}</Button>
+      {added && (
+        <p className={okText} role="status">{t("buy.add.added")} <Link href="/cart" className="font-medium underline">{t("buy.add.viewCart")}</Link></p>
       )}
     </div>
   )

@@ -1,0 +1,2 @@
+ALTER TABLE "prices" ADD COLUMN "compare_at_minor" bigint;--> statement-breakpoint
+ALTER TABLE "prices" ADD CONSTRAINT "prices_compare_at_chk" CHECK ("prices"."compare_at_minor" is null or "prices"."compare_at_minor" > "prices"."amount_minor");

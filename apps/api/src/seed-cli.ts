@@ -1,6 +1,6 @@
 import { createDb } from "@snapremote/db";
 import { loadConfig } from "./config.js";
-import { seedBootstrapAdmin, seedDemoAreas, seedDemoCatalog } from "./seed.js";
+import { seedBootstrapAdmin, seedDemoAreas, seedDemoCatalog, seedDemoDeals } from "./seed.js";
 
 if (process.env.NODE_ENV === "production") {
   // Demo data must never reach a production database, whatever the flags say.
@@ -18,6 +18,7 @@ if (!config.BOOTSTRAP_ADMIN_EMAIL || !config.BOOTSTRAP_ADMIN_PASSWORD) {
   console.log(`bootstrap admin: ${await seedBootstrapAdmin(db, config.BOOTSTRAP_ADMIN_EMAIL, config.BOOTSTRAP_ADMIN_PASSWORD)}`);
   if (process.env.SEED_DEMO_CATALOG === "1") {
     console.log(`demo catalog: ${await seedDemoCatalog(db)}`);
+    console.log(`demo deals: ${await seedDemoDeals(db)}`);
     console.log(`demo service areas: ${await seedDemoAreas(db)}`);
   }
   await close();

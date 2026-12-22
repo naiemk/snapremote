@@ -1,2 +1,5 @@
 @import "@snapremote/ui/styles.css";
 @source "../../../packages/ui/src";
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

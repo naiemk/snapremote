@@ -5,7 +5,7 @@ import { COUNTRY_COOKIE, getEnabledCountries, type CountryCode } from "./countri
 /** Shared catalog client for the shop. Server components only. */
 export type Money = { amountMinor: string | number; currency: string }
 export type CatalogImage = { id: string; alt: Record<string, string>; urls: Record<string, string> }
-export type CatalogVariant = { id: string; sku: string; name: string | null; weightG: number | null; price: Money }
+export type CatalogVariant = { id: string; sku: string; name: string | null; weightG: number | null; price: Money; compareAt?: Money | null }
 export type CatalogProduct = {
   id: string
   slug: string
@@ -17,6 +17,8 @@ export type CatalogProduct = {
   images: CatalogImage[]
   variants: CatalogVariant[]
   priceFrom: Money
+  compareAtFrom?: Money | null
+  discountPct?: number | null
 }
 export type CatalogCategory = { id: string; parentId: string | null; slug: string; name: string; productCount: number }
 
@@ -51,7 +53,7 @@ export async function listCategories(country: string | null, locale: Locale) {
   if (!country) return []
   return (await get<{ categories: CatalogCategory[] }>("/v1/catalog/categories", { country, locale }))?.categories ?? []
 }
-export async function listProducts(country: string | null, locale: Locale, opts: { category?: string; q?: string; limit?: number } = {}) {
+export async function listProducts(country: string | null, locale: Locale, opts: { category?: string; q?: string; limit?: number; onSale?: "true"; sort?: "discount" } = {}) {
   if (!country) return { products: [] as CatalogProduct[], total: 0 }
   return (await get<{ products: CatalogProduct[]; total: number }>("/v1/catalog/products", { country, locale, ...opts })) ?? { products: [], total: 0 }
 }
