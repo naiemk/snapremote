@@ -68,7 +68,14 @@ function buyerId(p: Principal | null): string {
   return p.id;
 }
 
+/** Finds the delivery, locks its basket (always the first lock, see lockCart), then re-reads it. */
 async function ownOpenDelivery(db: DbExec, uid: string, id: string) {
+  const first = await findOpenDelivery(db, uid, id);
+  await lockCart(db, first.cart.id);
+  return findOpenDelivery(db, uid, id);
+}
+
+async function findOpenDelivery(db: DbExec, uid: string, id: string) {
   const [row] = await db
     .select({ d: cartDeliveries, cart: carts })
     .from(cartDeliveries)
@@ -200,7 +207,6 @@ export const packageRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = buyerId(principal);
       const { d, cart } = await ownOpenDelivery(db, uid, input.id);
-      await lockCart(db, cart.id);
       const [plan] = await db.select().from(packagePlans).where(eq(packagePlans.id, input.packagePlanId)).limit(1);
       if (!plan || plan.status !== "published" || plan.archivedAt) throw new ApiError(404, "not_found", "Package not found");
       const [a] = d.addressId ? await db.select({ c: addresses.countryCode }).from(addresses).where(eq(addresses.id, d.addressId)).limit(1) : [];

@@ -23,7 +23,14 @@ function userId(p: Principal | null): string {
   return p.id;
 }
 
+/** Finds the delivery, locks its basket (always the first lock), then re-reads it so the caller sees committed state. */
 async function ownDelivery(db: DbExec, uid: string, id: string) {
+  const first = await findDelivery(db, uid, id);
+  await lockCart(db, first.cart.id);
+  return findDelivery(db, uid, id);
+}
+
+async function findDelivery(db: DbExec, uid: string, id: string) {
   const [row] = await db
     .select({ d: cartDeliveries, cart: carts })
     .from(cartDeliveries)
@@ -34,7 +41,14 @@ async function ownDelivery(db: DbExec, uid: string, id: string) {
   return row;
 }
 
+/** Finds the item, locks its basket (always the first lock), then re-reads it. */
 async function ownItem(db: DbExec, uid: string, id: string) {
+  const first = await findItem(db, uid, id);
+  await lockCart(db, first.cart.id);
+  return findItem(db, uid, id);
+}
+
+async function findItem(db: DbExec, uid: string, id: string) {
   const [row] = await db
     .select({ i: cartItems, d: cartDeliveries, cart: carts })
     .from(cartItems)
@@ -46,9 +60,14 @@ async function ownItem(db: DbExec, uid: string, id: string) {
   return row;
 }
 
-/** Serialises writers on one basket (READ COMMITTED handlers). Always the first lock taken, so the order is consistent. */
-export async function lockCart(db: DbExec, id: string): Promise<void> {
-  await db.execute(sql`select 1 from ${carts} where ${carts.id} = ${id} for update`);
+/**
+ * Serialises writers on one basket (READ COMMITTED handlers). Always the first lock a basket write takes, so the order is consistent;
+ * plain SELECTs before it take no row locks. Returns the fresh cart row.
+ */
+export async function lockCart(db: DbExec, id: string): Promise<typeof carts.$inferSelect> {
+  const [row] = await db.select().from(carts).where(eq(carts.id, id)).for("update");
+  if (!row) throw new ApiError(404, "not_found", "Cart not found");
+  return row;
 }
 
 const audit = { entityType: "cart" } as const;
@@ -77,7 +96,7 @@ export const cartRoutes: RouteImpl[] = [
       if (input.countryCode) await assertEnabled(db, input.countryCode);
       let cart = (await openCart(db, uid, true, input.countryCode ?? null))!;
       if (input.countryCode) cart = await rebaseEmptyCart(db, cart, input.countryCode);
-      await lockCart(db, cart.id);
+      cart = await lockCart(db, cart.id);
       await checkTarget(db, uid, cart, target);
       await db.insert(cartDeliveries).values({ cartId: cart.id, ...target, giftMessage: input.giftMessage ?? null, giftCard: input.giftCard ?? null, hidePrices: input.hidePrices ?? false, ...(input.substitutionRule ? { substitutionRule: input.substitutionRule } : {}) });
       await bumpCart(db, cart.id);
@@ -91,7 +110,6 @@ export const cartRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
       const { d, cart } = await ownDelivery(db, uid, input.id);
-      await lockCart(db, cart.id);
       const next = {
         recipientId: input.recipientId ?? d.recipientId,
         // A new recipient without a new address must not keep the old recipient's address.
@@ -126,10 +144,7 @@ export const cartRoutes: RouteImpl[] = [
     tags: ["cart"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      const { d: d0, cart } = await ownDelivery(db, uid, input.id);
-      await lockCart(db, cart.id);
-      const [d] = await db.select().from(cartDeliveries).where(eq(cartDeliveries.id, d0.id)).limit(1);
-      if (!d) throw new ApiError(404, "not_found", "Delivery not found in your cart");
+      const { d, cart } = await ownDelivery(db, uid, input.id);
       const country = (await countryOf(db, uid, d.addressId)) ?? cart.countryCode;
       if (country) {
         const priced = await priceVariants(db, country, [input.variantId]);
@@ -220,9 +235,7 @@ async function checkTarget(db: DbExec, uid: string, cart: typeof carts.$inferSel
  * deliveries are cleared. With items it keeps its country (the shop warns); with an address it is refused (409) when `strict`.
  */
 async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, country: string, strict = false): Promise<typeof carts.$inferSelect> {
-  await lockCart(db, cart.id);
-  const [fresh] = await db.select().from(carts).where(eq(carts.id, cart.id)).limit(1);
-  if (fresh) cart = fresh;
+  cart = await lockCart(db, cart.id);
   if (cart.countryCode === country) return cart;
   const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId, packagePlanId: cartDeliveries.packagePlanId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
   const hasAddress = ds.some((d) => d.addressId);
