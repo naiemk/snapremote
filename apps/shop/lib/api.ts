@@ -77,17 +77,15 @@ export const api = {
   /** Acceptance is naturally idempotent (one row per user, kind and version), so no key is needed. */
   acceptPolicies: (b: { kinds: PolicyKind[]; versions?: Partial<Record<PolicyKind, string>> }) => call<{ accepted: unknown[] }>("POST", "/v1/policies/accept", b),
   quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
-  createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" | "crypto" }) =>
+  createOrder: (b: { quoteId: string; idempotencyKey: string; rail?: "fake" | "paypal" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
-  payOrder: (id: string, rail?: "crypto") => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}`, ...(rail ? { rail } : {}) }),
+  payOrder: (id: string) => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}` }),
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
   createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),
   createSubscription: (b: { recipientId: string; addressId: string; windowId?: string; cadence: "weekly" | "biweekly" | "monthly"; firstDeliveryDate: string; items: { variantId: string; qty: number }[]; giftMessage?: string; substitutionRule?: SubRule }, idempotencyKey: string) =>
     call<{ subscription: SubscriptionDto; replayed: boolean }>("POST", "/v1/subscriptions", { ...b, idempotencyKey }),
   paymentRails: (country?: string) => call<{ rails: string[]; cardRailsHidden: boolean }>("GET", `/v1/payment-rails${country ? `?country=${country}` : ""}`),
-  cryptoInvoice: (providerId: string) => call<CryptoInvoice>("GET", `/v1/crypto-invoices/${encodeURIComponent(providerId)}`),
-  simulateCrypto: (providerId: string, scenario: string) => call<CryptoInvoice>("POST", `/v1/crypto-invoices/${encodeURIComponent(providerId)}/simulate`, { scenario }),
   createReview: (b: { deliveryId: string; rating: number; comment?: string; recipientFeedback?: string; idempotencyKey: string }) => call<{ review: ReviewDto; replayed: boolean }>("POST", "/v1/reviews", b),
   listMyReviews: () => call<{ reviews: ReviewDto[]; pending: ReviewPromptDto[] }>("GET", "/v1/reviews/mine"),
   getMyReferral: () => call<MyReferralDto>("GET", "/v1/referral"),
@@ -129,10 +127,3 @@ export const api = {
   submitConfirm: (token: string, b: { fields?: Record<string, string> } & PinInput) => call<{ confirmed: true }>("POST", "/v1/confirm", { ...b, token }),
 }
 
-export type CryptoInvoice = {
-  providerId: string; orderId: string | null; topupId: string | null
-  state: "open" | "paid" | "underpaid" | "overpaid" | "expired"
-  currency: string; amountMinor: number; receivedMinor: number
-  asset: "USDC" | "USDT"; assetAmount: string; network: string; address: string; expiresAt: string; simulatable: boolean
-  anomaly?: string | null
-}

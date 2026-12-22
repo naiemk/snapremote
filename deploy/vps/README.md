@@ -15,7 +15,7 @@ Lives in `~/services/snapremote` on the VPS. Images come from GHCR (`:main`, bui
   - `DEV_MAILBOX_TOKEN` (32+ chars, required because compose sets `DEV_MAILBOX=1`): `GET /v1/dev/mailbox?email=` needs header
     `x-dev-mailbox-token`; e2e reads it from `E2E_DEV_MAILBOX_TOKEN` (same value).
   - `FAKE_RAILS` = `off` (default) | `allowlist` | `all` (`all` only on localhost). `allowlist` offers PayPal (default) and the fake
-    rail/fake crypto, usable only by buyers in `FAKE_RAIL_EMAILS` (comma list of emails or `*@domain`, e.g. `*@e2e.example.com`).
+    rail, usable only by buyers in `FAKE_RAIL_EMAILS` (comma list of emails or `*@domain`, e.g. `*@e2e.example.com`).
     `/simulate` is limited to those buyers and to finance/admin staff.
   - `FAKE_WEBHOOK_SECRET` (32+ chars): required when `FAKE_RAILS` is not `off`.
   - `WALLET_TOPUP_MAX_MINOR` (default 50000): largest single top-up, in minor units of the wallet currency.

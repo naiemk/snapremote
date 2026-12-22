@@ -94,7 +94,8 @@ export function resolveRail(rails: Rails, requested: RailName | undefined, email
 
 export function railsFromEnv(env: NodeJS.ProcessEnv = process.env, opts: RailsOpts = {}): Rails {
   const base = baseRailsFromEnv(env, opts);
-  const crypto = cryptoRailFromEnv(env, opts);
+  // Product decision: SnapRemote does not accept crypto. The rail exists only behind an explicit opt-in flag (never set in deploys).
+  const crypto = env.CRYPTO_RAIL_ENABLED === "1" ? cryptoRailFromEnv(env, opts) : null;
   return crypto ? new Rails([...base.all(), crypto], base.defaultRail) : base;
 }
 

@@ -7,6 +7,7 @@ import type { RailName } from "./rail.js";
 export const PAYMENT_RAILS_KEY = "payments.rails";
 /** Rails that move money through a card processor: hidden when the kill switch is on. */
 export const CARD_RAILS: readonly string[] = ["paypal", "fake"];
+/** "crypto" is only effective when the rail is registered (CRYPTO_RAIL_ENABLED=1); effectiveRails filters by what is configured. */
 export const DEFAULT_RAILS = ["paypal", "crypto", "wallet"] as const;
 
 export interface RailSettings {
@@ -47,7 +48,7 @@ export function effectiveRails(s: RailSettings, country: string | null, configur
 /** Refuses to start a payment on a card rail while the kill switch is on. */
 export async function assertRailAllowed(db: Pick<DbExec, "select">, rail: RailName, country: string | readonly string[] | null = null): Promise<void> {
   const s = await loadRailSettings(db);
-  if (CARD_RAILS.includes(rail) && s.cardKillSwitch.enabled) throw new ApiError(409, "rail_unavailable", "Card payments are temporarily unavailable. Pay with crypto or your wallet.");
+  if (CARD_RAILS.includes(rail) && s.cardKillSwitch.enabled) throw new ApiError(409, "rail_unavailable", "Card payments are temporarily unavailable. Pay with your wallet.");
   // A market with its own list is enforced; markets without one follow the defaults, which only the kill switch narrows.
   // Several countries (an order with deliveries in more than one): every one must allow the rail.
   // ("fake" is the dev stand-in for a card rail and is exempt.) No known country (a top-up before any address is saved): the most restrictive reading, the rail must be enabled in the default market.

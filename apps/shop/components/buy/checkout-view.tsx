@@ -65,7 +65,7 @@ function Checkout({ locale }: { locale: Locale }) {
     } catch { setErr(t("buy.co.error")) } finally { setBusy(false) }
   }
 
-  async function pay(rail?: "crypto") {
+  async function pay() {
     if (!quote) return
     setBusy(true); setErr(null)
     // One idempotency key per attempt on this quote: a double tap or network retry replays the same order.
@@ -74,13 +74,13 @@ function Checkout({ locale }: { locale: Locale }) {
       if (groups.length > 0) {
         try { await pa.accept() } catch { setErr(t("compliance.accept.error")); return }
       }
-      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(rail ? { rail } : {}) })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value })
       if (r.order.complianceHold) { router.push(`/orders/${r.order.id}`); return }
       if (useWallet && wallet) {
         // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.
         const w = await api.payWithWallet(r.order.id, `${key.current.value}:wallet`)
         if (w.orderState === "paid" || w.remainingMinor === 0) { router.push(`/orders/${r.order.id}?placed=1`); return }
-        r = { ...r, payment: (await api.payOrder(r.order.id, rail)).payment }
+        r = { ...r, payment: (await api.payOrder(r.order.id)).payment }
       }
       if (r.payment.rail === "fake") { setFakeOrder(r.order.id); return }
       if (r.payment.approvalUrl) {
@@ -191,11 +191,6 @@ function Checkout({ locale }: { locale: Locale }) {
             {(rails === null || rails.some((r) => r === "paypal" || r === "fake")) && (
               <Button className="h-12 w-full shadow" disabled={busy || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">
                 {busy ? t("buy.co.paying") : t("buy.co.pay", { amount: money(quote.totalMinor) })}
-              </Button>
-            )}
-            {rails?.includes("crypto") && (
-              <Button variant="outline" className="h-12 w-full bg-white shadow" disabled={busy || needsAccept || quote.deliveries.length === 0} onClick={() => pay("crypto")} data-testid="pay-crypto">
-                {t("buy.co.payCrypto")}
               </Button>
             )}
             {rails !== null && rails.length === 0 && <p className="text-sm text-ink-600">{t("buy.co.railsNone")}</p>}

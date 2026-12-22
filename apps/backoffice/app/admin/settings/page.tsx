@@ -8,7 +8,7 @@ import { setCardKill, setCountry, setCountryRails, setPricing } from "./actions"
 export const dynamic = "force-dynamic"
 const CODES = ["US", "CA", "SE", "AE", "TR", "IR"] as const
 type RailSettings = { countries: Record<string, string[]>; defaults: string[]; cardKillSwitch: { enabled: boolean; reason: string | null; at: string | null } }
-const RAILS = ["paypal", "crypto", "wallet"] as const
+const RAILS = ["paypal", "wallet"] as const
 type Pricing = { countryCode: string; feeMinor: number; freeAboveMinor: number | null; isDefault: boolean }
 
 /** The public country list only returns enabled countries, so absence means disabled. */
