@@ -110,28 +110,40 @@ export async function claimGuestOrders(db: Db, user: { id: string }, token: stri
   });
 }
 
-/** Housekeeping: guest users that never placed an order and are older than `days`, with their sessions, carts, quotes and recipients. */
-export async function deleteStaleGuests(db: Db, days = 30): Promise<number> {
-  const stale = await db.execute(sql`
-    select u.id from users u where u.is_anonymous = true and u.created_at < now() - make_interval(days => ${days})
-      and not exists (select 1 from orders o where o.user_id = u.id) limit 500`);
+/**
+ * Housekeeping: guest users that never placed an order and are older than `days`, with their sessions, carts, quotes and recipients.
+ * Works in batches until nothing is left or the time budget runs out; ids that failed once are skipped so they cannot fill every batch.
+ */
+export async function deleteStaleGuests(db: Db, days = 30, opts: { batch?: number; budgetMs?: number } = {}): Promise<number> {
+  const batch = opts.batch ?? 200;
+  const deadline = Date.now() + (opts.budgetMs ?? 60_000);
+  const failed = new Set<string>();
   let n = 0;
-  for (const { id } of stale.rows as { id: string }[]) {
-    try {
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`delete from sessions where user_id = ${id}::uuid`);
-        await tx.execute(sql`delete from accounts where user_id = ${id}::uuid`);
-        await tx.delete(checkoutQuotes).where(eq(checkoutQuotes.userId, id));
-        await tx.delete(carts).where(eq(carts.userId, id));
-        await tx.execute(sql`delete from addresses where recipient_id in (select id from recipients where user_id = ${id}::uuid)`);
-        await tx.delete(recipients).where(eq(recipients.userId, id));
-        await tx.delete(productRequests).where(eq(productRequests.userId, id));
-        await tx.delete(policyAcceptances).where(eq(policyAcceptances.userId, id));
-        await tx.delete(users).where(and(eq(users.id, id), eq(users.isAnonymous, true)));
-      });
-      n += 1;
-    } catch (err) {
-      console.error("stale guest cleanup skipped", id, err);
+  while (Date.now() < deadline) {
+    const skip = failed.size ? sql`and u.id not in (${sql.join([...failed].map((i) => sql`${i}::uuid`), sql`, `)})` : sql``;
+    const stale = await db.execute(sql`
+      select u.id from users u where u.is_anonymous = true and u.created_at < now() - make_interval(days => ${days})
+        and not exists (select 1 from orders o where o.user_id = u.id) ${skip} limit ${batch}`);
+    const rows = stale.rows as { id: string }[];
+    if (rows.length === 0) break;
+    for (const { id } of rows) {
+      try {
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`delete from sessions where user_id = ${id}::uuid`);
+          await tx.execute(sql`delete from accounts where user_id = ${id}::uuid`);
+          await tx.delete(checkoutQuotes).where(eq(checkoutQuotes.userId, id));
+          await tx.delete(carts).where(eq(carts.userId, id));
+          await tx.execute(sql`delete from addresses where recipient_id in (select id from recipients where user_id = ${id}::uuid)`);
+          await tx.delete(recipients).where(eq(recipients.userId, id));
+          await tx.delete(productRequests).where(eq(productRequests.userId, id));
+          await tx.delete(policyAcceptances).where(eq(policyAcceptances.userId, id));
+          await tx.delete(users).where(and(eq(users.id, id), eq(users.isAnonymous, true)));
+        });
+        n += 1;
+      } catch (err) {
+        failed.add(id);
+        console.error("stale guest cleanup skipped", id, err);
+      }
     }
   }
   return n;

@@ -50,6 +50,8 @@ export const api = {
   /** Better Auth session, or null when signed out. */
   session: () => call<{ user: { id: string; email: string; isAnonymous?: boolean | null } } | null>("GET", "/v1/auth/get-session"),
   /** Starts a guest (anonymous) buyer session; rate-limited per IP. */
+  /** Start a guest session only when there is no session at all (first cart action). */
+  ensureGuest: async (): Promise<void> => { const s = await api.session(); if (!s?.user) await api.signInAnonymous() },
   signInAnonymous: () => call<unknown>("POST", "/v1/auth/sign-in/anonymous", {}),
   sendOtp: (email: string) => call<unknown>("POST", "/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" }),
   verifyOtp: (email: string, otp: string) => call<unknown>("POST", "/v1/auth/sign-in/email-otp", { email, otp }),

@@ -1,7 +1,7 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, notificationsOutbox, orders, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations, users,
+  productVariants, products, runMigrations, users, careIssues, payments,
 } from "@snapremote/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { GUEST_ROUTES } from "@snapremote/schemas";
@@ -11,6 +11,8 @@ import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
+import { drainOutbox } from "../src/notifications/drain.js";
+import { toOutboxItem } from "../src/routes/notifications.js";
 import { deleteStaleGuests } from "../src/auth/guest.js";
 import { anonymise } from "../src/routes/account.js";
 import { toolVisible } from "../src/mcp.js";
@@ -278,18 +280,11 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(u!.name).toBe("Guest Buyer");
   });
 
-  it("M1: a signed-in buyer's typed receiptEmail is ignored; one receipt address is limited to 5 orders an hour", async () => {
+  it("M1: a signed-in buyer's typed receiptEmail is ignored", async () => {
     const h = await otpSignIn("ignore-typed@example.com");
     await acceptPolicies(h);
     const o = await order(h, await cartAndQuote(h), "someone-else@example.com");
     expect(o.json().order.receiptEmail).toBe("ignore-typed@example.com");
-    const codes: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const g = await guest();
-      await acceptPolicies(g);
-      codes.push((await order(g, await cartAndQuote(g), "flood@example.com")).statusCode);
-    }
-    expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
   });
 
   it("M4/M5: stale order-less guests are deleted; erasing an account clears receipt emails and outbox rows", async () => {
@@ -308,6 +303,61 @@ describe.skipIf(!available)("guest checkout", () => {
     const [mail] = await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`));
     expect(mail!.toAddress).not.toBe("keepme@example.com");
     expect(mail!.payload).toEqual({});
+  });
+
+  it("tokens: claim and tracking links are stripped from the outbox once sent and masked in the staff view", async () => {
+    const { id } = await paidGuestOrder("strip@example.com");
+    const [before] = await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`));
+    expect(toOutboxItem(before!).payload).toMatchObject({ claimUrl: "[redacted]", trackingUrl: "[redacted]" });
+    const sent: unknown[] = [];
+    await drainOutbox(db, { sendMail: async (m: unknown) => void sent.push(m) } as never);
+    const [after] = await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`));
+    expect(after!.status).toBe("sent");
+    expect(after!.payload).not.toHaveProperty("claimUrl");
+    expect(after!.payload).not.toHaveProperty("trackingUrl");
+  });
+
+  it("M6: a failing paid-notification cannot roll back the capture or its journal", async () => {
+    await db.execute(sql`create or replace function fail_guest_mail() returns trigger language plpgsql as $$ begin if new.template = 'order_confirmed_guest' then raise exception 'mail boom'; end if; return new; end $$`);
+    await db.execute(sql`create trigger fail_guest_mail before insert on notifications_outbox for each row execute function fail_guest_mail()`);
+    try {
+      const h = await guest();
+      await acceptPolicies(h);
+      const o = await order(h, await cartAndQuote(h), "boom@example.com");
+      const id = o.json().order.id as string;
+      expect((await call("POST", `/v1/orders/${id}/capture`, h, {})).statusCode).toBe(200);
+      expect((await call("GET", `/v1/orders/${id}`, h)).json().state).toBe("paid");
+      expect((await db.select().from(payments).where(eq(payments.orderId, id))).length).toBe(1);
+      const j = await db.execute(sql`select count(*)::int as n from journal_entries where source_type = 'payment' and source_id in (select id::text from payments where order_id = ${id}::uuid)`);
+      expect((j.rows[0] as { n: number }).n).toBeGreaterThan(0);
+    } finally {
+      await db.execute(sql`drop trigger if exists fail_guest_mail on notifications_outbox`);
+      await db.execute(sql`drop function if exists fail_guest_mail()`);
+    }
+  });
+
+  it("L1/L2: claiming moves care issues with their order and rekeys a colliding idempotency key", async () => {
+    const { cookie } = await otpSignIn("l12@example.com");
+    await acceptPolicies({ cookie });
+    const key = `idem-collide-${Date.now()}`;
+    const own = await call("POST", "/v1/orders", { cookie }, { quoteId: await cartAndQuote({ cookie }), idempotencyKey: key });
+    expect(own.statusCode).toBe(200);
+    const g = await guest();
+    await acceptPolicies(g);
+    const go = await call("POST", "/v1/orders", g, { quoteId: await cartAndQuote(g), idempotencyKey: key, receiptEmail: "l12@example.com", buyerName: "Guest Buyer" });
+    expect(go.statusCode).toBe(200);
+    const gid = go.json().order.id as string;
+    expect((await call("POST", `/v1/orders/${gid}/capture`, g, {})).statusCode).toBe(200);
+    const guestUid = (await call("GET", "/v1/whoami", g)).json().id as string;
+    const [ci] = await db.insert(careIssues).values({ ref: `CI-${Date.now()}`, orderId: gid, userId: guestUid, category: "damaged", status: "open", subject: "wilted" } as never).returning();
+    const token = await claimUrlOf(gid);
+    const r = await call("POST", "/v1/account/claim-guest-orders", { cookie }, { token });
+    expect([r.statusCode, r.json().claimed]).toEqual([200, 1]);
+    const [u] = await db.select().from(users).where(eq(users.email, "l12@example.com"));
+    expect((await db.select().from(orders).where(eq(orders.id, gid)))[0]!.userId).toBe(u!.id);
+    expect((await db.select().from(careIssues).where(eq(careIssues.id, ci!.id)))[0]!.userId).toBe(u!.id);
+    const keys = (await db.select({ k: orders.idempotencyKey }).from(orders).where(eq(orders.userId, u!.id))).map((x) => x.k);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it("L4: MCP hides account-only tools from anonymous principals", () => {

@@ -60,7 +60,7 @@ export async function notifyOrderPaid(tx: DbExec, orderId: string): Promise<void
     return;
   }
   if (!(await consumeWindow(tx as unknown as Db, `receipt-mail-send:${t.to.toLowerCase()}`, RECEIPT_MAILS_PER_HOUR, 3_600_000))) {
-    console.warn("receipt mail suppressed: rate limit", orderId);
+    console.warn(`ALERT receipt mail suppressed by rate limit (${RECEIPT_MAILS_PER_HOUR}/hour per address) for order ${orderId}`);
     return;
   }
   const [o] = await tx.select({ userId: orders.userId }).from(orders).where(eq(orders.id, orderId)).limit(1);

@@ -9,9 +9,10 @@ import { errorText, field, okText } from "./styles"
 /**
  * Renders children once the buyer is signed in (email OTP); otherwise the sign-in form. Browsing stays open.
  * An anonymous (guest) session counts as signed out unless `guest` is set: "accept" lets an existing guest through,
- * "create" also starts a guest session silently when there is none.
+ * "create" also starts a guest session silently when there is none, and "lazy" renders the children with no session at all
+ * (the caller starts the guest with `api.ensureGuest()` on its first write, so browsing creates no guest rows).
  */
-export function AuthGate({ locale, children, guest }: { locale: Locale; children: ReactNode; guest?: "create" | "accept" }) {
+export function AuthGate({ locale, children, guest }: { locale: Locale; children: ReactNode; guest?: "create" | "accept" | "lazy" }) {
   const t = createT(locale)
   const [state, setState] = useState<"loading" | "out" | "in">("loading")
   const [email, setEmail] = useState("")
@@ -26,6 +27,7 @@ export function AuthGate({ locale, children, guest }: { locale: Locale; children
     api.session().then(
       async (s) => {
         if (s?.user && (!s.user.isAnonymous || guest)) return setState("in")
+        if (!s?.user && guest === "lazy") return setState("in")
         if (!s?.user && guest === "create") {
           try { await api.signInAnonymous(); return setState("in") } catch { /* fall back to the sign-in form */ }
         }

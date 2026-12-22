@@ -12,7 +12,7 @@ import {
 } from "@snapremote/schemas";
 import {
   accountDeletionRequests, accounts, addresses, cartDeliveries, cartItems, carts, careIssues, careMessages, checkoutQuotes,
-  cryptoInvoices, deliveries, disputes, fulfillmentAttempts, notificationPreferences, notificationsOutbox, orderItems, orders,
+  cryptoInvoices, deliveries, disputes, fulfillmentAttempts, guestClaimTokens, notificationPreferences, notificationsOutbox, orderItems, orders,
   payments, policyAcceptances, productRequests, proofsOfDelivery, pushSubscriptions, recipients, referralCodes, referrals,
   refunds, reviews, sessions, subscriptions, twoFactors, users, verifications, walletTopups, walletTransactions, wallets,
 } from "@snapremote/db";
@@ -198,6 +198,7 @@ export async function anonymise(db: DbExec, uid: string): Promise<void> {
     }).where(inArray(addresses.recipientId, rids));
   }
   const oids = (await db.select({ id: orders.id }).from(orders).where(eq(orders.userId, uid))).map((o) => o.id);
+  await db.delete(guestClaimTokens).where(eq(guestClaimTokens.guestUserId, uid));
   if (oids.length) {
     // Guest checkout: receipt addresses are personal data too. Redact queued/sent mail to them, then null the column.
     const receipts = (await db.select({ e: orders.receiptEmail }).from(orders).where(and(inArray(orders.id, oids), isNotNull(orders.receiptEmail)))).map((r) => r.e!.toLowerCase());
@@ -207,7 +208,7 @@ export async function anonymise(db: DbExec, uid: string): Promise<void> {
         toAddress: REDACTED, payload: {}, lastError: "account erased",
         status: sql`case when ${notificationsOutbox.status} = 'pending' then 'failed'::outbox_status else ${notificationsOutbox.status} end`,
       }).where(sql`lower(${notificationsOutbox.toAddress}) in (${list})`);
-      await db.update(orders).set({ receiptEmail: null }).where(inArray(orders.id, oids));
+    await db.update(orders).set({ receiptEmail: null }).where(inArray(orders.id, oids));
     }
     await db.update(deliveries).set({ addressSnapshot: { redacted: true }, giftMessage: null, giftCard: null, updatedAt: now }).where(inArray(deliveries.orderId, oids));
     const dids = (await db.select({ id: deliveries.id }).from(deliveries).where(inArray(deliveries.orderId, oids))).map((d) => d.id);

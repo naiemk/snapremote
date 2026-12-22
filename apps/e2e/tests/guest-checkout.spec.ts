@@ -13,10 +13,11 @@ test("a guest buys without an account and sees the create-account banner", async
   if ((await product.count()) === 0) test.skip(true, "demo catalog is empty")
   const href = await product.getAttribute("href")
 
-  // Opening the product silently starts a guest session.
+  // Browsing starts no guest session; the first cart action does. Start it here to seed a recipient over the API.
   await page.goto(`${SHOP}${href}?lang=en`)
   await expect(page.getByTestId("add-to-cart")).toBeVisible()
   const api = page.context().request
+  await api.post(`${SHOP}/v1/auth/sign-in/anonymous`, { data: {} })
   const rec = await api.post(`${SHOP}/v1/recipients`, { data: { name: "Guest Recipient", countryCode: "US" } })
   if (!rec.ok()) test.skip(true, "cannot create recipient as a guest")
   const rid = ((await rec.json()) as { id: string }).id
@@ -37,6 +38,7 @@ test("a guest buys without an account and sees the create-account banner", async
   // Receipt email is required for guests.
   await expect(page.getByTestId("guest-box")).toBeVisible()
   await expect(page.getByTestId("pay")).toBeDisabled()
+  await page.getByTestId("buyer-name").fill("Guest Buyer")
   await page.getByTestId("receipt-email").fill(`guest+${Date.now()}@e2e.example.com`)
   await acceptPoliciesAndPay(page)
   const approve = page.getByTestId("fake-approve")

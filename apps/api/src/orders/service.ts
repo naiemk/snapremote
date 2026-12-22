@@ -28,7 +28,6 @@ import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
-import { consumeWindow } from "../rate-limit.js";
 import { postRevenueRecognition, createPaymentIntent, refundAcrossPayments } from "../payments/service.js";
 import type { Rails } from "../payments/rails.js";
 import type { RailName } from "../payments/rail.js";
@@ -227,7 +226,6 @@ export interface CreateOrderArgs {
 }
 
 /** Guest abuse limit: orders (hence receipt mails) per receipt address per hour. */
-export const RECEIPT_ADDRESS_ORDERS_PER_HOUR = 5;
 
 export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Promise<{ order: OrderDto; payment: PaymentStart; replayed: boolean }> {
   let order = await orderByKey(db, a.uid, a.idempotencyKey);
@@ -254,11 +252,6 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
   await assertAccountLive(tx, a.uid);
   const [who] = await tx.select({ anon: users.isAnonymous }).from(users).where(eq(users.id, a.uid)).limit(1);
   if (who?.anon) {
-    if (a.receiptEmail) {
-      if (!(await consumeWindow(tx as unknown as Db, `receipt-mail:${a.receiptEmail.toLowerCase()}`, RECEIPT_ADDRESS_ORDERS_PER_HOUR, 3_600_000))) {
-        throw new ApiError(429, "receipt_email_rate_limited", "Too many orders for this email address. Try again later");
-      }
-    }
     if (a.buyerName) await tx.update(users).set({ name: a.buyerName, updatedAt: new Date() }).where(eq(users.id, a.uid));
   }
   const [quote] = await tx.select().from(checkoutQuotes).where(and(eq(checkoutQuotes.id, a.quoteId), eq(checkoutQuotes.userId, a.uid))).for("update");
