@@ -41,7 +41,7 @@ export async function Shell({ children }: { children: ReactNode }) {
             </Link>
             <TopNav items={items} label={t("nav.main")} />
             <div className="min-w-0 flex-1 md:ms-6 md:flex-none">
-              <DeliveryPicker labels={{ deliverTo: t("shop.hm.deliverTo"), choose: t("shop.hm.chooseAddress"), manage: t("shop.hm.manageAddresses"), close: t("shop.hm.close") }} />
+              <DeliveryPicker locale={locale} labels={{ deliverTo: t("shop.hm.deliverTo"), choose: t("shop.hm.chooseAddress"), manage: t("shop.hm.manageAddresses"), close: t("shop.hm.close") }} />
             </div>
             <div className="ms-auto flex shrink-0 [&_button]:px-2 items-center gap-1">
               <CountryPicker countries={countries} names={names} label={t("country.label")} initial={deliverCountry ?? initial} />

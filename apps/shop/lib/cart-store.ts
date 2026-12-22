@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react"
 import type { CartDto, RecipientDto } from "@snapremote/schemas"
+import { citiesFor } from "@snapremote/schemas/cities"
+import { ADDRESS_FORMS, type DeliveryCountry } from "@snapremote/schemas/addresses"
 import { ApiFail, api } from "./api"
 
 /**
@@ -44,11 +46,27 @@ const ls = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode: preference is optional */ } },
 }
 
-/** Where a saved address is, for labels. */
-export const placeOf = (a: { fields: Record<string, string> } | undefined) => {
-  const f = a?.fields ?? {}
-  return f.city ?? f.emirate ?? f.province ?? f.town ?? f.locality ?? ""
+const cityNames = new Map<string, Record<string, string>>()
+const loaded = new Set<string>()
+/** A stored (English) city value in the reader's language, when the city list has it. */
+export function cityName(country: string | undefined, value: string, locale?: string): string {
+  if (!locale || locale === "en" || !country || !(country in ADDRESS_FORMS)) return value
+  if (!loaded.has(country)) {
+    for (const c of citiesFor(country as DeliveryCountry)) cityNames.set(`${country}:${c.value}`, c.name)
+    loaded.add(country)
+  }
+  return cityNames.get(`${country}:${value}`)?.[locale] ?? value
 }
+
+/** Where a saved address is, for labels; localized when a locale is given. */
+export const placeOf = (a: { countryCode?: string; fields: Record<string, string> } | undefined, locale?: string) => {
+  const f = a?.fields ?? {}
+  const v = f.city ?? f.emirate ?? f.province ?? f.town ?? f.locality ?? ""
+  return v ? cityName(a?.countryCode, v, locale) : ""
+}
+
+/** List separator for address lines: Persian uses the Arabic comma. */
+export const sep = (locale?: string) => (locale === "fa" ? "، " : ", ")
 
 export function bootStore() {
   if (state.booted) return

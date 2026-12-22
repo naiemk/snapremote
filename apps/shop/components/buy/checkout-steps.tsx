@@ -7,7 +7,7 @@ import type { CartDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
-import { placeOf, selectAddress } from "../../lib/cart-store"
+import { placeOf, selectAddress, sep } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 import { errorText, field } from "./styles"
 
@@ -192,7 +192,7 @@ function Delivery({ locale }: { locale: Locale }) {
               <CardContent className="space-y-2 py-3" data-testid="address-card">
                 <button type="button" className="block w-full text-start" onClick={() => setSelected(a.id)} aria-pressed={a.id === selected} data-testid="address-select">
                   <span className="block font-semibold">{r.name}</span>
-                  <span className="block text-sm text-ink-600">{[placeOf(a), streetOf(a.fields)].filter(Boolean).join(", ")}</span>
+                  <span className="block text-sm text-ink-600">{[placeOf(a, locale), streetOf(a.fields)].filter(Boolean).join(sep(locale))}</span>
                   {a.id === selected && <span className="mt-1 block text-xs font-medium text-brand-700">{t("shop.addr.selected")}</span>}
                 </button>
                 <div className="flex gap-4 text-sm">

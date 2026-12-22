@@ -7,6 +7,7 @@ import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Badge, Button } from "@snapremote/ui"
 import { api, type OrderSummary } from "../../lib/api"
 import { formatMinor } from "../../lib/money"
+import { cityName, sep } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 
 type Hub = {
@@ -34,9 +35,9 @@ const MORE: { href: string; key: MessageKey }[] = [
   { href: "/account/settings", key: "buy.acct.link" },
 ]
 
-function cityOf(r: RecipientDto): string {
+function cityOf(r: RecipientDto, locale: Locale): string {
   const a = r.addresses[0]
-  return a?.fields.city ?? ""
+  return a?.fields.city ? cityName(a.countryCode, a.fields.city, locale) : ""
 }
 
 function Body({ locale }: { locale: Locale }) {
@@ -84,7 +85,7 @@ function Body({ locale }: { locale: Locale }) {
                   <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-saffron-50 text-lg font-semibold text-brand-700" aria-hidden>{[...r.name][0]}</span>
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{r.name}</span>
-                    <span className="block truncate text-xs text-ink-600">{[cityOf(r), t(`country.${r.countryCode}` as MessageKey)].filter(Boolean).join(", ")}</span>
+                    <span className="block truncate text-xs text-ink-600">{[cityOf(r, locale), t(`country.${r.countryCode}` as MessageKey)].filter(Boolean).join(sep(locale))}</span>
                   </span>
                 </Link>
                 <Button asChild variant="outline" className="h-10"><Link href="/packages">{t("shop.acct.shopFor", { name: r.name.split(" ")[0] ?? r.name })}</Link></Button>
