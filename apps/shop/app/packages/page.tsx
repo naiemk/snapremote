@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { MessageKey } from "@snapremote/i18n"
-import { Card, CardContent } from "@snapremote/ui"
+import { PackageCard } from "../../components/package-card"
 import { formatMoney, getCountry, listPackages } from "../../lib/catalog"
 import { getT } from "../../lib/locale"
 
@@ -16,21 +16,18 @@ export default async function PackagesPage() {
         <h1 className="text-2xl font-semibold">{t("shop.pkg.title")}</h1>
         <p className="text-sm text-ink-600">{t("shop.pkg.subtitle")}</p>
       </div>
-      {packages.length === 0 && <p className="text-sm text-ink-600" data-testid="packages-empty">{t("shop.pkg.empty")}</p>}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {packages.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-line-200 bg-white p-6 text-center" data-testid="packages-empty">
+          <p className="text-sm text-ink-600">{t("shop.pkg.empty")}</p>
+          <Link href="/search" className="mt-2 inline-block text-sm font-medium text-brand-700 underline">{t("nav.search")}</Link>
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
         {packages.map((p) => (
-          <Link key={p.id} href={`/packages/${p.slug}`} data-testid="package-card">
-            <Card className="h-full transition hover:bg-brand-50">
-              <CardContent className="space-y-1 py-4">
-                <h2 className="font-semibold">{p.name}</h2>
-                <p className="text-xs text-ink-600">{t(`shop.pkg.size.${p.size}` as MessageKey)} · {t(`shop.pkg.tier.${p.tier}` as MessageKey)}</p>
-                <p className="text-lg font-bold text-brand-700">
-                  {formatMoney(p.price, locale)} <span className="text-xs font-normal text-ink-600">{t(`shop.pkg.cadence.${p.cadence}` as MessageKey)}</span>
-                </p>
-                {p.contents && p.contents.savingMinor > 0 && <p className="text-xs text-ink-600">{t("shop.pkg.saving", { amount: formatMoney({ amountMinor: p.contents.savingMinor, currency: p.price.currency }, locale) })}</p>}
-              </CardContent>
-            </Card>
-          </Link>
+          <div key={p.id} className="space-y-1">
+            <PackageCard p={p} locale={locale} itemsLabel={`${t(`shop.pkg.size.${p.size}` as MessageKey)} · ${t(`shop.pkg.tier.${p.tier}` as MessageKey)}`} cadence={t(`shop.pkg.cadence.${p.cadence}` as MessageKey)} />
+            {p.contents && p.contents.savingMinor > 0 && <p className="px-1 text-xs text-ink-600">{t("shop.pkg.saving", { amount: formatMoney({ amountMinor: p.contents.savingMinor, currency: p.price.currency }, locale) })}</p>}
+          </div>
         ))}
       </div>
     </div>
