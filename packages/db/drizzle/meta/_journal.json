@@ -190,6 +190,13 @@
       "when": 1797939301894,
       "tag": "0026_guest_checkout",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797941237046,
+      "tag": "0027_deals",
+      "breakpoints": true
     }
   ]
 }

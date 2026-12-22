@@ -1,8 +1,7 @@
 import { RequestProductForm } from "../../components/search/request-form"
 import { SearchBox } from "../../components/search/search-box"
-import { AddToCart } from "../../components/buy/add-to-cart"
 import { ProductCard } from "../../components/product-card"
-import { formatMoney, getCountry, get, type CatalogProduct } from "../../lib/catalog"
+import { getCountry, get, type CatalogProduct } from "../../lib/catalog"
 import { getT } from "../../lib/locale"
 
 type Result = { products: CatalogProduct[]; total: number; suggestions: string[] }
@@ -29,15 +28,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
             {result.products.map((p) => (
-              <div key={p.id} className="space-y-2">
-                <ProductCard p={p} locale={locale} noPhoto={t("shop.catalog.noPhoto")} />
-                <details className="rounded-xl border border-line-200 bg-white p-2 text-sm">
-                  <summary className="cursor-pointer font-medium text-brand-700">{t("search.addToCart")}</summary>
-                  <div className="pt-2">
-                    <AddToCart locale={locale} variants={p.variants.map((v) => ({ id: v.id, label: v.name ?? v.sku, price: formatMoney(v.price, locale) }))} />
-                  </div>
-                </details>
-              </div>
+              <ProductCard key={p.id} p={p} locale={locale} noPhoto={t("shop.catalog.noPhoto")} />
             ))}
           </div>
         </>

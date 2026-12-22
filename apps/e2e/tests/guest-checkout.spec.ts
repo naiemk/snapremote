@@ -13,24 +13,20 @@ test("a guest buys without an account and sees the create-account banner", async
   if ((await product.count()) === 0) test.skip(true, "demo catalog is empty")
   const href = await product.getAttribute("href")
 
-  // Browsing starts no guest session; the first cart action does. Start it here to seed a recipient over the API.
+  // A fresh guest has no recipient: the add button opens a bottom sheet that creates one, then adds the item (no navigation).
   await page.goto(`${SHOP}${href}?lang=en`)
   await expect(page.getByTestId("add-to-cart")).toBeVisible()
-  const api = page.context().request
-  await api.post(`${SHOP}/v1/auth/sign-in/anonymous`, { data: {} })
-  const rec = await api.post(`${SHOP}/v1/recipients`, { data: { name: "Guest Recipient", countryCode: "US" } })
-  if (!rec.ok()) test.skip(true, "cannot create recipient as a guest")
-  const rid = ((await rec.json()) as { id: string }).id
-  const addr = await api.post(`${SHOP}/v1/recipients/${rid}/addresses`, {
-    data: { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } },
-  })
-  if (!addr.ok()) test.skip(true, "cannot create address")
-
-  await page.reload()
-  await page.getByTestId("recipient").selectOption(rid)
   await page.getByTestId("add-to-cart-btn").click()
-  const status = page.getByTestId("add-to-cart").getByRole("status")
-  await expect(status.getByRole("link")).toBeVisible({ timeout: 15_000 })
+  const sheet = page.getByTestId("new-recipient")
+  await expect(sheet).toBeVisible({ timeout: 15_000 })
+  await sheet.getByTestId("nr-name").fill("Guest Recipient")
+  await sheet.locator("#addr-street").fill("1 Main St")
+  await sheet.locator("#addr-city").fill("Austin")
+  await sheet.locator("#addr-state").selectOption("TX")
+  await sheet.locator("#addr-zip").fill("78701")
+  await sheet.getByTestId("nr-save").click()
+  await expect(page.getByTestId("add-to-cart").getByRole("status").getByRole("link")).toBeVisible({ timeout: 20_000 })
+  expect(new URL(page.url()).pathname).toBe(new URL(href!, SHOP).pathname)
   await page.goto(`${SHOP}/cart?lang=en`)
   await page.getByTestId("go-checkout").click()
   await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })

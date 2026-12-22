@@ -369,9 +369,12 @@ export const prices = pgTable(
     variantId: uuid("variant_id").notNull().references(() => productVariants.id),
     /** USD minor units (cents) at launch. */
     amountMinor: money("amount_minor"),
+    /** Optional struck-through "was" price shown next to a discount; must exceed amountMinor. */
+    compareAtMinor: bigint("compare_at_minor", { mode: "bigint" }),
     currency: currency(),
   },
   (t) => [
+    check("prices_compare_at_chk", sql`${t.compareAtMinor} is null or ${t.compareAtMinor} > ${t.amountMinor}`),
     uniqueIndex("prices_list_variant_uq").on(t.priceListId, t.variantId),
     index("prices_variant_idx").on(t.variantId),
     check("prices_amount_chk", sql`${t.amountMinor} >= 0`),

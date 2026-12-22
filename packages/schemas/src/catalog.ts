@@ -46,7 +46,7 @@ export const mediaImageSchema = z.object({
 });
 export type MediaImage = z.infer<typeof mediaImageSchema>;
 
-export const priceEntrySchema = z.object({ priceListId: uuid, amountMinor: minorSchema, currency: currencySchema });
+export const priceEntrySchema = z.object({ priceListId: uuid, amountMinor: minorSchema, compareAtMinor: minorSchema.nullable().optional(), currency: currencySchema });
 
 export const variantSchema = z.object({
   id: uuid,
@@ -112,6 +112,8 @@ export const publicVariantSchema = z.object({
   name: z.string().nullable(),
   weightG: z.number().int().nullable(),
   price: z.object({ amountMinor: minorSchema, currency: currencySchema }),
+  /** Struck-through "was" price, when the variant is on offer. */
+  compareAt: z.object({ amountMinor: minorSchema, currency: currencySchema }).nullable().optional(),
 });
 export const publicProductSchema = z.object({
   id: uuid,
@@ -125,6 +127,9 @@ export const publicProductSchema = z.object({
   images: z.array(mediaImageSchema),
   variants: z.array(publicVariantSchema),
   priceFrom: z.object({ amountMinor: minorSchema, currency: currencySchema }),
+  /** Was-price of the cheapest variant and the best whole-percent saving across variants; null when not on offer. */
+  compareAtFrom: z.object({ amountMinor: minorSchema, currency: currencySchema }).nullable().optional(),
+  discountPct: z.number().int().min(1).max(99).nullable().optional(),
 });
 export type PublicProduct = z.infer<typeof publicProductSchema>;
 export const publicCategorySchema = z.object({
@@ -304,7 +309,7 @@ export const setVariantPriceRoute = defineRoute({
   name: "set_variant_price",
   method: "PUT",
   path: "/v1/admin/variants/:id/prices/:priceListId",
-  input: z.object({ id: uuid, priceListId: uuid, amountMinor: minorSchema }),
+  input: z.object({ id: uuid, priceListId: uuid, amountMinor: minorSchema, compareAtMinor: minorSchema.nullable().optional() }),
   output: variantSchema,
   scope: "pricing:propose",
 });
@@ -411,6 +416,10 @@ export const publicListProductsRoute = defineRoute({
     /** Category slug; includes its sub-categories. */
     category: z.string().optional(),
     q: z.string().max(100).optional(),
+    /** "true" keeps only products with a compare-at (was) price, i.e. deals. */
+    onSale: z.enum(["true", "false"]).optional(),
+    /** "discount" orders by the biggest percentage off first; default is newest-first. */
+    sort: z.enum(["discount"]).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(24),
     offset: z.coerce.number().int().min(0).default(0),
   }),
