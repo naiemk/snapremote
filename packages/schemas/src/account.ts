@@ -107,6 +107,16 @@ export const requestAccountDeletionRoute = defineRoute({
   scope: "self",
 });
 
+/** Account-only (not a guest route). The single-use token comes from the guest receipt mail; replaying it as the same account is a no-op. */
+export const claimGuestOrdersRoute = defineRoute({
+  name: "claim_guest_orders",
+  method: "POST",
+  path: "/v1/account/claim-guest-orders",
+  input: z.object({ token: z.string().min(20).max(200) }),
+  output: z.object({ claimed: z.number().int().nonnegative() }),
+  scope: "self",
+});
+
 export const listAccountDeletionsRoute = defineRoute({
   name: "list_account_deletions",
   method: "GET",

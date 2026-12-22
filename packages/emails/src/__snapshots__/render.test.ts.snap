@@ -352,6 +352,142 @@ Siparişi görüntüle: https://shop.example.com/orders/SR-1042
 }
 `;
 
+exports[`email templates > order_confirmed_guest / en 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order SR-1042 confirmed</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Thank you, Alex Morgan</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">We received your payment of $48.00 for order SR-1042.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Track your delivery with the button below. We will email you when the delivery is scheduled.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Create an account to see all your orders: https://shop.example.com/account</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Already have an account on another device? Sign in and add this order to it: https://shop.example.com/claim/abc123</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/t/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Track your order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Order SR-1042 confirmed",
+  "text": "Thank you, Alex Morgan
+
+We received your payment of $48.00 for order SR-1042.
+Track your delivery with the button below. We will email you when the delivery is scheduled.
+Create an account to see all your orders: https://shop.example.com/account
+Already have an account on another device? Sign in and add this order to it: https://shop.example.com/claim/abc123
+
+Track your order: https://shop.example.com/t/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed_guest / fa 1`] = `
+{
+  "dir": "rtl",
+  "html": "<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سفارش SR-1042 تأیید شد</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:right" dir="rtl">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">سارا احمدی عزیز، سپاس</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">پرداخت شما به مبلغ ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 دریافت شد.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">با دکمه زیر تحویل سفارش را پیگیری کنید. پس از زمان‌بندی تحویل برایتان ایمیل می‌فرستیم.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">برای دیدن همه سفارش‌هایتان حساب کاربری بسازید: https://shop.example.com/account</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">در دستگاه دیگری حساب دارید؟ وارد شوید و این سفارش را به آن اضافه کنید: https://shop.example.com/claim/abc123</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/t/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">پیگیری سفارش</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "سفارش SR-1042 تأیید شد",
+  "text": "سارا احمدی عزیز، سپاس
+
+پرداخت شما به مبلغ ۲٬۴۰۰٬۰۰۰ ریال برای سفارش SR-1042 دریافت شد.
+با دکمه زیر تحویل سفارش را پیگیری کنید. پس از زمان‌بندی تحویل برایتان ایمیل می‌فرستیم.
+برای دیدن همه سفارش‌هایتان حساب کاربری بسازید: https://shop.example.com/account
+در دستگاه دیگری حساب دارید؟ وارد شوید و این سفارش را به آن اضافه کنید: https://shop.example.com/claim/abc123
+
+پیگیری سفارش: https://shop.example.com/t/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed_guest / sv 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="sv" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order SR-1042 bekräftad</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Tack, Erik Lindqvist</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Vi har tagit emot din betalning på 480 kr för order SR-1042.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Följ din leverans med knappen nedan. Du får ett mejl när leveransen är bokad.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Skapa ett konto för att se alla dina beställningar: https://shop.example.com/account</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Har du redan ett konto på en annan enhet? Logga in och lägg till ordern: https://shop.example.com/claim/abc123</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/t/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Följ din order</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "Order SR-1042 bekräftad",
+  "text": "Tack, Erik Lindqvist
+
+Vi har tagit emot din betalning på 480 kr för order SR-1042.
+Följ din leverans med knappen nedan. Du får ett mejl när leveransen är bokad.
+Skapa ett konto för att se alla dina beställningar: https://shop.example.com/account
+Har du redan ett konto på en annan enhet? Logga in och lägg till ordern: https://shop.example.com/claim/abc123
+
+Följ din order: https://shop.example.com/t/abc123
+
+-- SnapRemote
+",
+}
+`;
+
+exports[`email templates > order_confirmed_guest / tr 1`] = `
+{
+  "dir": "ltr",
+  "html": "<!doctype html>
+<html lang="tr" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SR-1042 siparişi onaylandı</title></head>
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Helvetica,Arial,Tahoma,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border-radius:12px;text-align:left" dir="ltr">
+<p style="margin:0 0 24px;font-size:14px;font-weight:700;color:#4f46e5">SnapRemote</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#111827">Teşekkürler Elif Yılmaz</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">SR-1042 siparişi için ₺850,00 tutarındaki ödemenizi aldık.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Teslimatı aşağıdaki düğmeyle takip edin. Teslimat planlandığında size e-posta göndereceğiz.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Tüm siparişlerinizi görmek için hesap oluşturun: https://shop.example.com/account</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#1f2937">Başka bir cihazda hesabınız var mı? Giriş yapıp bu siparişi ekleyin: https://shop.example.com/claim/abc123</p>
+<p style="margin:24px 0"><a href="https://shop.example.com/t/abc123" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600">Siparişi takip et</a></p>
+</div>
+</body>
+</html>
+",
+  "subject": "SR-1042 siparişi onaylandı",
+  "text": "Teşekkürler Elif Yılmaz
+
+SR-1042 siparişi için ₺850,00 tutarındaki ödemenizi aldık.
+Teslimatı aşağıdaki düğmeyle takip edin. Teslimat planlandığında size e-posta göndereceğiz.
+Tüm siparişlerinizi görmek için hesap oluşturun: https://shop.example.com/account
+Başka bir cihazda hesabınız var mı? Giriş yapıp bu siparişi ekleyin: https://shop.example.com/claim/abc123
+
+Siparişi takip et: https://shop.example.com/t/abc123
+
+-- SnapRemote
+",
+}
+`;
+
 exports[`email templates > out_for_delivery / en 1`] = `
 {
   "dir": "ltr",

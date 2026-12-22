@@ -11,7 +11,7 @@ import { PENDING_ORDER_KEY } from "./checkout-view"
 
 /** Pay link target (email, subscriptions page): start or reuse the order's payment, then go to its approval page. */
 export function PayOrder({ locale }: { locale: Locale }) {
-  return <AuthGate locale={locale}><Inner locale={locale} /></AuthGate>
+  return <AuthGate locale={locale} guest="accept"><Inner locale={locale} /></AuthGate>
 }
 
 function Inner({ locale }: { locale: Locale }) {

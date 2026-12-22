@@ -16,15 +16,31 @@ import { errorText, field } from "./styles"
 export const PENDING_ORDER_KEY = "sr-pending-order"
 
 export function CheckoutView({ locale }: { locale: Locale }) {
+  const [signin, setSignin] = useState(false)
+  if (signin) {
+    // The plain gate treats a guest session as signed out; verifying the code links the guest's cart and orders server-side.
+    return (
+      <div className="space-y-3">
+        <button type="button" className="text-sm underline" onClick={() => setSignin(false)} data-testid="guest-back">{createT(locale)("buy.guest.back")}</button>
+        <AuthGate locale={locale}><Checkout locale={locale} onSignIn={() => setSignin(true)} /></AuthGate>
+      </div>
+    )
+  }
   return (
-    <AuthGate locale={locale}>
-      <Checkout locale={locale} />
+    <AuthGate locale={locale} guest="create">
+      <Checkout locale={locale} onSignIn={() => setSignin(true)} />
     </AuthGate>
   )
 }
 
-function Checkout({ locale }: { locale: Locale }) {
+function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }) {
   const t = createT(locale)
+  const [guest, setGuest] = useState(false)
+  const [receiptEmail, setReceiptEmail] = useState("")
+  const [buyerName, setBuyerName] = useState("")
+  useEffect(() => { api.session().then((s) => setGuest(Boolean(s?.user?.isAnonymous)), () => {}) }, [])
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiptEmail.trim())
+  const guestBlocked = guest && (!emailOk || buyerName.trim().length < 2)
   const router = useRouter()
   const [quote, setQuote] = useState<QuoteDto | null>(null)
   const [cart, setCart] = useState<CartDto | null>(null)
@@ -74,7 +90,7 @@ function Checkout({ locale }: { locale: Locale }) {
       if (groups.length > 0) {
         try { await pa.accept() } catch { setErr(t("compliance.accept.error")); return }
       }
-      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: receiptEmail.trim().toLowerCase(), buyerName: buyerName.trim() } : {}) })
       if (r.order.complianceHold) { router.push(`/orders/${r.order.id}`); return }
       if (useWallet && wallet) {
         // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.
@@ -188,8 +204,24 @@ function Checkout({ locale }: { locale: Locale }) {
       ) : (
         <div className="sticky bottom-16 md:bottom-4">
           <div className="space-y-2">
+            {guest && (
+              <div className="space-y-2 rounded-2xl border bg-white p-3 shadow" data-testid="guest-box">
+                <p className="text-sm font-semibold">{t("buy.guest.title")}</p>
+                <label className="block text-sm">
+                  {t("buy.guest.name")}
+                  <input className={`${field} mt-1`} type="text" autoComplete="name" required minLength={2} maxLength={100} value={buyerName} onChange={(e) => setBuyerName(e.target.value)} data-testid="buyer-name" />
+                </label>
+                <label className="block text-sm">
+                  {t("buy.guest.email")}
+                  <input className={`${field} mt-1`} type="email" inputMode="email" autoComplete="email" required value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} dir="ltr" data-testid="receipt-email" />
+                </label>
+                <p className="text-xs text-ink-600">{t("buy.guest.emailHelp")}</p>
+                {receiptEmail !== "" && !emailOk && <p className={errorText} role="alert">{t("buy.guest.emailInvalid")}</p>}
+                <p className="text-xs text-ink-600">{t("buy.guest.haveAccount")} <button type="button" className="underline" onClick={onSignIn} data-testid="guest-signin">{t("buy.guest.signin")}</button></p>
+              </div>
+            )}
             {(rails === null || rails.some((r) => r === "paypal" || r === "fake")) && (
-              <Button className="h-12 w-full shadow" disabled={busy || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">
+              <Button className="h-12 w-full shadow" disabled={busy || guestBlocked || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">
                 {busy ? t("buy.co.paying") : t("buy.co.pay", { amount: money(quote.totalMinor) })}
               </Button>
             )}

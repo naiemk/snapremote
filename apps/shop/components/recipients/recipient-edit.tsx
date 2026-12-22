@@ -63,6 +63,7 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
         await api.updateRecipient(id, { name, phone: phone || null })
         setMsg({ ok: true, text: t("rcp.saved") })
       } else {
+        await api.ensureGuest()
         const r = await api.createRecipient({ name, phone: phone || null, countryCode: country })
         router.replace(`/recipients/${r.id}`)
       }

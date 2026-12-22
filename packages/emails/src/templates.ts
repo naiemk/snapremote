@@ -9,6 +9,8 @@ const url = z.string().url();
 /** Data each template needs. The enqueue call validates against these, so a bad payload fails in the caller's transaction. */
 export const EMAIL_DATA = {
   order_confirmed: z.object({ name: z.string(), orderRef: z.string(), total: z.string(), orderUrl: url }),
+  /** Guest checkout: the receipt carries the public tracking link and an invitation to create an account. */
+  order_confirmed_guest: z.object({ name: z.string(), orderRef: z.string(), total: z.string(), trackingUrl: url, signInUrl: url, claimUrl: url }),
   payment_failed: z.object({ name: z.string(), orderRef: z.string(), total: z.string(), retryUrl: url }),
   delivery_scheduled: z.object({ name: z.string(), orderRef: z.string(), recipientName: z.string(), deliveryDate: z.string(), orderUrl: url }),
   out_for_delivery: z.object({ name: z.string(), orderRef: z.string(), recipientName: z.string(), orderUrl: url }),
@@ -40,6 +42,12 @@ export const COPY: { [T in EmailTemplate]: Record<EmailLocale, Copy> } = {
     sv: { subject: "Order {orderRef} bekräftad", heading: "Tack, {name}", body: ["Vi har tagit emot din betalning på {total} för order {orderRef}.", "Du får ett mejl när leveransen är bokad."], cta: { label: "Visa din order", urlKey: "orderUrl" } },
     fa: { subject: "سفارش {orderRef} تأیید شد", heading: "{name} عزیز، سپاس", body: ["پرداخت شما به مبلغ {total} برای سفارش {orderRef} دریافت شد.", "پس از زمان‌بندی تحویل برایتان ایمیل می‌فرستیم."], cta: { label: "مشاهده سفارش", urlKey: "orderUrl" } },
     tr: { subject: "{orderRef} siparişi onaylandı", heading: "Teşekkürler {name}", body: ["{orderRef} siparişi için {total} tutarındaki ödemenizi aldık.", "Teslimat planlandığında size e-posta göndereceğiz."], cta: { label: "Siparişi görüntüle", urlKey: "orderUrl" } },
+  },
+  order_confirmed_guest: {
+    en: { subject: "Order {orderRef} confirmed", heading: "Thank you, {name}", body: ["We received your payment of {total} for order {orderRef}.", "Track your delivery with the button below. We will email you when the delivery is scheduled.", "Create an account to see all your orders: {signInUrl}", "Already have an account on another device? Sign in and add this order to it: {claimUrl}"], cta: { label: "Track your order", urlKey: "trackingUrl" } },
+    sv: { subject: "Order {orderRef} bekräftad", heading: "Tack, {name}", body: ["Vi har tagit emot din betalning på {total} för order {orderRef}.", "Följ din leverans med knappen nedan. Du får ett mejl när leveransen är bokad.", "Skapa ett konto för att se alla dina beställningar: {signInUrl}", "Har du redan ett konto på en annan enhet? Logga in och lägg till ordern: {claimUrl}"], cta: { label: "Följ din order", urlKey: "trackingUrl" } },
+    fa: { subject: "سفارش {orderRef} تأیید شد", heading: "{name} عزیز، سپاس", body: ["پرداخت شما به مبلغ {total} برای سفارش {orderRef} دریافت شد.", "با دکمه زیر تحویل سفارش را پیگیری کنید. پس از زمان‌بندی تحویل برایتان ایمیل می‌فرستیم.", "برای دیدن همه سفارش‌هایتان حساب کاربری بسازید: {signInUrl}", "در دستگاه دیگری حساب دارید؟ وارد شوید و این سفارش را به آن اضافه کنید: {claimUrl}"], cta: { label: "پیگیری سفارش", urlKey: "trackingUrl" } },
+    tr: { subject: "{orderRef} siparişi onaylandı", heading: "Teşekkürler {name}", body: ["{orderRef} siparişi için {total} tutarındaki ödemenizi aldık.", "Teslimatı aşağıdaki düğmeyle takip edin. Teslimat planlandığında size e-posta göndereceğiz.", "Tüm siparişlerinizi görmek için hesap oluşturun: {signInUrl}", "Başka bir cihazda hesabınız var mı? Giriş yapıp bu siparişi ekleyin: {claimUrl}"], cta: { label: "Siparişi takip et", urlKey: "trackingUrl" } },
   },
   payment_failed: {
     en: { subject: "Payment failed for order {orderRef}", heading: "Your payment did not go through", body: ["Hi {name}, we could not take the payment of {total} for order {orderRef}.", "No money was taken. You can try again with the same or another payment method."], cta: { label: "Try again", urlKey: "retryUrl" } },

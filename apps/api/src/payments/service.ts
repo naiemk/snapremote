@@ -9,6 +9,7 @@ import { postJournal } from "../ledger/post.js";
 import { captureEntry, feeEntry, recognitionEntry, refundEntry } from "../ledger/rules.js";
 import type { FastifyBaseLogger } from "fastify";
 import type { Principal } from "../auth/principal.js";
+import { notifyOrderPaid } from "../notifications/order-mail.js";
 import { releaseToFulfilment } from "../orders/machine.js";
 import { applyDisputeEvent, assertNoBlockingDispute } from "../disputes/service.js";
 import { applyWalletMove } from "../wallet/core.js";
@@ -281,7 +282,15 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
     data: { paymentId: payment.id, intentState, amountMinor: a.amount.amountMinor.toString(), currency: a.amount.currency },
   });
 
-  if (toState === "paid" && order!.state !== "paid") await releaseToFulfilment(tx, order!.id);
+  if (toState === "paid" && order!.state !== "paid") {
+    await releaseToFulfilment(tx, order!.id);
+    // A mail problem must never undo a capture: run it in a savepoint and only log a failure.
+    try {
+      await tx.transaction((sp) => notifyOrderPaid(sp as unknown as Tx, order!.id));
+    } catch (err) {
+      console.error("order paid notification failed", order!.id, err);
+    }
+  }
   await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount, rail: a.rail }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });
   if (fee) await postJournal(tx, fee);

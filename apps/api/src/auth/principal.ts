@@ -14,6 +14,8 @@ export interface Principal {
   email: string | null;
   roles: string[];
   scopes: string[];
+  /** A guest-checkout session (Better Auth anonymous user): may use only the routes in GUEST_ROUTES. */
+  anonymous?: boolean;
 }
 
 const LAST_USED_THROTTLE_MS = 60_000;
@@ -55,10 +57,10 @@ export async function resolvePrincipal(req: FastifyRequest, deps: { db: Db; auth
   if (!headers.has("cookie")) return null;
   const session = await deps.auth.api.getSession({ headers });
   if (!session) return null;
-  const user = session.user as { id: string; email: string; kind?: string; twoFactorEnabled?: boolean | null };
+  const user = session.user as { id: string; email: string; kind?: string; twoFactorEnabled?: boolean | null; isAnonymous?: boolean | null };
   const [live] = await deps.db.select({ archivedAt: users.archivedAt }).from(users).where(eq(users.id, user.id)).limit(1);
   if (!live || live.archivedAt) return null;
-  if (user.kind !== "staff") return { type: "user", id: user.id, email: user.email, roles: [], scopes: [] };
+  if (user.kind !== "staff") return { type: "user", id: user.id, email: user.email, roles: [], scopes: [], ...(user.isAnonymous ? { anonymous: true } : {}) };
   if (!user.twoFactorEnabled) {
     throw new ApiError(403, "two_factor_required", "Staff accounts must enrol two-factor authentication");
   }

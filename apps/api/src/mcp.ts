@@ -1,7 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { hasScope } from "@snapremote/schemas";
+import { GUEST_ROUTES, hasScope } from "@snapremote/schemas";
 import type { Db } from "@snapremote/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -23,7 +23,7 @@ export function toolVisible(i: RouteImpl, principal: Principal | null): boolean 
     i.mcp &&
     (i.def.scope === "public" ||
       // "self" routes act on the signed-in buyer's own data: tokens and staff never see them.
-      (i.def.scope === "self" ? (i.def.name === "whoami" ? !!principal : principal?.type === "user") : principal && hasScope(principal.scopes, i.def.scope)))
+      (i.def.scope === "self" ? (i.def.name === "whoami" ? !!principal : principal?.type === "user" && (!principal.anonymous || GUEST_ROUTES.has(i.def.name ?? ""))) : principal && hasScope(principal.scopes, i.def.scope)))
   );
 }
 

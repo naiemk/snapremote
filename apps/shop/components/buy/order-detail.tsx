@@ -15,7 +15,7 @@ import { errorText, okText } from "./styles"
 import { ReviewForm } from "./review-form"
 
 export function OrderDetail({ locale, id }: { locale: Locale; id: string }) {
-  return <AuthGate locale={locale}><Detail locale={locale} id={id} /></AuthGate>
+  return <AuthGate locale={locale} guest="accept"><Detail locale={locale} id={id} /></AuthGate>
 }
 
 function Detail({ locale, id }: { locale: Locale; id: string }) {

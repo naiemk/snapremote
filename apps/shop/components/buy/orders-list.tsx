@@ -10,19 +10,31 @@ import { AuthGate } from "./auth-gate"
 import { errorText } from "./styles"
 
 export function OrdersList({ locale }: { locale: Locale }) {
-  return <AuthGate locale={locale}><List locale={locale} /></AuthGate>
+  return <AuthGate locale={locale} guest="accept"><List locale={locale} /></AuthGate>
 }
 
 function List({ locale }: { locale: Locale }) {
   const t = createT(locale)
   const [orders, setOrders] = useState<OrderSummary[] | null>(null)
   const [err, setErr] = useState(false)
+  const [guest, setGuest] = useState(false)
+  useEffect(() => { api.session().then((s) => setGuest(Boolean(s?.user?.isAnonymous)), () => {}) }, [])
   useEffect(() => { api.listOrders().then((r) => setOrders(r.orders.filter((o) => o.state !== "draft")), () => setErr(true)) }, [])
   if (err) return <p className={errorText}>{t("buy.orders.error")}</p>
   if (!orders) return <p className="text-sm text-ink-600">{t("common.loading")}</p>
-  if (orders.length === 0) return <p className="text-sm text-ink-600">{t("shop.orders.empty")}</p>
+  const banner = guest && (
+    <Card className="border-amber-300 bg-amber-50" data-testid="guest-banner">
+      <CardContent className="space-y-2 py-4">
+        <p className="font-medium">{t("buy.guest.bannerTitle")}</p>
+        <p className="text-sm text-ink-600">{t("buy.guest.bannerBody")}</p>
+        <Link href="/account" className="inline-block text-sm font-medium underline">{t("buy.guest.bannerCta")}</Link>
+      </CardContent>
+    </Card>
+  )
+  if (orders.length === 0) return <div className="space-y-3">{banner}<p className="text-sm text-ink-600">{t("shop.orders.empty")}</p></div>
   return (
     <div className="space-y-3" data-testid="orders">
+      {banner}
       {orders.map((o) => (
         <Link key={o.id} href={`/orders/${o.id}`} className="block">
           <Card>

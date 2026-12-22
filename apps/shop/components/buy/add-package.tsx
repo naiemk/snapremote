@@ -11,7 +11,7 @@ import { errorText, field, okText } from "./styles"
 
 export function AddPackage({ locale, planId }: { locale: Locale; planId: string }) {
   return (
-    <AuthGate locale={locale}>
+    <AuthGate locale={locale} guest="lazy">
       <Form locale={locale} planId={planId} />
     </AuthGate>
   )
@@ -34,6 +34,7 @@ function Form({ locale, planId }: { locale: Locale; planId: string }) {
     if (!r || !addr) return setMsg({ ok: false, text: t("buy.add.noAddress") })
     setBusy(true); setMsg(null)
     try {
+      await api.ensureGuest()
       const cart = await api.getCart()
       // A delivery holds one package: reuse a delivery of this recipient that has none, else open a new one.
       let delivery = cart.deliveries.find((d) => d.recipientId === r.id && !d.package)

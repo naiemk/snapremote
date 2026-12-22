@@ -52,7 +52,7 @@ export async function drainOutbox(db: Db, sender: MailSender, opts: DrainOptions
         const userId = await findUserIdByEmail(tx, row.toAddress);
         const emailOn = userId ? await isEnabled(tx, userId, "email", row.template) : true;
         if (emailOn) await sender.sendMail({ to: row.toAddress, subject: mail.subject, html: mail.html, text: mail.text, dir: mail.dir });
-        await tx.update(notificationsOutbox).set({ status: "sent", sentAt: new Date(), attempts: row.attempts + 1, lastError: emailOn ? null : "suppressed: email disabled in preferences" }).where(eq(notificationsOutbox.id, row.id));
+        await tx.update(notificationsOutbox).set({ status: "sent", sentAt: new Date(), payload: sql`${notificationsOutbox.payload} - 'claimUrl' - 'trackingUrl'`, attempts: row.attempts + 1, lastError: emailOn ? null : "suppressed: email disabled in preferences" }).where(eq(notificationsOutbox.id, row.id));
         // Push is best effort and only after the email outcome is settled; it never fails the row.
         if (push && userId) {
           await sendPushToUser(db, push, userId, row.template, { title: mail.subject, body: mail.text.replace(/\s+/g, " ").slice(0, 140), url: "/orders", tag: row.template }, log).catch((e) => log?.error({ id: row.id, err: String(e) }, "push dispatch failed"));

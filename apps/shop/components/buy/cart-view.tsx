@@ -15,7 +15,7 @@ export const SUB_RULES: SubRule[] = ["best_match", "contact_me", "refund"]
 
 export function CartView({ locale }: { locale: Locale }) {
   return (
-    <AuthGate locale={locale}>
+    <AuthGate locale={locale} guest="lazy">
       <Cart locale={locale} />
     </AuthGate>
   )
@@ -27,6 +27,7 @@ function Cart({ locale }: { locale: Locale }) {
   const [recipients, setRecipients] = useState<RecipientDto[]>([])
   const [checks, setChecks] = useState<Record<string, ServiceCheck>>({})
   const [err, setErr] = useState(false)
+  const [noSession, setNoSession] = useState(false)
 
   const loadChecks = useCallback((c: CartDto, rs: RecipientDto[]) => {
     for (const d of c.deliveries) {
@@ -38,10 +39,13 @@ function Cart({ locale }: { locale: Locale }) {
   }, [])
 
   useEffect(() => {
-    Promise.all([api.getCart(), api.listRecipients()]).then(
+    api.session().then((s) => !s?.user, () => false).then((none) => {
+      if (none) return setNoSession(true)
+      return Promise.all([api.getCart(), api.listRecipients()]).then(
       ([c, r]) => { setCart(c); setRecipients(r.recipients); loadChecks(c, r.recipients) },
       () => setErr(true),
-    )
+      )
+    })
   }, [loadChecks])
 
   async function run(fn: () => Promise<CartDto>) {
@@ -56,15 +60,15 @@ function Cart({ locale }: { locale: Locale }) {
     }
   }
 
-  if (!cart) return err ? <p className={errorText}>{t("buy.cart.error")}</p> : <p className="text-sm text-ink-600">{t("common.loading")}</p>
-  if (cart.deliveries.length === 0)
-    return (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">{t("shop.cart.empty")}</p>
-        <p className="text-sm text-ink-600">{t("shop.cart.emptyHint")}</p>
-        <Button asChild className="h-11"><Link href="/">{t("buy.cart.browse")}</Link></Button>
-      </div>
-    )
+  const empty = (
+    <div className="space-y-3">
+      <p className="text-sm font-medium">{t("shop.cart.empty")}</p>
+      <p className="text-sm text-ink-600">{t("shop.cart.emptyHint")}</p>
+      <Button asChild className="h-11"><Link href="/">{t("buy.cart.browse")}</Link></Button>
+    </div>
+  )
+  if (!cart) return noSession ? empty : err ? <p className={errorText}>{t("buy.cart.error")}</p> : <p className="text-sm text-ink-600">{t("common.loading")}</p>
+  if (cart.deliveries.length === 0) return empty
   return (
     <div className="space-y-4" data-testid="cart">
       {err && <p className={errorText} role="alert">{t("buy.cart.error")}</p>}

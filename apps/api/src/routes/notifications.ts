@@ -32,13 +32,20 @@ async function prefsDto(db: Db, uid: string): Promise<NotificationPreferences> {
 }
 
 type Row = typeof notificationsOutbox.$inferSelect;
+/** Claim and tracking links are bearer secrets: never shown through the staff or notifications API. */
+const maskLinks = (p: Record<string, unknown>): Record<string, unknown> => {
+  const out = { ...p };
+  for (const k of ["claimUrl", "trackingUrl"]) if (k in out) out[k] = "[redacted]";
+  return out;
+};
+
 export const toOutboxItem = (r: Row): OutboxItem => ({
   id: r.id,
   channel: r.channel as OutboxItem["channel"],
   template: r.template,
   toAddress: r.toAddress,
   locale: r.locale,
-  payload: r.payload as Record<string, unknown>,
+  payload: maskLinks(r.payload as Record<string, unknown>),
   status: r.status,
   attempts: r.attempts,
   lastError: r.lastError,

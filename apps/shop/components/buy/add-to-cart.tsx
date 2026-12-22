@@ -13,7 +13,7 @@ export type VariantOption = { id: string; label: string; price: string }
 
 export function AddToCart({ locale, variants }: { locale: Locale; variants: VariantOption[] }) {
   return (
-    <AuthGate locale={locale}>
+    <AuthGate locale={locale} guest="lazy">
       <AddForm locale={locale} variants={variants} />
     </AuthGate>
   )
@@ -52,6 +52,7 @@ function AddForm({ locale, variants }: { locale: Locale; variants: VariantOption
     if (!r) return
     setBusy(true); setMsg(null)
     try {
+      await api.ensureGuest()
       const addr = r.addresses[0]
       if (!addr) return setMsg({ ok: false, text: t("buy.add.noAddress") })
       let cart = await api.getCart()

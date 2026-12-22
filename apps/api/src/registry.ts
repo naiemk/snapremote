@@ -1,4 +1,4 @@
-import { hasScope, routeName, type RouteDef } from "@snapremote/schemas";
+import { GUEST_ROUTES, hasScope, routeName, type RouteDef } from "@snapremote/schemas";
 import type { Db } from "@snapremote/db";
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -94,6 +94,9 @@ export function implement<R extends RouteDef>(
 /** The single execution path shared by REST and MCP: scope check, input validation, handler, audit. */
 export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principal | null }, raw: unknown): Promise<unknown> {
   assertScope(env.principal, impl.def.scope);
+  if (env.principal?.anonymous && impl.def.scope !== "public" && !GUEST_ROUTES.has(impl.name)) {
+    throw new ApiError(403, "account_required", "Create an account to use this");
+  }
   const parsed = impl.def.input.safeParse(raw ?? {});
   if (!parsed.success) {
     throw new ApiError(400, "validation_error", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));

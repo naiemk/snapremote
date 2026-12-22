@@ -6,8 +6,13 @@ import { Button, Card, CardContent } from "@snapremote/ui"
 import { api } from "../../lib/api"
 import { errorText, field, okText } from "./styles"
 
-/** Renders children once the buyer is signed in (email OTP); otherwise the sign-in form. Browsing stays open. */
-export function AuthGate({ locale, children }: { locale: Locale; children: ReactNode }) {
+/**
+ * Renders children once the buyer is signed in (email OTP); otherwise the sign-in form. Browsing stays open.
+ * An anonymous (guest) session counts as signed out unless `guest` is set: "accept" lets an existing guest through,
+ * "create" also starts a guest session silently when there is none, and "lazy" renders the children with no session at all
+ * (the caller starts the guest with `api.ensureGuest()` on its first write, so browsing creates no guest rows).
+ */
+export function AuthGate({ locale, children, guest }: { locale: Locale; children: ReactNode; guest?: "create" | "accept" | "lazy" }) {
   const t = createT(locale)
   const [state, setState] = useState<"loading" | "out" | "in">("loading")
   const [email, setEmail] = useState("")
@@ -19,7 +24,17 @@ export function AuthGate({ locale, children }: { locale: Locale; children: React
   const [googleErr, setGoogleErr] = useState(false)
 
   useEffect(() => {
-    api.session().then((s) => setState(s?.user ? "in" : "out"), () => setState("out"))
+    api.session().then(
+      async (s) => {
+        if (s?.user && (!s.user.isAnonymous || guest)) return setState("in")
+        if (!s?.user && guest === "lazy") return setState("in")
+        if (!s?.user && guest === "create") {
+          try { await api.signInAnonymous(); return setState("in") } catch { /* fall back to the sign-in form */ }
+        }
+        setState("out")
+      },
+      () => setState("out"),
+    )
     api.authConfig().then((c) => setGoogleOn(c.google), () => setGoogleOn(false))
     // Better Auth redirects back with ?error=... when the Google callback is refused (e.g. a staff account)
     if (new URLSearchParams(window.location.search).has("error")) setGoogleErr(true)

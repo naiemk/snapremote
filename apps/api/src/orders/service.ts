@@ -17,6 +17,7 @@ import {
   productVariants,
   proofsOfDelivery,
   refunds,
+  users,
   substitutions,
   type Db,
   auditLog,
@@ -218,7 +219,13 @@ export interface CreateOrderArgs {
   quoteId: string;
   idempotencyKey: string;
   rail?: RailName;
+  /** Lowercased receipt address; omitted = the account email (system-created orders). */
+  receiptEmail?: string;
+  /** Guest checkout: the buyer's real name, stored on the guest user so sanctions screening sees it. */
+  buyerName?: string;
 }
+
+/** Guest abuse limit: orders (hence receipt mails) per receipt address per hour. */
 
 export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Promise<{ order: OrderDto; payment: PaymentStart; replayed: boolean }> {
   let order = await orderByKey(db, a.uid, a.idempotencyKey);
@@ -243,6 +250,10 @@ export async function createOrder(db: Db, rails: Rails, a: CreateOrderArgs): Pro
 
 async function insertOrder(tx: Tx, a: CreateOrderArgs) {
   await assertAccountLive(tx, a.uid);
+  const [who] = await tx.select({ anon: users.isAnonymous }).from(users).where(eq(users.id, a.uid)).limit(1);
+  if (who?.anon) {
+    if (a.buyerName) await tx.update(users).set({ name: a.buyerName, updatedAt: new Date() }).where(eq(users.id, a.uid));
+  }
   const [quote] = await tx.select().from(checkoutQuotes).where(and(eq(checkoutQuotes.id, a.quoteId), eq(checkoutQuotes.userId, a.uid))).for("update");
   if (!quote) throw new ApiError(404, "not_found", "Quote not found");
   if (quote.consumedAt) throw new ApiError(409, "quote_consumed", "This quote was already used");
@@ -259,6 +270,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
     .values({
       ref,
       userId: a.uid,
+      receiptEmail: a.receiptEmail ?? null,
       cartId: cart.id,
       currency: body.currency,
       subtotalMinor: BigInt(body.subtotalMinor),
@@ -371,6 +383,7 @@ export const orderSummary = (o: typeof orders.$inferSelect) => ({
   paidAt: o.paidAt?.toISOString() ?? null,
   createdAt: o.createdAt.toISOString(),
   complianceHold: o.complianceHold,
+  receiptEmail: o.receiptEmail,
 });
 
 export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {

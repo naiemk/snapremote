@@ -56,7 +56,7 @@ export const complianceRouteImpls: RouteImpl[] = [
     handler: async ({ db, input }) => {
       const open = sql<number>`(select count(*) from ${screeningChecks} sc where sc.order_id = ${orders.id} and sc.status = 'open')::int`;
       const rows = await db
-        .select({ id: orders.id, ref: orders.ref, userId: orders.userId, email: users.email, total: orders.totalMinor, state: orders.state, currency: orders.currency, createdAt: orders.createdAt, open })
+        .select({ id: orders.id, ref: orders.ref, userId: orders.userId, email: sql<string>`case when ${users.isAnonymous} then coalesce(${orders.receiptEmail}, ${users.email}) else ${users.email} end`, total: orders.totalMinor, state: orders.state, currency: orders.currency, createdAt: orders.createdAt, open })
         .from(orders)
         .innerJoin(users, eq(users.id, orders.userId))
         .where(and(eq(orders.complianceHold, true), notInArray(orders.state, ["cancelled", "expired", "refunded"])))
