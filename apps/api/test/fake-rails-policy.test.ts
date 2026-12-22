@@ -49,7 +49,7 @@ describe("policy", () => {
     expect(fakeAllowedFor(ALLOWED)).toBe(false);
   });
   it("resolveRail refuses the fake rail to non-allowlisted buyers and defaults allowlisted ones to it", () => {
-    const env = { PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c" } as NodeJS.ProcessEnv;
+    const env = { PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c", CRYPTO_RAIL_ENABLED: "1" } as NodeJS.ProcessEnv;
     const rails = railsFromEnv(env, { allowFake: true, dual: true, fakeWebhookSecret: SECRET });
     expect(rails.defaultRail).toBe("paypal");
     expect(rails.has("fake")).toBe(true);
@@ -74,6 +74,12 @@ describe("policy", () => {
   it("railsFromEnv has no fake chain without a secret, and no fake rail when off", () => {
     expect(railsFromEnv({}, { allowFake: true }).has("crypto")).toBe(false);
     expect(() => railsFromEnv({}, {})).toThrow();
+  });
+  it("the crypto rail is off unless CRYPTO_RAIL_ENABLED=1", () => {
+    const opts = { allowFake: true, fakeWebhookSecret: SECRET };
+    expect(railsFromEnv({}, opts).has("crypto")).toBe(false);
+    expect(railsFromEnv({ CRYPTO_RAIL_ENABLED: "0" } as NodeJS.ProcessEnv, opts).has("crypto")).toBe(false);
+    expect(railsFromEnv({ CRYPTO_RAIL_ENABLED: "1" } as NodeJS.ProcessEnv, opts).has("crypto")).toBe(true);
   });
 });
 
@@ -161,7 +167,7 @@ describe.skipIf(!(container ?? externalUrl))("fake rails over HTTP (allowlist mo
     const d = createDb(url);
     close = d.close;
     dbh = d.db;
-    rails = railsFromEnv({ PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c" } as NodeJS.ProcessEnv, { allowFake: true, dual: true, fakeWebhookSecret: SECRET });
+    rails = railsFromEnv({ PAYPAL_CLIENT_ID: "a", PAYPAL_CLIENT_SECRET: "b", PAYPAL_WEBHOOK_ID: "c", CRYPTO_RAIL_ENABLED: "1" } as NodeJS.ProcessEnv, { allowFake: true, dual: true, fakeWebhookSecret: SECRET });
     app = await buildApp({
       db: d.db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: TOKEN, rateLimit: false,
       fakeRails: "allowlist", fakeRailEmails: [ALLOWED], fakeWebhookSecret: SECRET, walletTopupMaxMinor: 50_000, rails,

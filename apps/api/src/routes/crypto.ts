@@ -78,7 +78,7 @@ export const cryptoRouteImpls: RouteImpl[] = [
       const rails = getRails();
       const configured = [...rails.all().map((r) => r.name as string), "wallet"];
       const list = effectiveRails(s, input.country ?? null, configured);
-      return { country: input.country?.toUpperCase() ?? null, rails: list, cardRailsHidden: s.cardKillSwitch.enabled, cryptoAssets: ["USDC", "USDT"] as ("USDC" | "USDT")[] };
+      return { country: input.country?.toUpperCase() ?? null, rails: list, cardRailsHidden: s.cardKillSwitch.enabled, cryptoAssets: (rails.has("crypto") ? ["USDC", "USDT"] : []) as ("USDC" | "USDT")[] };
     },
   }),
 

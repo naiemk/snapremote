@@ -36,6 +36,7 @@ import type { DbExec } from "../audit.js";
 import { num } from "./payments.js";
 
 function railOf(r: string | undefined): RailName | undefined {
+  if (r === "crypto" && !getRails().has("crypto")) throw new ApiError(409, "rail_unavailable", "Crypto payments are not accepted");
   if (r === undefined || r === "fake" || r === "paypal" || r === "crypto") return r;
   throw new ApiError(409, "rail_unavailable", `Payment method ${r} is not available yet`);
 }
