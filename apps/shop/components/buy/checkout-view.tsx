@@ -8,7 +8,7 @@ import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type SubRule } from "../../lib/api"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
-import { SUB_RULES, SubscribeBox } from "./cart-view"
+import { SUB_RULES, SubscribeBox, lineName } from "./cart-view"
 import { CheckoutGate, StepHeader, emailOk, loadDetails, type Details } from "./checkout-steps"
 import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, field } from "./styles"
@@ -131,7 +131,7 @@ function Review({ locale }: { locale: Locale }) {
             <h2 className="font-semibold">{t("shop.co.review.items")}</h2>
             <ul className="divide-y divide-line-200 text-sm">
               {cart.deliveries.flatMap((d) => d.items).map((l) => (
-                <li key={l.id} className="flex justify-between gap-2 py-1.5"><span className="truncate">{l.qty} x {t("buy.cart.item", { sku: l.sku })}</span><span>{l.lineTotalMinor === null ? "" : money(l.lineTotalMinor ?? 0)}</span></li>
+                <li key={l.id} className="flex justify-between gap-2 py-1.5"><span className="truncate">{l.qty} x {lineName(l, locale)}</span><span>{l.lineTotalMinor === null ? "" : money(l.lineTotalMinor ?? 0)}</span></li>
               ))}
             </ul>
             <div className="flex items-center justify-between text-sm">
@@ -175,7 +175,7 @@ function Review({ locale }: { locale: Locale }) {
           <p className="text-xs text-ink-600">{t("buy.sub.note")}</p>
         </CardContent>
       </Card>
-      {cart?.deliveries.map((d) => <SubscribeBox key={d.id} delivery={d} locale={locale} />)}
+      {cart?.deliveries.map((d) => <SubscribeBox key={d.id} delivery={d} locale={locale} policies={pa} />)}
       <Card>
         <CardContent className="space-y-2 py-4">
           <dl className="space-y-1 text-sm">

@@ -35,6 +35,9 @@ export const cartLineDtoSchema = z.object({
   id: uuid,
   variantId: uuid,
   sku: z.string(),
+  /** Localized product name and variant name (by locale; clients fall back to en, then the sku). */
+  productName: z.record(z.string(), z.string()),
+  variantName: z.record(z.string(), z.string()),
   qty: z.number().int().positive(),
   /** Null when the variant has no published price for the delivery country (checkout refuses it). */
   unitPriceMinor: minor.nullable(),

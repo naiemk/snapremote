@@ -9,7 +9,7 @@ import {
   updateCartItemRoute,
 } from "@snapremote/schemas";
 import { addresses, cartDeliveries, cartItems, carts, recipients } from "@snapremote/db";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -211,15 +211,21 @@ async function checkTarget(db: DbExec, uid: string, cart: typeof carts.$inferSel
  */
 async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, country: string, strict = false): Promise<typeof carts.$inferSelect> {
   if (cart.countryCode === country) return cart;
-  const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
+  const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId, packagePlanId: cartDeliveries.packagePlanId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
   const hasAddress = ds.some((d) => d.addressId);
   const items = ds.length ? await db.select({ id: cartItems.id }).from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).limit(1) : [];
+  // A package counts as content just like an item.
+  const hasContent = items.length > 0 || ds.some((d) => d.packagePlanId);
   if (hasAddress) {
     if (strict) throw new ApiError(409, "country_mismatch", `A delivery in your basket already has an address in ${cart.countryCode}. Remove it or start a new basket to change country`);
     return cart;
   }
-  if (items.length) return cart;
-  if (ds.length) await db.delete(cartDeliveries).where(inArray(cartDeliveries.id, ds.map((d) => d.id)));
+  if (hasContent) {
+    if (strict) throw new ApiError(409, "country_mismatch", `Your basket already has items for ${cart.countryCode}. Remove them or start a new basket to change country`);
+    return cart;
+  }
+  // Delete only deliveries that are still empty at delete time, so a concurrently added item is never lost through the cascade.
+  if (ds.length) await db.delete(cartDeliveries).where(and(inArray(cartDeliveries.id, ds.map((d) => d.id)), isNull(cartDeliveries.packagePlanId), sql`not exists (select 1 from ${cartItems} where ${cartItems.cartDeliveryId} = ${cartDeliveries.id})`));
   await db.update(carts).set({ countryCode: country }).where(eq(carts.id, cart.id));
   return { ...cart, countryCode: country };
 }

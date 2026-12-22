@@ -270,6 +270,20 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(refused.json().code).toBe("country_mismatch");
   });
 
+  it("basket-first: set_cart_country strict on a basket with items is 409 and keeps the items", async () => {
+    const h = await guest()
+    const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" })
+    const cd = added.json().deliveries[0].id as string
+    expect((await call("POST", `/v1/cart/deliveries/${cd}/items`, h, { variantId: roses, qty: 1 })).statusCode).toBe(200)
+    const r = await call("PUT", "/v1/cart/country", h, { countryCode: "SE" })
+    expect(r.statusCode).toBe(409)
+    expect(r.json().code).toBe("country_mismatch")
+    const cart = await call("GET", "/v1/cart", h)
+    expect(cart.json().countryCode).toBe("US")
+    expect(cart.json().deliveries[0].items).toHaveLength(1)
+    expect(cart.json().deliveries[0].items[0].productName).toBeDefined()
+  });
+
   it("basket-first: a null-country cart takes its country from an existing delivery address, not the shop country", async () => {
     const h = await guest();
     const added = await call("POST", "/v1/cart/deliveries", h, {});

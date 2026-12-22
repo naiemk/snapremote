@@ -15,6 +15,7 @@ import {
   orders,
   paymentIntents,
   productVariants,
+  productTranslations,
   proofsOfDelivery,
   refunds,
   users,
@@ -72,8 +73,14 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
   const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
   const items = ds.length ? await db.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).orderBy(asc(cartItems.id)) : [];
   const addrs = ds.some((d) => d.addressId) ? await db.select().from(addresses).where(inArray(addresses.id, ds.flatMap((d) => (d.addressId ? [d.addressId] : [])))) : [];
-  const vs = items.length ? await db.select({ id: productVariants.id, sku: productVariants.sku }).from(productVariants).where(inArray(productVariants.id, items.map((i) => i.variantId))) : [];
+  const vs = items.length ? await db.select({ id: productVariants.id, sku: productVariants.sku, vname: productVariants.name, pid: productVariants.productId }).from(productVariants).where(inArray(productVariants.id, items.map((i) => i.variantId))) : [];
   const sku = new Map(vs.map((v) => [v.id, v.sku]));
+  const vname = new Map(vs.map((v) => [v.id, (typeof v.vname === "object" && v.vname !== null && !Array.isArray(v.vname) ? v.vname : typeof v.vname === "string" ? { en: v.vname } : {}) as Record<string, string>]));
+  const pts = vs.length ? await db.select({ pid: productTranslations.productId, locale: productTranslations.locale, name: productTranslations.name }).from(productTranslations).where(inArray(productTranslations.productId, vs.map((v) => v.pid))) : [];
+  const pname = (variantId: string) => {
+    const pid = vs.find((v) => v.id === variantId)?.pid;
+    return Object.fromEntries(pts.filter((x) => x.pid === pid).map((x) => [x.locale, x.name])) as Record<string, string>;
+  };
   // Prices come from the address country, or the shop country the cart was started in while no address is chosen yet.
   const country = (d: (typeof ds)[number]) => addrs.find((a) => a.id === d.addressId)?.countryCode ?? cart.countryCode ?? null;
   const priced = new Map<string, Awaited<ReturnType<typeof priceVariants>>>();
@@ -90,7 +97,7 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
       .map((i) => {
         const p = cc ? priced.get(cc)?.get(i.variantId) : undefined;
         const unit = p ? num(p.amountMinor) : null;
-        return { id: i.id, variantId: i.variantId, sku: sku.get(i.variantId) ?? "", qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit === null ? null : unit * i.qty, substitutionRule: i.substitutionRule, note: i.note };
+        return { id: i.id, variantId: i.variantId, sku: sku.get(i.variantId) ?? "", productName: pname(i.variantId), variantName: vname.get(i.variantId) ?? {}, qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit === null ? null : unit * i.qty, substitutionRule: i.substitutionRule, note: i.note };
       });
     const pkg = d.packagePlanId ? await cartPackageBlock(db, d.packagePlanId, cc, d.deliveryDate) : null;
     // The package line counts at its price (retail of its contents minus the package discount).
