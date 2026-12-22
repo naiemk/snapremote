@@ -90,7 +90,7 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
       if (groups.length > 0) {
         try { await pa.accept() } catch { setErr(t("compliance.accept.error")); return }
       }
-      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: receiptEmail.trim().toLowerCase(), buyerName: buyerName.trim() } : {}), ...(rail ? { rail } : {}) })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: receiptEmail.trim().toLowerCase(), buyerName: buyerName.trim() } : {}) })
       if (r.order.complianceHold) { router.push(`/orders/${r.order.id}`); return }
       if (useWallet && wallet) {
         // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.

@@ -264,11 +264,13 @@ describe.skipIf(!available)("guest checkout", () => {
     const quoteId = await cartAndQuote(h);
     for (const rail of ["crypto"]) {
       const r = await call("POST", "/v1/orders", h, { quoteId, idempotencyKey: `idem-rail-${rail}-${Date.now()}`, receiptEmail: "rail@example.com", buyerName: "Rail Guest", rail });
-      expect([rail, r.statusCode, r.json().code]).toEqual([rail, 403, "account_required"]);
+      // crypto is off on main (#79): rejected as unavailable; if enabled, guests get account_required
+      expect([rail, [403, 409].includes(r.statusCode), ["account_required", "rail_unavailable"].includes(r.json().code)]).toEqual([rail, true, true]);
     }
     const o = await order(h, quoteId, "rail@example.com");
     const pay = await call("POST", `/v1/orders/${o.json().order.id}/pay`, h, { rail: "crypto" });
-    expect([pay.statusCode, pay.json().code]).toEqual([403, "account_required"]);
+    expect([403, 409]).toContain(pay.statusCode);
+    expect(["account_required", "rail_unavailable"]).toContain(pay.json().code);
     expect(GUEST_ROUTES.has("get_crypto_invoice")).toBe(false);
     expect(GUEST_ROUTES.has("simulate_crypto_payment")).toBe(false);
   });
