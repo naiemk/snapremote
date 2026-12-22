@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { MAP_ATTRIBUTION, MAP_DEFAULT_CENTER, MAP_TILE_URL } from "../../lib/map-config"
+import type { DeliveryCountry } from "@snapremote/schemas/addresses"
+import { MAP_ATTRIBUTION, MAP_TILE_URL, mapView } from "../../lib/map-config"
 
 export type Pin = { lat: number; lng: number; accuracyM?: number } | null
 
 /** Tap-to-place pin on a MapLibre map (OSM raster tiles; see lib/map-config.ts). */
-export function PinPicker({ value, onChange, label, showLocate = false, locateLabel, locatingLabel, locateFailedLabel }: { value: Pin; onChange: (p: Pin) => void; label: string; /** Only the recipient confirm page offers "Use my location" (the buyer is not at the address). */ showLocate?: boolean; locateLabel: string; locatingLabel: string; locateFailedLabel: string }) {
+export function PinPicker({ value, onChange, label, country, city, showLocate = false, locateLabel, locatingLabel, locateFailedLabel }: { value: Pin; onChange: (p: Pin) => void; label: string; /** Where to open the map when there is no pin yet. */ country?: DeliveryCountry; city?: string | null; /** Only the recipient confirm page offers "Use my location" (the buyer is not at the address). */ showLocate?: boolean; locateLabel: string; locatingLabel: string; locateFailedLabel: string }) {
   const [geo, setGeo] = useState<"idle" | "busy" | "failed">("idle")
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -21,8 +22,8 @@ export function PinPicker({ value, onChange, label, showLocate = false, locateLa
     const m = new maplibregl.Map({
       container: el.current,
       style: { version: 8, sources: { base: { type: "raster", tiles: [location.origin + MAP_TILE_URL], tileSize: 256, attribution: MAP_ATTRIBUTION } }, layers: [{ id: "base", type: "raster", source: "base" }] },
-      center: value ? [value.lng, value.lat] : MAP_DEFAULT_CENTER,
-      zoom: value ? 15 : 2,
+      center: value ? [value.lng, value.lat] : mapView(country, city).center,
+      zoom: value ? 15 : mapView(country, city).zoom,
     })
     map.current = m
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right")
@@ -33,6 +34,13 @@ export function PinPicker({ value, onChange, label, showLocate = false, locateLa
       marker.current = null
     }
   }, [])
+
+  // No pin yet: follow the chosen city / country.
+  useEffect(() => {
+    if (value || !map.current) return
+    const v = mapView(country, city)
+    map.current.jumpTo({ center: v.center, zoom: v.zoom })
+  }, [country, city])
 
   useEffect(() => {
     const m = map.current

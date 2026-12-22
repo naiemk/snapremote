@@ -15,6 +15,7 @@ import {
   updatePackageRoute,
   updatePackageVersionRoute,
 } from "@snapremote/schemas";
+import { lockCart } from "./cart.js";
 import { addresses, cartDeliveries, carts, packageItems, packagePlanPrices, packagePlans, packageVersions } from "@snapremote/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
@@ -67,7 +68,14 @@ function buyerId(p: Principal | null): string {
   return p.id;
 }
 
+/** Finds the delivery, locks its basket (always the first lock, see lockCart), then re-reads it. */
 async function ownOpenDelivery(db: DbExec, uid: string, id: string) {
+  const first = await findOpenDelivery(db, uid, id);
+  await lockCart(db, first.cart.id);
+  return findOpenDelivery(db, uid, id);
+}
+
+async function findOpenDelivery(db: DbExec, uid: string, id: string) {
   const [row] = await db
     .select({ d: cartDeliveries, cart: carts })
     .from(cartDeliveries)

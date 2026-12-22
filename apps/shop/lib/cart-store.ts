@@ -113,7 +113,7 @@ export async function addVariant(variantId: string, qty = 1) {
   await withBusy(variantId, async () => {
     await api.ensureGuest()
     let cart = await api.getCart()
-    const hasItems = cart.deliveries.some((d) => d.items.length > 0)
+    const hasItems = cart.deliveries.some((d) => d.items.length > 0 || d.package !== null)
     if (cart.countryCode && state.country && cart.countryCode !== state.country && hasItems) {
       set({ cart })
       return fail("mismatch")

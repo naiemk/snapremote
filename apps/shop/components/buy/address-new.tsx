@@ -4,10 +4,10 @@ import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 import { ADDRESS_FORMS, normalisePhone, type DeliveryCountry } from "@snapremote/schemas/addresses"
 import type { CityDto } from "@snapremote/schemas"
-import { createT, type Locale } from "@snapremote/i18n"
+import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
-import { selectAddress, refreshRecipients } from "../../lib/cart-store"
+import { selectAddress, refreshRecipients, useStore } from "../../lib/cart-store"
 import { AddressFields, pinPayload, type AddressDraft } from "../recipients/address-fields"
 import { loadDetails } from "./checkout-steps"
 import { AuthGate } from "./auth-gate"
@@ -18,12 +18,18 @@ const PHONE_EG: Record<DeliveryCountry, string> = { US: "+1 415 555 2671", CA: "
 
 export const safeReturn = (r: string | null | undefined) => (r && r.startsWith("/") && !r.startsWith("//") ? r : "/checkout/delivery")
 
-export function NewAddress({ locale, country, countryName }: { locale: Locale; country: DeliveryCountry; countryName: string }) {
-  return <AuthGate locale={locale} guest="create"><Form locale={locale} country={country} countryName={countryName} /></AuthGate>
+/** The basket's country wins, then the shop country (cookie/picker). Never the language. */
+export function NewAddress({ locale, country }: { locale: Locale; country: DeliveryCountry }) {
+  return <AuthGate locale={locale} guest="create"><Form locale={locale} shopCountry={country} /></AuthGate>
 }
 
-function Form({ locale, country, countryName }: { locale: Locale; country: DeliveryCountry; countryName: string }) {
+function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCountry }) {
   const t = createT(locale)
+  const cartCountry = useStore((s) => s.cart?.countryCode ?? null)
+  const storeCountry = useStore((s) => s.country)
+  const isDelivery = (c: string | null): c is DeliveryCountry => !!c && c in ADDRESS_FORMS
+  const country: DeliveryCountry = isDelivery(cartCountry) ? cartCountry : isDelivery(storeCountry) ? storeCountry : shopCountry
+  const countryName = t(`country.${country}` as MessageKey)
   const router = useRouter()
   const [cities, setCities] = useState<CityDto[]>([])
   const [city, setCity] = useState<string | null>(null)
@@ -36,6 +42,8 @@ function Form({ locale, country, countryName }: { locale: Locale; country: Deliv
   const nameOf = (c: CityDto) => c.name[locale] ?? c.name.en ?? c.value
 
   useEffect(() => {
+    setCity(null)
+    setDraft({ fields: {}, pin: null })
     api.listCities(country).then((r) => setCities(r.cities), () => setCities([]))
     const d = loadDetails()
     setName((n) => n || d.name)
@@ -56,7 +64,7 @@ function Form({ locale, country, countryName }: { locale: Locale; country: Deliv
     if (!name.trim()) return setErr(t("shop.addr.nameRequired"))
     if (!draft.fields.city && !draft.fields.emirate && !draft.fields.province && !city) return setErr(t("shop.addr.cityRequired"))
     const e164 = phone.trim() ? normalisePhone(phone, country) : null
-    if (phone.trim() && !e164) return setErr(t("rcp.phoneInvalid", { example: PHONE_EG[country] }))
+    if (phone.trim() && !e164) return setErr(t("rcp.phoneInvalid", { example: `\u2066${PHONE_EG[country]}\u2069` }))
     setBusy(true); setErr(null)
     try {
       await api.ensureGuest()
@@ -109,7 +117,7 @@ function Form({ locale, country, countryName }: { locale: Locale; country: Deliv
             {t("shop.addr.phone")}
             <input className={`${field} mt-1 font-normal`} type="tel" inputMode="tel" dir="ltr" value={phone} autoComplete="tel" onChange={(e) => setPhone(e.target.value)} data-testid="addr-phone" />
           </label>
-          <AddressFields country={country} value={draft} onChange={setDraft} t={t} showLocate />
+          <AddressFields country={country} mapCity={city} value={draft} onChange={setDraft} t={t} showLocate />
         </CardContent>
       </Card>
       {!hasCityField && !city && null}

@@ -9,7 +9,7 @@ import {
   updateCartItemRoute,
 } from "@snapremote/schemas";
 import { addresses, cartDeliveries, cartItems, carts, recipients } from "@snapremote/db";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -23,7 +23,14 @@ function userId(p: Principal | null): string {
   return p.id;
 }
 
+/** Finds the delivery, locks its basket (always the first lock), then re-reads it so the caller sees committed state. */
 async function ownDelivery(db: DbExec, uid: string, id: string) {
+  const first = await findDelivery(db, uid, id);
+  await lockCart(db, first.cart.id);
+  return findDelivery(db, uid, id);
+}
+
+async function findDelivery(db: DbExec, uid: string, id: string) {
   const [row] = await db
     .select({ d: cartDeliveries, cart: carts })
     .from(cartDeliveries)
@@ -34,7 +41,14 @@ async function ownDelivery(db: DbExec, uid: string, id: string) {
   return row;
 }
 
+/** Finds the item, locks its basket (always the first lock), then re-reads it. */
 async function ownItem(db: DbExec, uid: string, id: string) {
+  const first = await findItem(db, uid, id);
+  await lockCart(db, first.cart.id);
+  return findItem(db, uid, id);
+}
+
+async function findItem(db: DbExec, uid: string, id: string) {
   const [row] = await db
     .select({ i: cartItems, d: cartDeliveries, cart: carts })
     .from(cartItems)
@@ -43,6 +57,16 @@ async function ownItem(db: DbExec, uid: string, id: string) {
     .where(and(eq(cartItems.id, id), eq(carts.userId, uid), eq(carts.status, "open")))
     .limit(1);
   if (!row) throw new ApiError(404, "not_found", "Item not found in your cart");
+  return row;
+}
+
+/**
+ * Serialises writers on one basket (READ COMMITTED handlers). Always the first lock a basket write takes, so the order is consistent;
+ * plain SELECTs before it take no row locks. Returns the fresh cart row.
+ */
+export async function lockCart(db: DbExec, id: string): Promise<typeof carts.$inferSelect> {
+  const [row] = await db.select().from(carts).where(eq(carts.id, id)).for("update");
+  if (!row) throw new ApiError(404, "not_found", "Cart not found");
   return row;
 }
 
@@ -72,6 +96,7 @@ export const cartRoutes: RouteImpl[] = [
       if (input.countryCode) await assertEnabled(db, input.countryCode);
       let cart = (await openCart(db, uid, true, input.countryCode ?? null))!;
       if (input.countryCode) cart = await rebaseEmptyCart(db, cart, input.countryCode);
+      cart = await lockCart(db, cart.id);
       await checkTarget(db, uid, cart, target);
       await db.insert(cartDeliveries).values({ cartId: cart.id, ...target, giftMessage: input.giftMessage ?? null, giftCard: input.giftCard ?? null, hidePrices: input.hidePrices ?? false, ...(input.substitutionRule ? { substitutionRule: input.substitutionRule } : {}) });
       await bumpCart(db, cart.id);
@@ -210,16 +235,26 @@ async function checkTarget(db: DbExec, uid: string, cart: typeof carts.$inferSel
  * deliveries are cleared. With items it keeps its country (the shop warns); with an address it is refused (409) when `strict`.
  */
 async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, country: string, strict = false): Promise<typeof carts.$inferSelect> {
+  cart = await lockCart(db, cart.id);
   if (cart.countryCode === country) return cart;
-  const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
+  const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId, packagePlanId: cartDeliveries.packagePlanId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
   const hasAddress = ds.some((d) => d.addressId);
   const items = ds.length ? await db.select({ id: cartItems.id }).from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).limit(1) : [];
+  // A package counts as content just like an item.
+  const hasContent = items.length > 0 || ds.some((d) => d.packagePlanId);
   if (hasAddress) {
     if (strict) throw new ApiError(409, "country_mismatch", `A delivery in your basket already has an address in ${cart.countryCode}. Remove it or start a new basket to change country`);
     return cart;
   }
-  if (items.length) return cart;
-  if (ds.length) await db.delete(cartDeliveries).where(inArray(cartDeliveries.id, ds.map((d) => d.id)));
+  if (hasContent) {
+    if (strict) throw new ApiError(409, "country_mismatch", `Your basket already has items for ${cart.countryCode}. Remove them or start a new basket to change country`);
+    return cart;
+  }
+  // Delete only deliveries that are still empty at delete time, so a concurrently added item is never lost through the cascade.
+  if (ds.length) {
+    const gone = await db.delete(cartDeliveries).where(and(inArray(cartDeliveries.id, ds.map((d) => d.id)), isNull(cartDeliveries.packagePlanId), sql`not exists (select 1 from ${cartItems} where ${cartItems.cartDeliveryId} = ${cartDeliveries.id})`)).returning({ id: cartDeliveries.id });
+    if (gone.length !== ds.length) throw new ApiError(409, "country_mismatch", `Your basket changed while switching country. Try again`);
+  }
   await db.update(carts).set({ countryCode: country }).where(eq(carts.id, cart.id));
   return { ...cart, countryCode: country };
 }

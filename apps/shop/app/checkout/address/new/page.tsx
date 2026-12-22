@@ -10,7 +10,7 @@ export default async function Page() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t("shop.addr.newTitle")}</h1>
-      {country ? <NewAddress locale={locale} country={country} countryName={t(`country.${country}`)} /> : <p className="text-sm text-ink-600">{t("shop.hm.error")}</p>}
+      {country ? <NewAddress locale={locale} country={country} /> : <p className="text-sm text-ink-600">{t("shop.hm.error")}</p>}
     </div>
   )
 }

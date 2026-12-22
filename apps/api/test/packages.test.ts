@@ -95,12 +95,12 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
   }
 
   /** Creates a plan with a version covering the delivery date; returns ids. */
-  async function mkPlan(slug: string, priceMinor: number, items: { variantId: string; qty: number; kind?: string }[], opts: { publishVersion?: boolean } = {}) {
+  async function mkPlan(slug: string, priceMinor: number, items: { variantId: string; qty: number; kind?: string }[], opts: { publishVersion?: boolean; tier?: string } = {}) {
     const plan = await call("POST", "/v1/admin/packages", opsAdmin, {
-      slug, name: { en: `Plan ${slug}`, sv: `Paket ${slug}` }, size: "couple", tier: "standard", cadence: "weekly",
+      slug, name: { en: `Plan ${slug}`, sv: `Paket ${slug}` }, size: "couple", tier: opts.tier ?? "standard", cadence: "weekly",
       prices: [{ countryCode: "US", currency: "USD", priceMinor }],
     });
-    expect(plan.statusCode).toBe(200);
+    expect(plan.statusCode, JSON.stringify(plan.json())).toBe(200);
     const planId = plan.json().id as string;
     const v = await call("POST", `/v1/admin/packages/${planId}/versions`, opsAdmin, { weekStart: day(8), notes: { en: "New: tomatoes" }, items });
     expect(v.statusCode).toBe(200);
@@ -217,6 +217,28 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     const r = await call("PUT", `/v1/cart/deliveries/${added.json().deliveries[0].id}/package`, h, { packagePlanId: planId });
     expect(r.statusCode).toBe(409);
     expect(r.json().code).toBe("package_unavailable");
+  });
+
+  it("set_cart_country keeps a delivery that holds only a package (strict: 409, lenient: unchanged)", async () => {
+    const { planId } = await mkPlan("pkg-only-rebase", 3200, [{ variantId: a, qty: 2 }, { variantId: b, qty: 1 }], { tier: "premium" });
+    await call("POST", `/v1/admin/packages/${planId}/publish`, opsAdmin, {});
+    const { h, cartDeliveryId: cd } = await buyerWithDelivery();
+    const addp = await call("PUT", `/v1/cart/deliveries/${cd}/package`, h, { packagePlanId: planId });
+    expect(addp.statusCode, JSON.stringify(addp.json())).toBe(200);
+    // Only the package remains: no items, no address
+    await db.execute(sql`update cart_deliveries set address_id = null, recipient_id = null where id = ${cd}`);
+    const strict = await call("PUT", "/v1/cart/country", h, { countryCode: "SE" });
+    expect(strict.statusCode).toBe(409);
+    expect(strict.json().code).toBe("country_mismatch");
+    const cart = await call("GET", "/v1/cart", h);
+    expect(cart.json().countryCode).toBe("US");
+    expect(cart.json().deliveries).toHaveLength(1);
+    expect(cart.json().deliveries[0].package).not.toBeNull();
+    // Lenient path (add_delivery with a country) must not delete the package-only delivery either
+    const lenient = await call("POST", "/v1/cart/deliveries", h, { countryCode: "SE" });
+    expect(lenient.statusCode).toBe(200);
+    expect(lenient.json().countryCode).toBe("US");
+    expect(lenient.json().deliveries.some((x: { id: string }) => x.id === cd)).toBe(true);
   });
 
   it("a package order: price, discount, free delivery, add-on, checkout, payment, delivery and a balanced ledger", async () => {
