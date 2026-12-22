@@ -6,10 +6,10 @@ test.use({ viewport: { width: 360, height: 780 } })
 
 test("search finds a seeded product and handles zero results", async ({ page }) => {
   await page.goto(`${SHOP}/?lang=en`)
-  const first = page.locator('a[href^="/p/"]').first()
+  const first = page.getByTestId("product-name").first()
   if ((await first.count()) === 0) test.skip(true, "no seeded catalog on this host")
-  // Read the name, not the card's "no photo" placeholder.
-  const name = ((await first.getByTestId("product-name").innerText()) ?? "").trim()
+  // Read the card's name, not the photo link's "no photo" placeholder.
+  const name = ((await first.innerText()) ?? "").trim()
   test.skip(!name, "no product name to search for")
 
   const word = name.split(/\s+/).find((w) => /[A-Za-z]{4}/.test(w)) ?? name
