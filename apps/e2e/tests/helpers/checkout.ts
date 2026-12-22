@@ -46,7 +46,6 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
   await expect(status.getByRole("link")).toBeVisible()
   await page.goto(`${SHOP}/cart?lang=en`)
   await expect(page.getByTestId("cart-line").first()).toBeVisible({ timeout: 15_000 })
-  await page.getByTestId("go-checkout").click()
 
   // Checkout on the fake rail: details, address, slot, review.
   await walkCheckout(page, { name: "Test Buyer", email })
@@ -73,10 +72,12 @@ export async function acceptPoliciesAndPay(page: Page): Promise<void> {
  * date and slot, then lands on the review (quote-total visible, Pay not yet clicked).
  */
 export async function walkCheckout(page: Page, who: { name: string; email: string }): Promise<void> {
-  await page.getByTestId("go-checkout").click()
+  // Start from the basket, or carry on if the caller already opened checkout.
+  if (!new URL(page.url()).pathname.startsWith("/checkout")) await page.getByTestId("go-checkout").click()
   await expect(page.getByTestId("checkout")).toBeVisible({ timeout: 15_000 })
+  // Signed-in buyers have no email field; count() does not wait, isEditable() would wait for it forever.
   const email = page.getByTestId("receipt-email")
-  if (await email.isEditable().catch(() => false)) await email.fill(who.email)
+  if ((await email.count()) > 0) await email.fill(who.email)
   await page.getByTestId("buyer-name").fill(who.name)
   await page.getByTestId("step-continue").click()
 
