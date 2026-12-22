@@ -1,5 +1,7 @@
 import {
+  citiesFor,
   createServiceAreaRoute,
+  listCitiesRoute,
   listServiceAreasRoute,
   setCountryEnabledRoute,
   setDeliveryDaysRoute,
@@ -149,4 +151,8 @@ export const areaRoutes: RouteImpl[] = [
       after: (o, i) => ({ enabled: o.enabled, reason: i.reason }),
     },
   }),
+];
+
+export const cityRoutes: RouteImpl[] = [
+  implement(listCitiesRoute, { tags: ["areas"], handler: async ({ input }) => ({ cities: citiesFor(input.countryCode) }) }),
 ];

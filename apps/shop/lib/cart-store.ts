@@ -5,30 +5,30 @@ import type { CartDto, RecipientDto } from "@snapremote/schemas"
 import { ApiFail, api } from "./api"
 
 /**
- * Client-side buyer state for the storefront: the cart, the recipients, the chosen "deliver to" recipient
- * and the delivery-day preference. One tap on a product's "+" runs `addVariant`; no sign-in is required
- * (a guest session starts on the first cart write).
+ * Client-side buyer state for the storefront: the cart, the saved recipients, the preferred "deliver to" address
+ * and the delivery-day preference. One tap on a product's "+" runs `addVariant`: it only adds (a guest session starts
+ * silently on the first cart write); recipient, address and date are asked at checkout.
  */
 export type SlotPref = { mode: "next" | "day"; date: string | null }
-export type NoticeCode = "noAddress" | "noDates" | "error"
+export type NoticeCode = "error" | "mismatch"
 type State = {
   booted: boolean
   cart: CartDto | null
   recipients: RecipientDto[] | null
-  recipientId: string | null
+  /** Preferred saved address (header shortcut); preselected at checkout. Never blocks adding. */
+  addressId: string | null
+  /** The shop country (cookie), set by CartBoot: the cart is priced from it until an address is chosen. */
+  country: string | null
   pref: SlotPref
-  dates: string[]
-  pickerOpen: boolean
-  pendingVariant: string | null
   busy: string[]
   notice: NoticeCode | null
   signedIn: boolean | null
   anonymous: boolean
 }
 
-const RECIPIENT_KEY = "sr-recipient"
+const ADDRESS_KEY = "sr-address"
 const PREF_KEY = "sr-slot-pref"
-const initial: State = { booted: false, cart: null, recipients: null, recipientId: null, pref: { mode: "next", date: null }, dates: [], pickerOpen: false, pendingVariant: null, busy: [], notice: null, signedIn: null, anonymous: false }
+const initial: State = { booted: false, cart: null, recipients: null, addressId: null, country: null, pref: { mode: "next", date: null }, busy: [], notice: null, signedIn: null, anonymous: false }
 
 let state = initial
 const listeners = new Set<() => void>()
@@ -44,29 +44,30 @@ const ls = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode: preference is optional */ } },
 }
 
-/** Where the chosen recipient's address lives, for the "deliver to" label. */
-export const placeOf = (r: RecipientDto) => {
-  const f = r.addresses[0]?.fields ?? {}
-  return f.city ?? f.town ?? f.locality ?? ""
+/** Where a saved address is, for labels. */
+export const placeOf = (a: { fields: Record<string, string> } | undefined) => {
+  const f = a?.fields ?? {}
+  return f.city ?? f.emirate ?? f.province ?? f.town ?? f.locality ?? ""
 }
 
 export function bootStore() {
   if (state.booted) return
   set({ booted: true })
-  const rid = ls.get(RECIPIENT_KEY)
+  const addressId = ls.get(ADDRESS_KEY)
   let pref = state.pref
   try { const p = JSON.parse(ls.get(PREF_KEY) ?? "null") as SlotPref | null; if (p && (p.mode === "next" || p.mode === "day")) pref = p } catch { /* ignore */ }
-  set({ recipientId: rid, pref })
+  set({ addressId, pref })
   api.session().then(
     async (s) => {
       set({ signedIn: !!s?.user, anonymous: !!s?.user?.isAnonymous })
       if (!s?.user) return set({ recipients: [] })
       await Promise.all([refreshCart(), refreshRecipients()])
-      void loadDates()
     },
     () => set({ recipients: [], signedIn: false }),
   )
 }
+
+export const setShopCountry = (country: string | null) => { if (state.country !== country) set({ country }) }
 
 export async function refreshCart() {
   try { set({ cart: await api.getCart() }) } catch { /* no cart yet */ }
@@ -74,22 +75,17 @@ export async function refreshCart() {
 
 export async function refreshRecipients(): Promise<RecipientDto[]> {
   const recipients = await api.listRecipients().then((d) => d.recipients, () => [] as RecipientDto[])
-  let rid = state.recipientId
-  if (!recipients.some((r) => r.id === rid)) rid = recipients.length === 1 ? recipients[0]!.id : null
-  set({ recipients, recipientId: rid })
+  const all = recipients.flatMap((r) => r.addresses.map((a) => a.id))
+  set({ recipients, addressId: state.addressId && all.includes(state.addressId) ? state.addressId : null })
   return recipients
 }
 
-export function selectRecipient(id: string) {
-  ls.set(RECIPIENT_KEY, id)
-  set({ recipientId: id, pickerOpen: false, dates: [] })
-  void loadDates()
-  const pending = state.pendingVariant
-  if (pending) { set({ pendingVariant: null }); void addVariant(pending) }
+/** Remember the preferred saved address (header shortcut); checkout preselects it. */
+export function selectAddress(id: string | null) {
+  if (id) ls.set(ADDRESS_KEY, id)
+  set({ addressId: id })
 }
 
-export const openPicker = () => set({ pickerOpen: true })
-export const closePicker = () => set({ pickerOpen: false, pendingVariant: null })
 export const clearNotice = () => set({ notice: null })
 
 export function setPref(pref: SlotPref) {
@@ -97,21 +93,12 @@ export function setPref(pref: SlotPref) {
   set({ pref })
 }
 
-/** Delivery days the selected recipient's address accepts (for "Pick a day"). */
-export async function loadDates() {
-  const r = state.recipients?.find((x) => x.id === state.recipientId)
-  const addr = r?.addresses[0]
-  if (!addr) return set({ dates: [] })
-  try { set({ dates: (await api.serviceArea(addr.id)).orderableDates }) } catch { set({ dates: [] }) }
-}
-
 const fail = (code: NoticeCode) => set({ notice: code })
 
-/** The cart item for a variant, preferring the chosen recipient's delivery. */
-export function findItem(cart: CartDto | null, rid: string | null, variantId: string) {
+/** The cart item for a variant (a basket has one delivery in the shop UI; the API allows more). */
+export function findItem(cart: CartDto | null, variantId: string) {
   if (!cart) return null
-  const ordered = [...cart.deliveries].sort((a, b) => Number(b.recipientId === rid) - Number(a.recipientId === rid))
-  for (const d of ordered) { const it = d.items.find((i) => i.variantId === variantId); if (it) return it }
+  for (const d of cart.deliveries) { const it = d.items.find((i) => i.variantId === variantId); if (it) return it }
   return null
 }
 export const cartCount = (cart: CartDto | null) => cart?.deliveries.reduce((n, d) => n + d.items.reduce((m, i) => m + i.qty, 0), 0) ?? 0
@@ -121,37 +108,28 @@ const withBusy = async (variantId: string, fn: () => Promise<void>) => {
   try { await fn() } catch (e) { void e; fail("error") } finally { set({ busy: state.busy.filter((b) => b !== variantId) }) }
 }
 
-export async function addVariant(variantId: string) {
-  let recipients = state.recipients
-  if (recipients === null) recipients = await refreshRecipients()
-  let rid = state.recipientId
-  if (!recipients.some((r) => r.id === rid)) {
-    if (recipients.length === 1) rid = recipients[0]!.id
-    else return set({ pickerOpen: true, pendingVariant: variantId })
-    set({ recipientId: rid }); ls.set(RECIPIENT_KEY, rid)
-  }
-  const r = recipients.find((x) => x.id === rid)!
-  const addr = r.addresses[0]
-  if (!addr) return fail("noAddress")
+/** Adds one of a variant to the basket: no questions asked. The first add starts the guest session. */
+export async function addVariant(variantId: string, qty = 1) {
   await withBusy(variantId, async () => {
     await api.ensureGuest()
     let cart = await api.getCart()
-    let delivery = cart.deliveries.find((d) => d.recipientId === r.id)
+    const hasItems = cart.deliveries.some((d) => d.items.length > 0)
+    if (cart.countryCode && state.country && cart.countryCode !== state.country && hasItems) {
+      set({ cart })
+      return fail("mismatch")
+    }
+    let delivery = cart.deliveries[0]
     if (!delivery) {
-      const check = await api.serviceArea(addr.id)
-      const { mode, date: want } = state.pref
-      const date = mode === "day" && want && check.orderableDates.includes(want) ? want : check.orderableDates[0]
-      if (!date) return fail("noDates")
-      cart = await api.addDelivery({ recipientId: r.id, addressId: addr.id, deliveryDate: date, windowId: check.deliveryWindows[0]?.id ?? null })
-      delivery = cart.deliveries.find((d) => d.recipientId === r.id)
+      cart = await api.addDelivery(state.country ? { countryCode: state.country as NonNullable<CartDto["countryCode"]> } : {})
+      delivery = cart.deliveries[0]
     }
     if (!delivery) throw new Error("no delivery")
-    set({ cart: await api.addItem(delivery.id, { variantId, qty: 1 }) })
+    set({ cart: await api.addItem(delivery.id, { variantId, qty }) })
   }).catch((e) => { if (e instanceof ApiFail && e.status < 500) fail("error") })
 }
 
 export async function setQty(variantId: string, qty: number) {
-  const item = findItem(state.cart, state.recipientId, variantId)
+  const item = findItem(state.cart, variantId)
   if (!item) return
   await withBusy(variantId, async () => {
     set({ cart: qty <= 0 ? await api.removeItem(item.id) : await api.updateItem(item.id, { qty: Math.min(99, qty) }) })

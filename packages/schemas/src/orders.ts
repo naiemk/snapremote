@@ -76,15 +76,19 @@ export const cartDtoSchema = z.object({
   id: uuid.nullable(),
   version: z.number().int(),
   currency: currencySchema,
+  /** The shop country prices come from until a delivery address is chosen; null for an empty or legacy cart. */
+  countryCode: countryCodeSchema.nullable(),
   deliveries: z.array(cartDeliveryDtoSchema),
   subtotalMinor: minor,
 });
 export type CartDto = z.infer<typeof cartDtoSchema>;
 
+/** Recipient, address and date are chosen later, at checkout; `countryCode` (the shop country) prices the cart until then. */
 const deliveryFields = {
-  recipientId: uuid,
-  addressId: uuid,
-  deliveryDate: date,
+  recipientId: uuid.optional(),
+  addressId: uuid.optional(),
+  deliveryDate: date.optional(),
+  countryCode: countryCodeSchema.optional(),
   windowId: uuid.nullable().optional(),
   giftMessage: giftMessageInput.nullable().optional(),
   giftCard: giftCardSchema.nullable().optional(),

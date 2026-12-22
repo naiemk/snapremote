@@ -624,6 +624,8 @@ export const carts = pgTable(
     /** sha256 hex of the anonymous cart token (never store the token itself). */
     anonTokenHash: text("anon_token_hash"),
     currency: currency(),
+    /** The shop country the buyer is browsing in: prices come from it until a delivery address is chosen (which must match). */
+    countryCode: text("country_code"),
     /** open | converted | abandoned */
     status: text("status").notNull().default("open"),
     version: integer("version").notNull().default(1),

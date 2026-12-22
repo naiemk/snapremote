@@ -34,20 +34,11 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
   await page.getByTestId("signin-verify").click()
   await expect(page.getByTestId("orders").or(page.getByText(/no orders|haven't/i))).toBeVisible({ timeout: 15_000 })
 
-  // Recipient with a deliverable address, created through the same-origin API with the session cookie.
   const api = page.context().request
-  const rec = await api.post(`${SHOP}/v1/recipients`, { data: { name: "Test Recipient", countryCode: "US" } })
-  if (!rec.ok()) return { skip: "cannot create recipient" }
-  const rid = ((await rec.json()) as { id: string }).id
-  const addr = await api.post(`${SHOP}/v1/recipients/${rid}/addresses`, {
-    data: { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } },
-  })
-  if (!addr.ok()) return { skip: "cannot create address" }
 
-  // Add to cart.
+  // Add to cart (nothing is asked: no recipient, no address).
   await page.goto(`${SHOP}${href}?lang=en`)
   await expect(page.getByTestId("add-to-cart")).toBeVisible()
-  await page.getByTestId("recipient").selectOption(rid)
   await page.getByTestId("add-to-cart-btn").click()
   // Adding is async; wait for the result so the cart is written before we leave, and show any error.
   const status = page.getByTestId("add-to-cart").getByRole("status")
@@ -57,8 +48,8 @@ export async function buyPaidOrder(page: Page, request: APIRequestContext): Prom
   await expect(page.getByTestId("cart-line").first()).toBeVisible({ timeout: 15_000 })
   await page.getByTestId("go-checkout").click()
 
-  // Checkout on the fake rail.
-  await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
+  // Checkout on the fake rail: details, address, slot, review.
+  await walkCheckout(page, { name: "Test Buyer", email })
   await acceptPoliciesAndPay(page)
   await page.getByTestId("fake-approve").click()
   await expect(page.getByTestId("order")).toBeVisible({ timeout: 20_000 })
@@ -75,4 +66,37 @@ export async function acceptPoliciesAndPay(page: Page): Promise<void> {
   for (const box of await boxes.all()) if (!(await box.isChecked())) await box.check()
   await expect(page.getByTestId("pay")).toBeEnabled({ timeout: 10_000 })
   await page.getByTestId("pay").click()
+}
+
+/**
+ * Walks the checkout steps from the basket: your details, delivery address (the first saved one, or a new US address on the new-address page),
+ * date and slot, then lands on the review (quote-total visible, Pay not yet clicked).
+ */
+export async function walkCheckout(page: Page, who: { name: string; email: string }): Promise<void> {
+  await page.getByTestId("go-checkout").click()
+  await expect(page.getByTestId("checkout")).toBeVisible({ timeout: 15_000 })
+  const email = page.getByTestId("receipt-email")
+  if (await email.isEditable().catch(() => false)) await email.fill(who.email)
+  await page.getByTestId("buyer-name").fill(who.name)
+  await page.getByTestId("step-continue").click()
+
+  await expect(page.getByTestId("checkout-delivery")).toBeVisible({ timeout: 15_000 })
+  if ((await page.getByTestId("address-card").count()) === 0) {
+    await page.getByTestId("address-add").click()
+    await expect(page.getByTestId("address-new")).toBeVisible()
+    await page.getByTestId("city-chip").first().click()
+    await page.getByTestId("addr-recipient").fill("Test Recipient")
+    await page.getByTestId("addr-phone").fill("+14155552671")
+    await page.locator("#addr-street").fill("1 Main St")
+    if (await page.locator("#addr-state").count()) await page.locator("#addr-state").selectOption("TX")
+    if (await page.locator("#addr-zip").count()) await page.locator("#addr-zip").fill("78701")
+    await page.getByTestId("address-save").click()
+    await expect(page.getByTestId("checkout-delivery")).toBeVisible({ timeout: 15_000 })
+  }
+  await page.getByTestId("step-continue").click()
+
+  await expect(page.getByTestId("checkout-slot")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("delivery-date")).toBeVisible({ timeout: 15_000 })
+  await page.getByTestId("step-continue").click()
+  await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
 }

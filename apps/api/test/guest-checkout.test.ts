@@ -205,6 +205,72 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(a).toBeTruthy();
   });
 
+  it("basket-first: add with no recipient/address/date, then quote/order refuse with delivery_incomplete naming the field", async () => {
+    const h = await guest();
+    await acceptPolicies(h);
+    const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
+    expect(added.statusCode).toBe(200);
+    expect(added.json().countryCode).toBe("US");
+    const cd = added.json().deliveries[0].id as string;
+    expect(added.json().deliveries[0].recipientId).toBeNull();
+    const it = await call("POST", `/v1/cart/deliveries/${cd}/items`, h, { variantId: roses, qty: 2 });
+    expect(it.statusCode).toBe(200);
+    // Priced from the cart country, with no address yet.
+    expect(it.json().deliveries[0].items[0].unitPriceMinor).toBe(2500);
+    expect(it.json().subtotalMinor).toBe(5000);
+    const q = await call("POST", "/v1/checkout/quote", h, {});
+    expect(q.statusCode).toBe(409);
+    expect(q.json().code).toBe("delivery_incomplete");
+    expect(JSON.stringify(q.json())).toMatch(/recipient/i);
+    // Choose the recipient and address, then the date; the missing piece is named each time.
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Late Pick", countryCode: "US" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+    const patched = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id });
+    expect(patched.statusCode).toBe(200);
+    const q2 = await call("POST", "/v1/checkout/quote", h, {});
+    expect(q2.statusCode).toBe(409);
+    expect(JSON.stringify(q2.json())).toMatch(/delivery_incomplete/);
+    expect(JSON.stringify(q2.json())).toMatch(/date/i);
+    const done = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { deliveryDate: futureDate(), windowId: usWindow });
+    expect(done.statusCode).toBe(200);
+    expect((await call("POST", "/v1/checkout/quote", h, {})).statusCode).toBe(200);
+  });
+
+  it("basket-first: an address in another country than the cart is refused with 409 country_mismatch", async () => {
+    const h = await guest();
+    const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
+    const cd = added.json().deliveries[0].id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Swede", countryCode: "SE" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "SE", fields: { street: "Storgatan 1", postalCode: "111 22", city: "Stockholm" } });
+    if (a.statusCode !== 200) return; // SE not enabled on this fixture: the check below is meaningless
+    const r = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id });
+    expect(r.statusCode).toBe(409);
+    expect(JSON.stringify(r.json())).toMatch(/country_mismatch/);
+  });
+
+  it("basket-first: linking a guest to an account moves its recipients and addresses too", async () => {
+    const h = await guest();
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Saved Guest", countryCode: "US" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "9 Oak St", city: "Austin", state: "TX", zip: "78701" } });
+    expect(a.statusCode).toBe(200);
+    const email = `link-addr-${Date.now()}@example.com`;
+    const { cookie } = await otpSignIn(email, h.cookie);
+    const list = (await call("GET", "/v1/recipients", { cookie })).json().recipients as Json[];
+    const mine = list.find((r) => r.id === rid);
+    expect(mine).toBeTruthy();
+    expect(mine!.addresses.map((x: Json) => x.id)).toContain(a.json().id);
+  });
+
+  it("list_cities is public and has the popular chips per country", async () => {
+    const ir = (await app.inject({ method: "GET", url: "/v1/cities?countryCode=IR" })).json().cities as Json[];
+    expect(ir.filter((c) => c.popular).sort((x, y) => x.popular - y.popular).map((c) => c.value)).toEqual(["Tehran", "Mashhad", "Isfahan", "Shiraz", "Tabriz", "Karaj"]);
+    expect(ir.length).toBeGreaterThan(6);
+    const us = (await app.inject({ method: "GET", url: "/v1/cities?countryCode=US" })).json().cities as Json[];
+    expect(us[0].value).toBe("New York");
+    expect(us[0].fill).toEqual({ state: "NY" });
+    expect(us.find((c) => c.value === "Seattle")!.popular).toBeNull();
+  });
+
   async function claimUrlOf(id: string) {
     const [mail] = await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`));
     return (mail!.payload as { claimUrl: string }).claimUrl.split("/claim/")[1]!;

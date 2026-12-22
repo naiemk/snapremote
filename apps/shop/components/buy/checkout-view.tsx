@@ -8,43 +8,32 @@ import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type SubRule } from "../../lib/api"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
-import { AuthGate } from "./auth-gate"
-import { SUB_RULES } from "./cart-view"
+import { SUB_RULES, SubscribeBox } from "./cart-view"
+import { CheckoutGate, StepHeader, emailOk, loadDetails, type Details } from "./checkout-steps"
 import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, field } from "./styles"
 
 export const PENDING_ORDER_KEY = "sr-pending-order"
 
 export function CheckoutView({ locale }: { locale: Locale }) {
-  const [signin, setSignin] = useState(false)
-  if (signin) {
-    // The plain gate treats a guest session as signed out; verifying the code links the guest's cart and orders server-side.
-    return (
-      <div className="space-y-3">
-        <button type="button" className="text-sm underline" onClick={() => setSignin(false)} data-testid="guest-back">{createT(locale)("buy.guest.back")}</button>
-        <AuthGate locale={locale}><Checkout locale={locale} onSignIn={() => setSignin(true)} /></AuthGate>
-      </div>
-    )
-  }
-  return (
-    <AuthGate locale={locale} guest="create">
-      <Checkout locale={locale} onSignIn={() => setSignin(true)} />
-    </AuthGate>
-  )
+  return <CheckoutGate locale={locale}><Review locale={locale} /></CheckoutGate>
 }
 
-function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }) {
+/** Last step: items, delivery and payment fees, total, then Pay. Name and email come from the details step. */
+function Review({ locale }: { locale: Locale }) {
   const t = createT(locale)
   const [guest, setGuest] = useState(false)
-  const [receiptEmail, setReceiptEmail] = useState("")
-  const [buyerName, setBuyerName] = useState("")
-  useEffect(() => { api.session().then((s) => setGuest(Boolean(s?.user?.isAnonymous)), () => {}) }, [])
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiptEmail.trim())
-  const guestBlocked = guest && (!emailOk || buyerName.trim().length < 2)
+  const [details, setDetails] = useState<Details>({ name: "", email: "", phone: "" })
+  useEffect(() => {
+    setDetails(loadDetails())
+    api.session().then((s) => setGuest(Boolean(s?.user?.isAnonymous)), () => {})
+  }, [])
+  const guestBlocked = guest && (!emailOk(details.email) || details.name.trim().length < 2)
   const router = useRouter()
   const [quote, setQuote] = useState<QuoteDto | null>(null)
   const [cart, setCart] = useState<CartDto | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [incomplete, setIncomplete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [fakeOrder, setFakeOrder] = useState<string | null>(null)
   const [wallet, setWallet] = useState<WalletDto | null>(null)
@@ -61,6 +50,7 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
       setQuote(q); setCart(c)
     } catch (e) {
       setQuote(null)
+      setIncomplete(e instanceof ApiFail && (e.code === "delivery_incomplete" || e.code === "country_mismatch"))
       setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.error"))
     }
   }, [])
@@ -90,7 +80,7 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
       if (groups.length > 0) {
         try { await pa.accept() } catch { setErr(t("compliance.accept.error")); return }
       }
-      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: receiptEmail.trim().toLowerCase(), buyerName: buyerName.trim() } : {}) })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: details.email.trim().toLowerCase(), buyerName: details.name.trim() } : {}) })
       if (r.order.complianceHold) { router.push(`/orders/${r.order.id}`); return }
       if (useWallet && wallet) {
         // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.
@@ -127,19 +117,36 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
     return err ? (
       <div className="space-y-3">
         <p className={errorText} role="alert">{err}</p>
-        <Button asChild variant="outline" className="h-11"><Link href="/cart">{t("nav.cart")}</Link></Button>
+        <Button asChild variant="outline" className="h-11"><Link href={incomplete ? "/checkout/delivery" : "/cart"} data-testid="back-to-delivery">{incomplete ? t("shop.co.review.change") : t("nav.cart")}</Link></Button>
       </div>
     ) : <p className="text-sm text-ink-600">{t("common.loading")}</p>
   }
   const money = (n: number) => formatMinor(n, quote.currency, locale)
   return (
     <div className="space-y-4" data-testid="checkout">
+      <StepHeader locale={locale} step="review" />
+      {cart && (
+        <Card>
+          <CardContent className="space-y-2 py-4" data-testid="review-items">
+            <h2 className="font-semibold">{t("shop.co.review.items")}</h2>
+            <ul className="divide-y divide-line-200 text-sm">
+              {cart.deliveries.flatMap((d) => d.items).map((l) => (
+                <li key={l.id} className="flex justify-between gap-2 py-1.5"><span className="truncate">{l.qty} x {t("buy.cart.item", { sku: l.sku })}</span><span>{l.lineTotalMinor === null ? "" : money(l.lineTotalMinor ?? 0)}</span></li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ink-600">{details.name}{details.email ? ` · ${details.email}` : ""}</span>
+              <Link href="/checkout/slot" className="underline">{t("shop.co.review.change")}</Link>
+            </div>
+          </CardContent>
+        </Card>
+      )}
       {quote.deliveries.map((d) => {
         const hint = freeDeliveryHint(d.amountToFreeDeliveryMinor, d.freeDelivery)
         return (
           <Card key={d.cartDeliveryId}>
             <CardContent className="space-y-2 py-4">
-              <h2 className="font-semibold">{t("buy.co.for", { name: d.recipientName, date: d.deliveryDate })}</h2>
+              <h2 className="font-semibold" data-testid="deliver-for">{t("buy.co.for", { name: d.recipientName, date: d.deliveryDate })}</h2>
               <dl className="space-y-1 text-sm">
                 <Row label={t("buy.co.subtotal")} value={money(d.subtotalMinor)} />
                 <Row label={t("buy.co.fee")} value={d.freeDelivery ? t("buy.co.free") : money(d.deliveryFeeMinor)} />
@@ -168,6 +175,7 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
           <p className="text-xs text-ink-600">{t("buy.sub.note")}</p>
         </CardContent>
       </Card>
+      {cart?.deliveries.map((d) => <SubscribeBox key={d.id} delivery={d} locale={locale} />)}
       <Card>
         <CardContent className="space-y-2 py-4">
           <dl className="space-y-1 text-sm">
@@ -204,22 +212,6 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
       ) : (
         <div className="sticky bottom-16 md:bottom-4">
           <div className="space-y-2">
-            {guest && (
-              <div className="space-y-2 rounded-2xl border bg-white p-3 shadow" data-testid="guest-box">
-                <p className="text-sm font-semibold">{t("buy.guest.title")}</p>
-                <label className="block text-sm">
-                  {t("buy.guest.name")}
-                  <input className={`${field} mt-1`} type="text" autoComplete="name" required minLength={2} maxLength={100} value={buyerName} onChange={(e) => setBuyerName(e.target.value)} data-testid="buyer-name" />
-                </label>
-                <label className="block text-sm">
-                  {t("buy.guest.email")}
-                  <input className={`${field} mt-1`} type="email" inputMode="email" autoComplete="email" required value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} dir="ltr" data-testid="receipt-email" />
-                </label>
-                <p className="text-xs text-ink-600">{t("buy.guest.emailHelp")}</p>
-                {receiptEmail !== "" && !emailOk && <p className={errorText} role="alert">{t("buy.guest.emailInvalid")}</p>}
-                <p className="text-xs text-ink-600">{t("buy.guest.haveAccount")} <button type="button" className="underline" onClick={onSignIn} data-testid="guest-signin">{t("buy.guest.signin")}</button></p>
-              </div>
-            )}
             {(rails === null || rails.some((r) => r === "paypal" || r === "fake")) && (
               <Button className="h-12 w-full shadow" disabled={busy || guestBlocked || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">
                 {busy ? t("buy.co.paying") : t("buy.co.pay", { amount: money(quote.totalMinor) })}

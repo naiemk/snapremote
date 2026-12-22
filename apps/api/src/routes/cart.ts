@@ -8,12 +8,13 @@ import {
   updateCartItemRoute,
 } from "@snapremote/schemas";
 import { addresses, cartDeliveries, cartItems, carts, recipients } from "@snapremote/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { bumpCart, cartDto, openCart } from "../orders/service.js";
-import { priceVariants, validateDeliveryTarget } from "../orders/pricing.js";
+import { deliveryMissing, priceVariants, validateDeliveryTarget } from "../orders/pricing.js";
+import { assertEnabled } from "./recipients.js";
 import { implement, type RouteImpl } from "../registry.js";
 
 function userId(p: Principal | null): string {
@@ -54,9 +55,18 @@ export const cartRoutes: RouteImpl[] = [
     tags: ["cart"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      const target = { recipientId: input.recipientId, addressId: input.addressId, deliveryDate: input.deliveryDate, windowId: input.windowId ?? null };
-      await validateDeliveryTarget(db, uid, target);
-      const cart = (await openCart(db, uid, true))!;
+      const target = { recipientId: input.recipientId ?? null, addressId: input.addressId ?? null, deliveryDate: input.deliveryDate ?? null, windowId: input.windowId ?? null };
+      if (input.countryCode) await assertEnabled(db, input.countryCode);
+      let cart = (await openCart(db, uid, true, input.countryCode ?? null))!;
+      // Switching the shop country while the basket is empty re-bases it; with items in it the basket keeps its country.
+      if (input.countryCode && cart.countryCode !== input.countryCode) {
+        const [any] = await db.select({ id: cartDeliveries.id }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).limit(1);
+        if (!any) {
+          await db.update(carts).set({ countryCode: input.countryCode }).where(eq(carts.id, cart.id));
+          cart = { ...cart, countryCode: input.countryCode };
+        }
+      }
+      await checkTarget(db, uid, cart, target);
       await db.insert(cartDeliveries).values({ cartId: cart.id, ...target, giftMessage: input.giftMessage ?? null, giftCard: input.giftCard ?? null, hidePrices: input.hidePrices ?? false, ...(input.substitutionRule ? { substitutionRule: input.substitutionRule } : {}) });
       await bumpCart(db, cart.id);
       return cartDto(db, uid);
@@ -76,7 +86,7 @@ export const cartRoutes: RouteImpl[] = [
         deliveryDate: input.deliveryDate ?? d.deliveryDate,
         windowId: input.windowId === undefined ? d.windowId : input.windowId,
       };
-      await validateDeliveryTarget(db, uid, next);
+      await checkTarget(db, uid, cart, next);
       await db
         .update(cartDeliveries)
         .set({ ...next, giftMessage: input.giftMessage === undefined ? d.giftMessage : input.giftMessage, giftCard: input.giftCard === undefined ? d.giftCard : input.giftCard, hidePrices: input.hidePrices ?? d.hidePrices, substitutionRule: input.substitutionRule ?? d.substitutionRule })
@@ -104,7 +114,7 @@ export const cartRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
       const { d, cart } = await ownDelivery(db, uid, input.id);
-      const country = await countryOf(db, uid, d.addressId);
+      const country = (await countryOf(db, uid, d.addressId)) ?? cart.countryCode;
       if (country) {
         const priced = await priceVariants(db, country, [input.variantId]);
         if (!priced.has(input.variantId)) throw new ApiError(409, "item_unavailable", "This item is not available for that delivery");
@@ -159,4 +169,39 @@ async function countryOf(db: DbExec, uid: string, addressId: string | null): Pro
     .where(and(eq(addresses.id, addressId), eq(recipients.userId, uid)))
     .limit(1);
   return a?.cc ?? null;
+}
+
+type Target = { recipientId: string | null; addressId: string | null; deliveryDate: string | null; windowId: string | null };
+
+/**
+ * A delivery may be built up piece by piece (basket first, address at checkout): a complete target gets the full check,
+ * a partial one only checks what is set. Either way the address country must be the cart's country (409 country_mismatch).
+ */
+async function checkTarget(db: DbExec, uid: string, cart: typeof carts.$inferSelect, t: Target): Promise<void> {
+  if (!deliveryMissing(t)) {
+    const v = await validateDeliveryTarget(db, uid, t);
+    await matchCountry(db, cart, v.countryCode);
+    return;
+  }
+  if (t.recipientId) {
+    const [r] = await db.select({ id: recipients.id }).from(recipients).where(and(eq(recipients.id, t.recipientId), eq(recipients.userId, uid), isNull(recipients.archivedAt))).limit(1);
+    if (!r) throw new ApiError(404, "not_found", "Recipient not found");
+  }
+  if (t.addressId) {
+    const [a] = await db
+      .select({ cc: addresses.countryCode, rid: addresses.recipientId })
+      .from(addresses)
+      .innerJoin(recipients, eq(recipients.id, addresses.recipientId))
+      .where(and(eq(addresses.id, t.addressId), eq(recipients.userId, uid), isNull(addresses.archivedAt)))
+      .limit(1);
+    if (!a || (t.recipientId && a.rid !== t.recipientId)) throw new ApiError(404, "not_found", "Address not found");
+    await matchCountry(db, cart, a.cc);
+  }
+}
+
+async function matchCountry(db: DbExec, cart: typeof carts.$inferSelect, country: string): Promise<void> {
+  if (cart.countryCode && cart.countryCode !== country) {
+    throw new ApiError(409, "country_mismatch", `This address is in ${country} but your basket is for ${cart.countryCode}. Choose an address there, or switch country and start a new basket`);
+  }
+  if (!cart.countryCode) await db.update(carts).set({ countryCode: country }).where(eq(carts.id, cart.id));
 }

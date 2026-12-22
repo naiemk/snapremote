@@ -99,6 +99,14 @@ export interface DeliveryTarget {
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
+/** The first thing a delivery still lacks before it can be quoted or ordered (recipient, address, delivery date), or null. */
+export function deliveryMissing(t: { recipientId: string | null; addressId: string | null; deliveryDate: string | null }): string | null {
+  if (!t.recipientId) return "recipient";
+  if (!t.addressId) return "address";
+  if (!t.deliveryDate) return "delivery date";
+  return null;
+}
+
 /**
  * Everything that must hold for one cart delivery, re-checked at quote and order time:
  * owned recipient and address, country enabled (the IR kill switch), address in an active service area,
@@ -110,7 +118,7 @@ export async function validateDeliveryTarget(
   t: { recipientId: string | null; addressId: string | null; deliveryDate: string | null; windowId: string | null },
   now = new Date(),
 ): Promise<DeliveryTarget & { deliveryDate: string }> {
-  if (!t.recipientId || !t.addressId || !t.deliveryDate) throw new ApiError(409, "cart_incomplete", "Choose a recipient, an address and a delivery date for every delivery");
+  if (!t.recipientId || !t.addressId || !t.deliveryDate) throw new ApiError(409, "delivery_incomplete", `Choose the ${deliveryMissing(t)} for every delivery before checkout`);
   const [recipient] = await db.select().from(recipients).where(and(eq(recipients.id, t.recipientId), eq(recipients.userId, uid), isNull(recipients.archivedAt))).limit(1);
   if (!recipient) throw new ApiError(404, "not_found", "Recipient not found");
   const [address] = await db.select().from(addresses).where(and(eq(addresses.id, t.addressId), eq(addresses.recipientId, recipient.id), isNull(addresses.archivedAt))).limit(1);

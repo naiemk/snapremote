@@ -1,15 +1,16 @@
 "use client"
 
 import { useEffect } from "react"
-import { bootStore, clearNotice, useStore } from "../../lib/cart-store"
+import { bootStore, clearNotice, setShopCountry, useStore } from "../../lib/cart-store"
 
-/** Starts the cart store once and shows the last add-to-cart problem inline (no toast library in the shop). */
-export function CartBoot({ labels }: { labels: Record<"noAddress" | "noDates" | "error", string> }) {
+/** Starts the cart store once, tells it the shop country, and shows the last add-to-cart problem inline (no toast library in the shop). */
+export function CartBoot({ country, labels }: { country: string | null; labels: Record<"error" | "mismatch", string> }) {
   const notice = useStore((s) => s.notice)
   useEffect(() => bootStore(), [])
+  useEffect(() => setShopCountry(country), [country])
   useEffect(() => {
     if (!notice) return
-    const id = setTimeout(clearNotice, 4000)
+    const id = setTimeout(clearNotice, 6000)
     return () => clearTimeout(id)
   }, [notice])
   if (!notice) return null

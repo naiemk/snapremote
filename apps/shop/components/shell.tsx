@@ -2,7 +2,6 @@ import Link from "next/link"
 import { cookies } from "next/headers"
 import type { ReactNode } from "react"
 import { COUNTRY_COOKIE, COUNTRY_CODES, getEnabledCountries } from "../lib/countries"
-import type { DeliveryCountry } from "@snapremote/schemas/addresses"
 import { getCountry } from "../lib/catalog"
 import { getT } from "../lib/locale"
 import { BottomNav, TopNav, type NavItem } from "./nav-links"
@@ -42,7 +41,7 @@ export async function Shell({ children }: { children: ReactNode }) {
             </Link>
             <TopNav items={items} label={t("nav.main")} />
             <div className="min-w-0 flex-1 md:ms-6 md:flex-none">
-              <DeliveryPicker locale={locale} country={(deliverCountry ?? "US") as DeliveryCountry} labels={{ deliverTo: t("shop.hm.deliverTo"), choose: t("shop.hm.chooseRecipient"), title: t("shop.hm.pickerTitle"), hint: t("shop.hm.pickerHint"), addRecipient: t("shop.hm.addRecipient"), close: t("shop.hm.close") }} />
+              <DeliveryPicker labels={{ deliverTo: t("shop.hm.deliverTo"), choose: t("shop.hm.chooseAddress"), manage: t("shop.hm.manageAddresses"), close: t("shop.hm.close") }} />
             </div>
             <div className="ms-auto flex shrink-0 [&_button]:px-2 items-center gap-1">
               <CountryPicker countries={countries} names={names} label={t("country.label")} initial={initial} />
@@ -64,7 +63,7 @@ export async function Shell({ children }: { children: ReactNode }) {
       </main>
       <SigninBar labels={{ text: t("shop.hm.signinBar"), button: t("shop.hm.signinBtn"), dismiss: t("shop.hm.dismiss") }} />
       <BottomNav items={tabs} label={t("nav.main")} />
-      <CartBoot labels={{ noAddress: t("shop.hm.noAddress"), noDates: t("shop.hm.noDates"), error: t("shop.hm.error") }} />
+      <CartBoot country={deliverCountry} labels={{ error: t("shop.hm.error"), mismatch: t("shop.hm.mismatch") }} />
     </div>
   )
 }

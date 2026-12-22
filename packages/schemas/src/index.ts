@@ -256,6 +256,7 @@ export * from "./cfo.js";
 export * from "./addresses.js";
 export * from "./recipients.js";
 export * from "./areas.js";
+export * from "./cities.js";
 export * from "./catalog.js";
 export * from "./orders.js";
 export * from "./staff.js";
