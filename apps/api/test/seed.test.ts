@@ -33,16 +33,15 @@ describe.skipIf(!available)("demo seed", () => {
   });
   afterAll(async () => close?.());
 
-  it("seeds catalog and country-wide areas once; pilot countries are served, Iran is not", async () => {
+  it("seeds catalog and country-wide areas once; every market incl. Iran is served", async () => {
     expect(await seedDemoCatalog(db)).toBe("seeded");
     expect(await seedDemoAreas(db)).toBe("seeded");
     expect(await seedDemoAreas(db)).toBe("skipped");
-    for (const c of ["US", "CA", "SE", "AE", "TR"]) {
+    for (const c of ["US", "CA", "SE", "AE", "TR", "IR"]) {
       const sc = await serviceCheck(db, c, null, null);
       expect(sc.served, c).toBe(true);
       expect(sc.deliveryDays).toHaveLength(6);
       expect(sc.deliveryWindows).toHaveLength(2);
     }
-    expect((await serviceCheck(db, "IR", null, null)).served).toBe(false);
   });
 });

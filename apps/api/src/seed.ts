@@ -145,19 +145,22 @@ const SEED_AREAS = [
   { countryCode: "SE", slug: "se-all", timezone: "Europe/Stockholm", name: { en: "Sweden", sv: "Sverige" } },
   { countryCode: "AE", slug: "ae-all", timezone: "Asia/Dubai", name: { en: "United Arab Emirates" } },
   { countryCode: "TR", slug: "tr-all", timezone: "Europe/Istanbul", name: { en: "Turkey", tr: "Türkiye" } },
+  // Iran: Saturday to Thursday (Friday is the weekend). Still hidden by the country kill switch when it is off.
+  { countryCode: "IR", slug: "ir-tehran", timezone: "Asia/Tehran", name: { en: "Tehran", fa: "تهران" }, weekdays: [6, 0, 1, 2, 3, 4] },
 ];
 
 /**
- * Dev-only demo service areas: one country-wide area (no polygon) per pilot market, with
- * Monday to Saturday delivery days and two windows. Iran gets none. No-op when any area exists.
+ * Dev-only demo service areas: one area (no polygon) per pilot market, with six delivery days and
+ * two windows. Adds only the slugs that are missing, so a box seeded earlier gains new markets.
  */
 export async function seedDemoAreas(db: Db): Promise<"seeded" | "skipped"> {
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(serviceAreas);
-  if (n > 0) return "skipped";
+  const have = new Set((await db.select({ slug: serviceAreas.slug }).from(serviceAreas)).map((r) => r.slug));
+  const missing = SEED_AREAS.filter((a) => !have.has(a.slug));
+  if (missing.length === 0) return "skipped";
   await db.transaction(async (tx) => {
-    for (const a of SEED_AREAS) {
+    for (const { weekdays = [1, 2, 3, 4, 5, 6], ...a } of missing) {
       const [area] = await tx.insert(serviceAreas).values(a).returning({ id: serviceAreas.id });
-      await tx.insert(deliveryDays).values([1, 2, 3, 4, 5, 6].map((weekday) => ({ serviceAreaId: area!.id, weekday, cutoffTime: "12:00", leadDays: 1 })));
+      await tx.insert(deliveryDays).values(weekdays.map((weekday) => ({ serviceAreaId: area!.id, weekday, cutoffTime: "12:00", leadDays: 1 })));
       await tx.insert(deliveryWindows).values([
         { serviceAreaId: area!.id, label: "09:00-13:00", startsAt: "09:00", endsAt: "13:00" },
         { serviceAreaId: area!.id, label: "14:00-18:00", startsAt: "14:00", endsAt: "18:00" },
