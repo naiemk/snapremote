@@ -118,6 +118,10 @@ export async function addVariant(variantId: string, qty = 1) {
       set({ cart })
       return fail("mismatch")
     }
+    // An empty basket follows the shop country; the API refuses to move one that already has a delivery address.
+    if (state.country && cart.countryCode !== state.country && !hasItems) {
+      try { cart = await api.setCartCountry(state.country as NonNullable<CartDto["countryCode"]>) } catch (e) { if (!(e instanceof ApiFail)) throw e; set({ cart }); return fail("mismatch") }
+    }
     let delivery = cart.deliveries[0]
     if (!delivery) {
       cart = await api.addDelivery(state.country ? { countryCode: state.country as NonNullable<CartDto["countryCode"]> } : {})

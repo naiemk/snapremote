@@ -105,6 +105,14 @@ export const addCartDeliveryRoute = defineRoute({
   output: cartDtoSchema,
   scope: "self",
 });
+export const setCartCountryRoute = defineRoute({
+  name: "set_cart_country",
+  method: "PUT",
+  path: "/v1/cart/country",
+  input: z.object({ countryCode: countryCodeSchema }),
+  output: cartDtoSchema,
+  scope: "self",
+});
 export const updateCartDeliveryRoute = defineRoute({
   name: "update_cart_delivery",
   method: "PATCH",

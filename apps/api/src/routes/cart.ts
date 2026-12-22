@@ -2,13 +2,14 @@ import {
   addCartDeliveryRoute,
   addCartItemRoute,
   getCartRoute,
+  setCartCountryRoute,
   removeCartDeliveryRoute,
   removeCartItemRoute,
   updateCartDeliveryRoute,
   updateCartItemRoute,
 } from "@snapremote/schemas";
 import { addresses, cartDeliveries, cartItems, carts, recipients } from "@snapremote/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -51,6 +52,18 @@ const cartId = (_i: unknown, o: { id: string | null }) => o.id;
 export const cartRoutes: RouteImpl[] = [
   implement(getCartRoute, { tags: ["cart"], handler: async ({ db, principal }) => cartDto(db, userId(principal)) }),
 
+  implement(setCartCountryRoute, {
+    tags: ["cart"],
+    handler: async ({ db, principal, input }) => {
+      const uid = userId(principal);
+      await assertEnabled(db, input.countryCode);
+      const cart = (await openCart(db, uid, true, input.countryCode))!;
+      await rebaseEmptyCart(db, cart, input.countryCode, true);
+      return cartDto(db, uid);
+    },
+    audit: { action: "cart.set_country", ...audit, entityId: cartId },
+  }),
+
   implement(addCartDeliveryRoute, {
     tags: ["cart"],
     handler: async ({ db, principal, input }) => {
@@ -58,14 +71,7 @@ export const cartRoutes: RouteImpl[] = [
       const target = { recipientId: input.recipientId ?? null, addressId: input.addressId ?? null, deliveryDate: input.deliveryDate ?? null, windowId: input.windowId ?? null };
       if (input.countryCode) await assertEnabled(db, input.countryCode);
       let cart = (await openCart(db, uid, true, input.countryCode ?? null))!;
-      // Switching the shop country while the basket is empty re-bases it; with items in it the basket keeps its country.
-      if (input.countryCode && cart.countryCode !== input.countryCode) {
-        const [any] = await db.select({ id: cartDeliveries.id }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).limit(1);
-        if (!any) {
-          await db.update(carts).set({ countryCode: input.countryCode }).where(eq(carts.id, cart.id));
-          cart = { ...cart, countryCode: input.countryCode };
-        }
-      }
+      if (input.countryCode) cart = await rebaseEmptyCart(db, cart, input.countryCode);
       await checkTarget(db, uid, cart, target);
       await db.insert(cartDeliveries).values({ cartId: cart.id, ...target, giftMessage: input.giftMessage ?? null, giftCard: input.giftCard ?? null, hidePrices: input.hidePrices ?? false, ...(input.substitutionRule ? { substitutionRule: input.substitutionRule } : {}) });
       await bumpCart(db, cart.id);
@@ -199,9 +205,33 @@ async function checkTarget(db: DbExec, uid: string, cart: typeof carts.$inferSel
   }
 }
 
+/**
+ * Follows a shop-country switch: a basket with no items and no delivery address is re-based on the new country and its empty
+ * deliveries are cleared. With items it keeps its country (the shop warns); with an address it is refused (409) when `strict`.
+ */
+async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, country: string, strict = false): Promise<typeof carts.$inferSelect> {
+  if (cart.countryCode === country) return cart;
+  const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
+  const hasAddress = ds.some((d) => d.addressId);
+  const items = ds.length ? await db.select({ id: cartItems.id }).from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).limit(1) : [];
+  if (hasAddress) {
+    if (strict) throw new ApiError(409, "country_mismatch", `A delivery in your basket already has an address in ${cart.countryCode}. Remove it or start a new basket to change country`);
+    return cart;
+  }
+  if (items.length) return cart;
+  if (ds.length) await db.delete(cartDeliveries).where(inArray(cartDeliveries.id, ds.map((d) => d.id)));
+  await db.update(carts).set({ countryCode: country }).where(eq(carts.id, cart.id));
+  return { ...cart, countryCode: country };
+}
+
 async function matchCountry(db: DbExec, cart: typeof carts.$inferSelect, country: string): Promise<void> {
   if (cart.countryCode && cart.countryCode !== country) {
     throw new ApiError(409, "country_mismatch", `This address is in ${country} but your basket is for ${cart.countryCode}. Choose an address there, or switch country and start a new basket`);
   }
-  if (!cart.countryCode) await db.update(carts).set({ countryCode: country }).where(eq(carts.id, cart.id));
+  if (cart.countryCode) return;
+  // Atomic set-if-null, then re-check: a concurrent request may have set another country first.
+  const [won] = await db.update(carts).set({ countryCode: country }).where(and(eq(carts.id, cart.id), isNull(carts.countryCode))).returning({ id: carts.id });
+  if (won) return;
+  const [now] = await db.select({ c: carts.countryCode }).from(carts).where(eq(carts.id, cart.id)).limit(1);
+  if (now?.c && now.c !== country) throw new ApiError(409, "country_mismatch", `This address is in ${country} but your basket is for ${now.c}. Choose an address there, or switch country and start a new basket`);
 }

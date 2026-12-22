@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  apiTokens, auditLog, createDb, deliveryWindows, notificationsOutbox, orders, priceLists, prices, productCountries, productTranslations,
+  apiTokens, auditLog, countries, createDb, deliveryWindows, notificationsOutbox, orders, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations, users, careIssues, payments,
 } from "@snapremote/db";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -122,6 +122,7 @@ describe.skipIf(!available)("guest checkout", () => {
     const [pl] = await db.insert(priceLists).values({ name: "pl-roses", currency: "USD", countryCode: "US", version: 1, status: "published", publishedAt: new Date() }).returning();
     await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: 2500n, currency: "USD" });
     roses = v!.id;
+    await db.update(countries).set({ enabled: true }).where(eq(countries.code, "SE"));
   }, 180_000);
 
   afterAll(async () => {
@@ -242,10 +243,83 @@ describe.skipIf(!available)("guest checkout", () => {
     const cd = added.json().deliveries[0].id as string;
     const rid = (await call("POST", "/v1/recipients", h, { name: "Swede", countryCode: "SE" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "SE", fields: { street: "Storgatan 1", postalCode: "111 22", city: "Stockholm" } });
-    if (a.statusCode !== 200) return; // SE not enabled on this fixture: the check below is meaningless
+    expect(a.statusCode).toBe(200);
     const r = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id });
     expect(r.statusCode).toBe(409);
     expect(JSON.stringify(r.json())).toMatch(/country_mismatch/);
+  });
+
+  it("basket-first: set_cart_country re-bases an empty basket, refuses with 409 once a delivery has an address", async () => {
+    const h = await guest();
+    const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
+    const cd = added.json().deliveries[0].id as string;
+    const sw = await call("PUT", "/v1/cart/country", h, { countryCode: "SE" });
+    expect(sw.statusCode).toBe(200);
+    expect(sw.json().countryCode).toBe("SE");
+    expect(sw.json().deliveries).toEqual([]);
+    // add_cart_delivery with a country also follows while the basket is empty
+    const again = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
+    expect(again.json().countryCode).toBe("US");
+    const cd2 = again.json().deliveries[0].id as string;
+    expect(cd2).not.toBe(cd);
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Addr Holder", countryCode: "US" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+    expect((await call("PATCH", `/v1/cart/deliveries/${cd2}`, h, { recipientId: rid, addressId: a.json().id })).statusCode).toBe(200);
+    const refused = await call("PUT", "/v1/cart/country", h, { countryCode: "SE" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe("country_mismatch");
+  });
+
+  it("basket-first: a null-country cart takes its country from an existing delivery address, not the shop country", async () => {
+    const h = await guest();
+    const added = await call("POST", "/v1/cart/deliveries", h, {});
+    expect(added.json().countryCode).toBeNull();
+    const cd = added.json().deliveries[0].id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Null Cart", countryCode: "US" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+    // Clear the country the address check set, as a legacy cart would have it
+    await db.execute(sql`update carts set country_code = null where id = (select cart_id from cart_deliveries where id = ${cd})`);
+    await db.execute(sql`update cart_deliveries set recipient_id = ${rid}, address_id = ${a.json().id} where id = ${cd}`);
+    const r = await call("POST", "/v1/cart/deliveries", h, { countryCode: "SE" });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().countryCode).toBe("US");
+  });
+
+  it("basket-first: deleting an address or recipient clears it from the open cart so the quote says delivery_incomplete", async () => {
+    for (const what of ["address", "recipient"] as const) {
+      const h = await guest();
+      await acceptPolicies(h);
+      const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
+      const cd = added.json().deliveries[0].id as string;
+      await call("POST", `/v1/cart/deliveries/${cd}/items`, h, { variantId: roses, qty: 1 });
+      const rid = (await call("POST", "/v1/recipients", h, { name: "Soon Gone", countryCode: "US" })).json().id as string;
+      const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+      const p = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate(), windowId: usWindow });
+      expect(p.statusCode).toBe(200);
+      expect((await call("POST", "/v1/checkout/quote", h, {})).statusCode).toBe(200);
+      const del = await call("DELETE", what === "address" ? `/v1/addresses/${a.json().id}` : `/v1/recipients/${rid}`, h);
+      expect(del.statusCode).toBe(200);
+      const cart = (await call("GET", "/v1/cart", h)).json();
+      expect(cart.deliveries[0].addressId).toBeNull();
+      if (what === "recipient") expect(cart.deliveries[0].recipientId).toBeNull();
+      const q = await call("POST", "/v1/checkout/quote", h, {});
+      expect(q.statusCode).toBe(409);
+      expect(q.json().code).toBe("delivery_incomplete");
+    }
+  });
+
+  it("basket-first: quote asserts every delivery address is in the cart country (409 country_mismatch)", async () => {
+    const h = await guest();
+    const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
+    const cd = added.json().deliveries[0].id as string;
+    await call("POST", `/v1/cart/deliveries/${cd}/items`, h, { variantId: roses, qty: 1 });
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Drift", countryCode: "US" })).json().id as string;
+    const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+    expect((await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate(), windowId: usWindow })).statusCode).toBe(200);
+    await db.execute(sql`update carts set country_code = 'SE' where id = (select cart_id from cart_deliveries where id = ${cd})`);
+    const q = await call("POST", "/v1/checkout/quote", h, {});
+    expect(q.statusCode).toBe(409);
+    expect(q.json().code).toBe("country_mismatch");
   });
 
   it("basket-first: linking a guest to an account moves its recipients and addresses too", async () => {
