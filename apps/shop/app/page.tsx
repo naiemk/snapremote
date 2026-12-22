@@ -51,6 +51,7 @@ export default async function Home() {
   ] as const
   return (
     <div className="space-y-6">
+      <h1 className="sr-only">{t("shop.home.title")}</h1>
       <SlotToggle locale={locale} labels={{ next: t("shop.hm.slotNext"), pick: t("shop.hm.slotPick"), none: t("shop.hm.slotNoDates") }} />
       <nav className="grid grid-cols-4 gap-2" data-testid="home-services">
         {services.map((s) => (
