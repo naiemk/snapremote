@@ -1,17 +1,20 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, notificationsOutbox, orders, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, recipients, runMigrations, users,
+  productVariants, products, runMigrations, users,
 } from "@snapremote/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { GUEST_ROUTES } from "@snapremote/schemas";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
-import { seedBootstrapAdmin } from "../src/seed.js";
-import { claimGuestOrders } from "../src/auth/guest.js";
+import { deleteStaleGuests } from "../src/auth/guest.js";
+import { anonymise } from "../src/routes/account.js";
+import { toolVisible } from "../src/mcp.js";
+import { routeImpls as allRoutes } from "../src/routes/index.js";
 const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -80,7 +83,7 @@ describe.skipIf(!available)("guest checkout", () => {
     return q.json().quoteId as string;
   }
   const order = (h: Record<string, string>, quoteId: string, receiptEmail?: string) =>
-    call("POST", "/v1/orders", h, { quoteId, idempotencyKey: `idem-key-${++seq}-${Date.now()}`, ...(receiptEmail ? { receiptEmail } : {}) });
+    call("POST", "/v1/orders", h, { quoteId, idempotencyKey: `idem-key-${++seq}-${Date.now()}`, ...(receiptEmail ? { receiptEmail, buyerName: "Guest Buyer" } : {}) });
   /** A guest session that has placed and paid an order with the given receipt email. */
   async function paidGuestOrder(receiptEmail: string) {
     const h = await guest();
@@ -136,6 +139,9 @@ describe.skipIf(!available)("guest checkout", () => {
     const missing = await order(h, quoteId);
     expect(missing.statusCode).toBe(400);
     expect(missing.json().code).toBe("receipt_email_required");
+    // B2: a guest must give a buyer name
+    const noName = await call("POST", "/v1/orders", h, { quoteId, idempotencyKey: `idem-noname-${Date.now()}`, receiptEmail: "x@example.com" });
+    expect([noName.statusCode, noName.json().code]).toEqual([400, "buyer_name_required"]);
     expect((await order(h, quoteId, "not-an-email")).statusCode).toBe(400);
 
     const o = await order(h, quoteId, "Guest.Buyer@Example.com");
@@ -197,41 +203,121 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(a).toBeTruthy();
   });
 
-  it("other device: verified sign-in with the receipt email claims the guest's orders and recipients", async () => {
+  async function claimUrlOf(id: string) {
+    const [mail] = await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`));
+    return (mail!.payload as { claimUrl: string }).claimUrl.split("/claim/")[1]!;
+  }
+
+  it("M2: signing in elsewhere with the receipt email no longer auto-claims; a signed single-use token does", async () => {
     const { id } = await paidGuestOrder("elsewhere@example.com");
     const { cookie } = await otpSignIn("elsewhere@example.com");
+    expect((await call("GET", "/v1/orders", { cookie })).json().orders.map((x: Json) => x.id)).not.toContain(id);
+    const token = await claimUrlOf(id);
+    // a guest session cannot claim
+    const g = await guest();
+    const denied = await call("POST", "/v1/account/claim-guest-orders", g, { token });
+    expect([denied.statusCode, denied.json().code]).toEqual([403, "account_required"]);
+    const bad = await call("POST", "/v1/account/claim-guest-orders", { cookie }, { token: "x".repeat(40) });
+    expect(bad.statusCode).toBe(404);
+    const ok = await call("POST", "/v1/account/claim-guest-orders", { cookie }, { token });
+    expect([ok.statusCode, ok.json().claimed]).toEqual([200, 1]);
     expect((await call("GET", "/v1/orders", { cookie })).json().orders.map((x: Json) => x.id)).toContain(id);
-    const [o] = await db.select().from(orders).where(eq(orders.id, id));
     const [u] = await db.select().from(users).where(eq(users.email, "elsewhere@example.com"));
-    expect(o!.userId).toBe(u!.id);
-    expect((await db.select().from(recipients).where(eq(recipients.userId, u!.id))).length).toBeGreaterThan(0);
-    const [a] = await db.select().from(auditLog).where(and(eq(auditLog.action, "auth.guest_orders_claim"), eq(auditLog.actorId, u!.id)));
-    expect(a).toBeTruthy();
+    expect((await db.select().from(orders).where(eq(orders.id, id)))[0]!.userId).toBe(u!.id);
+    expect((await db.select().from(auditLog).where(and(eq(auditLog.action, "auth.guest_orders_claim"), eq(auditLog.actorId, u!.id)))).length).toBeGreaterThan(0);
+    // replay by the same account is a no-op; another account is refused
+    expect((await call("POST", "/v1/account/claim-guest-orders", { cookie }, { token })).json().claimed).toBe(0);
+    const other = await otpSignIn("someone-else@example.com");
+    expect((await call("POST", "/v1/account/claim-guest-orders", other, { token })).statusCode).toBe(410);
+    // L1: tracking tokens were rotated, so the mailed link no longer works
+    const mail = (await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`)))[0]!;
+    const tr = (mail.payload as { trackingUrl: string }).trackingUrl.split("/t/")[1]!;
+    expect((await app.inject({ url: `/v1/tracking/${tr}` })).statusCode).toBe(404);
   });
 
-  it("never claims from a non-anonymous owner, and never for staff or unverified users", async () => {
-    // an order owned by a real buyer whose receipt email is somebody else's address
-    const owner = await otpSignIn("owner@example.com");
-    await acceptPolicies(owner);
-    const o = await order(owner, await cartAndQuote(owner), "victim@example.com");
-    expect(o.statusCode).toBe(200);
-    await otpSignIn("victim@example.com");
-    const [row] = await db.select().from(orders).where(eq(orders.id, o.json().order.id));
-    const [ownerRow] = await db.select().from(users).where(eq(users.email, "owner@example.com"));
-    expect(row!.userId).toBe(ownerRow!.id);
+  it("M2: an expired token is refused", async () => {
+    const { id } = await paidGuestOrder("expired@example.com");
+    const token = await claimUrlOf(id);
+    await db.execute(sql`update guest_claim_tokens set expires_at = now() - interval '1 day' where receipt_email = 'expired@example.com'`);
+    const { cookie } = await otpSignIn("expired@example.com");
+    const r = await call("POST", "/v1/account/claim-guest-orders", { cookie }, { token });
+    expect([r.statusCode, r.json().code]).toEqual([410, "claim_link_expired"]);
+  });
 
-    // staff: a guest order whose receipt email is a staff address
-    expect(await seedBootstrapAdmin(db, "staff@example.com", "correct-horse-battery")).toBe("created");
-    const { id } = await paidGuestOrder("staff@example.com");
-    const [staff] = await db.select().from(users).where(eq(users.email, "staff@example.com"));
-    expect(await claimGuestOrders(db, staff!)).toBe(0);
-    expect((await db.select().from(orders).where(eq(orders.id, id)))[0]!.userId).not.toBe(staff!.id);
+  it("M3: linking a guest session moves only orders whose receipt email matches the new account", async () => {
+    const h = await guest();
+    await acceptPolicies(h);
+    const mine = await order(h, await cartAndQuote(h), "link-mine@example.com");
+    const theirs = await order(h, await cartAndQuote(h), "link-theirs@example.com");
+    expect([mine.statusCode, theirs.statusCode]).toEqual([200, 200]);
+    const { cookie } = await otpSignIn("link-mine@example.com", h.cookie);
+    const ids = (await call("GET", "/v1/orders", { cookie })).json().orders.map((x: Json) => x.id);
+    expect(ids).toContain(mine.json().order.id);
+    expect(ids).not.toContain(theirs.json().order.id);
+  });
 
-    // unverified buyer
-    const { id: id2 } = await paidGuestOrder("unverified@example.com");
-    const [nu] = await db.insert(users).values({ email: "unverified@example.com", name: "u", kind: "buyer", emailVerified: false } as never).returning();
-    expect(await claimGuestOrders(db, nu!)).toBe(0);
-    expect((await db.select().from(orders).where(eq(orders.id, id2)))[0]!.userId).not.toBe(nu!.id);
+  it("B1: guests cannot use the crypto or wallet rail; crypto routes are not guest routes", async () => {
+    const h = await guest();
+    await acceptPolicies(h);
+    const quoteId = await cartAndQuote(h);
+    for (const rail of ["crypto"]) {
+      const r = await call("POST", "/v1/orders", h, { quoteId, idempotencyKey: `idem-rail-${rail}-${Date.now()}`, receiptEmail: "rail@example.com", buyerName: "Rail Guest", rail });
+      expect([rail, r.statusCode, r.json().code]).toEqual([rail, 403, "account_required"]);
+    }
+    const o = await order(h, quoteId, "rail@example.com");
+    const pay = await call("POST", `/v1/orders/${o.json().order.id}/pay`, h, { rail: "crypto" });
+    expect([pay.statusCode, pay.json().code]).toEqual([403, "account_required"]);
+    expect(GUEST_ROUTES.has("get_crypto_invoice")).toBe(false);
+    expect(GUEST_ROUTES.has("simulate_crypto_payment")).toBe(false);
+  });
+
+  it("B2: the guest's buyer name is what gets screened and stored", async () => {
+    const { h } = await paidGuestOrder("named@example.com");
+    const who = (await call("GET", "/v1/whoami", h)).json();
+    const [u] = await db.select().from(users).where(eq(users.id, who.id));
+    expect(u!.name).toBe("Guest Buyer");
+  });
+
+  it("M1: a signed-in buyer's typed receiptEmail is ignored; one receipt address is limited to 5 orders an hour", async () => {
+    const h = await otpSignIn("ignore-typed@example.com");
+    await acceptPolicies(h);
+    const o = await order(h, await cartAndQuote(h), "someone-else@example.com");
+    expect(o.json().order.receiptEmail).toBe("ignore-typed@example.com");
+    const codes: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const g = await guest();
+      await acceptPolicies(g);
+      codes.push((await order(g, await cartAndQuote(g), "flood@example.com")).statusCode);
+    }
+    expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  it("M4/M5: stale order-less guests are deleted; erasing an account clears receipt emails and outbox rows", async () => {
+    const stale = await guest();
+    const sid = (await call("GET", "/v1/whoami", stale)).json().id as string;
+    const { h, id } = await paidGuestOrder("keepme@example.com");
+    const kid = (await call("GET", "/v1/whoami", h)).json().id as string;
+    await db.execute(sql`update users set created_at = now() - interval '40 days' where id in (${sid}::uuid, ${kid}::uuid)`);
+    expect(await deleteStaleGuests(db, 30)).toBeGreaterThanOrEqual(1);
+    expect(await db.select().from(users).where(eq(users.id, sid))).toHaveLength(0);
+    expect(await db.select().from(users).where(eq(users.id, kid))).toHaveLength(1);
+    const idx = await db.execute(sql`select 1 from pg_indexes where indexname = 'orders_receipt_email_idx'`);
+    expect(idx.rows).toHaveLength(1);
+    await anonymise(db, kid);
+    expect((await db.select().from(orders).where(eq(orders.id, id)))[0]!.receiptEmail).toBeNull();
+    const [mail] = await db.select().from(notificationsOutbox).where(eq(notificationsOutbox.dedupeKey, `order_confirmed:${id}`));
+    expect(mail!.toAddress).not.toBe("keepme@example.com");
+    expect(mail!.payload).toEqual({});
+  });
+
+  it("L4: MCP hides account-only tools from anonymous principals", () => {
+    const impls = allRoutes;
+    const anon = { type: "user", id: "x", email: null, scopes: [], anonymous: true } as never;
+    const real = { type: "user", id: "y", email: "a@b.c", scopes: [], anonymous: false } as never;
+    const wallet = impls.find((i) => i.def.name === "get_wallet" || i.def.scope === "self" && !GUEST_ROUTES.has(i.def.name ?? ""));
+    expect(wallet).toBeTruthy();
+    expect(toolVisible(wallet!, anon)).toBe(false);
+    expect(toolVisible(wallet!, real)).toBe(wallet!.mcp ? true : false);
   });
 
   it("anonymous sign-in is rate limited per IP (10 an hour)", async () => {

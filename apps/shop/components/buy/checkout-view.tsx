@@ -37,9 +37,10 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
   const t = createT(locale)
   const [guest, setGuest] = useState(false)
   const [receiptEmail, setReceiptEmail] = useState("")
+  const [buyerName, setBuyerName] = useState("")
   useEffect(() => { api.session().then((s) => setGuest(Boolean(s?.user?.isAnonymous)), () => {}) }, [])
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiptEmail.trim())
-  const guestBlocked = guest && !emailOk
+  const guestBlocked = guest && (!emailOk || buyerName.trim().length < 2)
   const router = useRouter()
   const [quote, setQuote] = useState<QuoteDto | null>(null)
   const [cart, setCart] = useState<CartDto | null>(null)
@@ -89,7 +90,7 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
       if (groups.length > 0) {
         try { await pa.accept() } catch { setErr(t("compliance.accept.error")); return }
       }
-      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: receiptEmail.trim().toLowerCase() } : {}), ...(rail ? { rail } : {}) })
+      let r = await api.createOrder({ quoteId: quote.quoteId, idempotencyKey: key.current.value, ...(guest ? { receiptEmail: receiptEmail.trim().toLowerCase(), buyerName: buyerName.trim() } : {}), ...(rail ? { rail } : {}) })
       if (r.order.complianceHold) { router.push(`/orders/${r.order.id}`); return }
       if (useWallet && wallet) {
         // Wallet first (same key on a retry replays); whatever is left goes through the normal rail on a fresh intent.
@@ -206,6 +207,10 @@ function Checkout({ locale, onSignIn }: { locale: Locale; onSignIn: () => void }
             {guest && (
               <div className="space-y-2 rounded-2xl border bg-white p-3 shadow" data-testid="guest-box">
                 <p className="text-sm font-semibold">{t("buy.guest.title")}</p>
+                <label className="block text-sm">
+                  {t("buy.guest.name")}
+                  <input className={`${field} mt-1`} type="text" autoComplete="name" required minLength={2} maxLength={100} value={buyerName} onChange={(e) => setBuyerName(e.target.value)} data-testid="buyer-name" />
+                </label>
                 <label className="block text-sm">
                   {t("buy.guest.email")}
                   <input className={`${field} mt-1`} type="email" inputMode="email" autoComplete="email" required value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} dir="ltr" data-testid="receipt-email" />

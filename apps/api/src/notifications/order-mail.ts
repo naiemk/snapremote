@@ -3,7 +3,13 @@ import { deliveries, orders, users } from "@snapremote/db";
 import type { EmailLocale } from "@snapremote/emails";
 import type { DbExec } from "../audit.js";
 import { hashTrackingToken, newTrackingToken } from "../orders/service.js";
+import { issueGuestClaimToken } from "../auth/guest.js";
+import { consumeWindow } from "../rate-limit.js";
+import type { Db } from "@snapremote/db";
 import { enqueueNotification } from "./enqueue.js";
+
+/** Guest receipt mails per receipt address per hour. */
+export const RECEIPT_MAILS_PER_HOUR = 5;
 
 const shopBase = () => (process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "");
 const LOCALES = ["en", "sv", "fa", "tr"];
@@ -53,6 +59,12 @@ export async function notifyOrderPaid(tx: DbExec, orderId: string): Promise<void
     await enqueueNotification(tx, { type: "order_confirmed", to: t.to, locale: t.locale, data: { name: t.name, orderRef: t.ref, total, orderUrl: `${shopBase()}/orders/${orderId}` }, dedupeKey: `order_confirmed:${orderId}` });
     return;
   }
+  if (!(await consumeWindow(tx as unknown as Db, `receipt-mail-send:${t.to.toLowerCase()}`, RECEIPT_MAILS_PER_HOUR, 3_600_000))) {
+    console.warn("receipt mail suppressed: rate limit", orderId);
+    return;
+  }
+  const [o] = await tx.select({ userId: orders.userId }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  const claimToken = await issueGuestClaimToken(tx, o!.userId, t.to);
   const [d] = await tx.select({ id: deliveries.id }).from(deliveries).where(eq(deliveries.orderId, orderId)).orderBy(asc(deliveries.createdAt)).limit(1);
   let trackingUrl = `${shopBase()}/orders`;
   if (d) {
@@ -60,5 +72,5 @@ export async function notifyOrderPaid(tx: DbExec, orderId: string): Promise<void
     await tx.update(deliveries).set({ trackingTokenHash: hashTrackingToken(token), updatedAt: new Date() }).where(and(eq(deliveries.id, d.id)));
     trackingUrl = `${shopBase()}/t/${token}`;
   }
-  await enqueueNotification(tx, { type: "order_confirmed_guest", to: t.to, locale: t.locale, data: { name: t.name, orderRef: t.ref, total, trackingUrl, signInUrl: `${shopBase()}/account` }, dedupeKey: `order_confirmed:${orderId}` });
+  await enqueueNotification(tx, { type: "order_confirmed_guest", to: t.to, locale: t.locale, data: { name: t.name, orderRef: t.ref, total, trackingUrl, signInUrl: `${shopBase()}/account`, claimUrl: `${shopBase()}/claim/${claimToken}` }, dedupeKey: `order_confirmed:${orderId}` });
 }

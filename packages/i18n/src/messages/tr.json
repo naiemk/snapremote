@@ -1270,5 +1270,12 @@
   "buy.guest.bannerTitle": "Siparişlerinizi saklamak için hesap oluşturun",
   "buy.guest.bannerBody": "Misafir olarak alışveriş yapıyorsunuz. E-posta veya Google ile giriş yapın, bu siparişler hesabınıza eklenir.",
   "buy.guest.bannerCta": "Hesap oluştur",
-  "buy.guest.error": "Misafir oturumu başlatılamadı. Tekrar deneyin."
+  "buy.guest.error": "Misafir oturumu başlatılamadı. Tekrar deneyin.",
+  "buy.guest.name": "Adınız",
+  "claim.title": "Misafir siparişlerinizi hesabınıza ekleyin",
+  "claim.body": "Giriş yapın; makbuz e-postanızdaki siparişler hesabınıza eklensin.",
+  "claim.done": "Tamam. {n} sipariş hesabınıza eklendi.",
+  "claim.none": "Eklenecek yeni bir şey yok. Bu siparişler zaten hesabınızda.",
+  "claim.error": "Bu bağlantı geçersiz, süresi dolmuş veya daha önce kullanılmış.",
+  "claim.view": "Siparişlerim"
 }

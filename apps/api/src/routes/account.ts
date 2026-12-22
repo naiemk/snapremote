@@ -1,4 +1,6 @@
+import type { Db } from "@snapremote/db";
 import {
+  claimGuestOrdersRoute,
   exportAccountRoute,
   getAccountRoute,
   listAccountDeletionsRoute,
@@ -14,9 +16,10 @@ import {
   payments, policyAcceptances, productRequests, proofsOfDelivery, pushSubscriptions, recipients, referralCodes, referrals,
   refunds, reviews, sessions, subscriptions, twoFactors, users, verifications, walletTopups, walletTransactions, wallets,
 } from "@snapremote/db";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
+import { claimGuestOrders } from "../auth/guest.js";
 import { ApiError } from "../errors.js";
 import { SETTLING_INVOICES } from "../payments/crypto-settle.js";
 import { INTENT_TTL_MS } from "../payments/service.js";
@@ -162,7 +165,7 @@ async function exportData(db: DbExec, uid: string) {
  * Erases the buyer's personal data in place. The users row and every order, payment, ledger and wallet row stay
  * (they are append-only or immutable) but no longer identify anyone.
  */
-async function anonymise(db: DbExec, uid: string): Promise<void> {
+export async function anonymise(db: DbExec, uid: string): Promise<void> {
   const now = new Date();
   const [u] = await db.select({ email: users.email, phone: users.phone }).from(users).where(eq(users.id, uid)).limit(1);
   if (u) {
@@ -196,6 +199,16 @@ async function anonymise(db: DbExec, uid: string): Promise<void> {
   }
   const oids = (await db.select({ id: orders.id }).from(orders).where(eq(orders.userId, uid))).map((o) => o.id);
   if (oids.length) {
+    // Guest checkout: receipt addresses are personal data too. Redact queued/sent mail to them, then null the column.
+    const receipts = (await db.select({ e: orders.receiptEmail }).from(orders).where(and(inArray(orders.id, oids), isNotNull(orders.receiptEmail)))).map((r) => r.e!.toLowerCase());
+    if (receipts.length) {
+      const list = sql.join([...new Set(receipts)].map((a) => sql`${a}`), sql`, `);
+      await db.update(notificationsOutbox).set({
+        toAddress: REDACTED, payload: {}, lastError: "account erased",
+        status: sql`case when ${notificationsOutbox.status} = 'pending' then 'failed'::outbox_status else ${notificationsOutbox.status} end`,
+      }).where(sql`lower(${notificationsOutbox.toAddress}) in (${list})`);
+      await db.update(orders).set({ receiptEmail: null }).where(inArray(orders.id, oids));
+    }
     await db.update(deliveries).set({ addressSnapshot: { redacted: true }, giftMessage: null, giftCard: null, updatedAt: now }).where(inArray(deliveries.orderId, oids));
     const dids = (await db.select({ id: deliveries.id }).from(deliveries).where(inArray(deliveries.orderId, oids))).map((d) => d.id);
     if (dids.length) {
@@ -247,6 +260,13 @@ export const accountRoutes: RouteImpl[] = [
   implement(exportAccountRoute, {
     tags: ["account"],
     handler: async ({ db, principal }) => exportData(db, buyerId(principal)),
+  }),
+
+  implement(claimGuestOrdersRoute, {
+    tags: ["account"],
+    handler: async ({ db, principal, input }) => claimGuestOrders(db as unknown as Db, { id: buyerId(principal) }, input.token),
+    // claimGuestOrders writes its own audit row in the moving transaction.
+    audit: { manual: true, action: "auth.guest_orders_claim", entityType: "user", entityId: () => null },
   }),
 
   implement(requestAccountDeletionRoute, {

@@ -725,6 +725,8 @@ export const orders = pgTable(
     uniqueIndex("orders_user_idem_uq").on(t.userId, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     index("orders_user_idx").on(t.userId, t.createdAt),
     index("orders_state_idx").on(t.state),
+    /** Guest checkout: per-receipt-address compliance sums and rate limits. */
+    index("orders_receipt_email_idx").on(sql`lower(${t.receiptEmail})`).where(sql`${t.receiptEmail} is not null`),
     unique("orders_id_currency_uq").on(t.id, t.currency),
     currencyChk("orders", t.currency),
     check("orders_amounts_chk", sql`${t.subtotalMinor} >= 0 and ${t.deliveryFeeMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.totalMinor} >= 0`),
@@ -1956,4 +1958,21 @@ export const rateLimitHits = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("rate_limit_hits_key_at_idx").on(t.key, t.at)],
+);
+
+/** Guest checkout: single-use claim links carried by the guest receipt mail. Only the SHA-256 of the token is stored. */
+export const guestClaimTokens = pgTable(
+  "guest_claim_tokens",
+  {
+    id: id(),
+    tokenHash: text("token_hash").notNull(),
+    /** The guest (anonymous) user whose orders the link moves, and the receipt address it was mailed to. */
+    guestUserId: uuid("guest_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    receiptEmail: text("receipt_email").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    usedBy: uuid("used_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("guest_claim_tokens_hash_uq").on(t.tokenHash), index("guest_claim_tokens_guest_idx").on(t.guestUserId)],
 );

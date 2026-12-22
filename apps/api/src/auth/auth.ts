@@ -6,7 +6,7 @@ import { accounts, authRateLimits, sessions, twoFactors, users, verifications, t
 import { eq, sql } from "drizzle-orm";
 import type { AuditEntry } from "../audit.js";
 import { consumeWindow } from "../rate-limit.js";
-import { claimGuestOrders, linkGuestAccount } from "./guest.js";
+import { linkGuestAccount } from "./guest.js";
 import type { EmailSender } from "./email.js";
 
 const AUDITED_PATHS: Record<string, string> = {
@@ -25,8 +25,7 @@ const AUDITED_PATHS: Record<string, string> = {
   "/sign-in/anonymous": "auth.sign_in",
 };
 
-/** Sign-ins that prove an email address: a guest's orders for that address are claimed on completion. */
-const CLAIM_PATHS = new Set(["/sign-in/email-otp", "/callback/:id", "/sign-in/social"]);
+export const GUEST_SESSION_DAYS = 7;
 /** Guest sessions per client IP per hour. */
 export const ANONYMOUS_SIGN_INS_PER_IP_HOUR = 10;
 
@@ -140,6 +139,16 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           },
         },
       },
+      session: {
+        create: {
+          // Guest sessions live 7 days (Better Auth has no per-user-type TTL setting): a guest is a throwaway identity.
+          before: async (session) => {
+            const [u] = await db.select({ anon: users.isAnonymous }).from(users).where(eq(users.id, String(session.userId))).limit(1);
+            if (!u?.anon) return;
+            return { data: { ...session, expiresAt: new Date(Date.now() + GUEST_SESSION_DAYS * 86_400_000) } };
+          },
+        },
+      },
       account: {
         create: {
           // Staff sign in with password + 2FA only: never link a social/OTP-less provider account to a staff user.
@@ -211,14 +220,6 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           const who = resetting.get(ctx.request ?? (ctx as never));
           if (who) await audit(who, "auth.password_reset", who.id);
           return;
-        }
-        if (CLAIM_PATHS.has(ctx.path) && ctx.context.newSession) {
-          const u = ctx.context.newSession.user as { id: string };
-          try {
-            await claimGuestOrders(db, u);
-          } catch (err) {
-            console.error("guest order claim failed", err);
-          }
         }
         const action = AUDITED_PATHS[ctx.path];
         if (!action) return;

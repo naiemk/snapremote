@@ -1,4 +1,5 @@
 import { PgBoss } from "pg-boss";
+import { deleteStaleGuests } from "./auth/guest.js";
 import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "@snapremote/db";
 import { sql } from "drizzle-orm";
@@ -25,6 +26,7 @@ export const CRYPTO_POLL_QUEUE = "crypto-invoice-poll";
 export const FIN_RECONCILE_QUEUE = "fin-reconcile";
 export const ORDER_EXPIRY_QUEUE = "order-expiry";
 export const RATE_LIMIT_PRUNE_QUEUE = "rate-limit-prune";
+export const GUEST_CLEANUP_QUEUE = "guest-cleanup";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
@@ -122,5 +124,12 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     await pruneRateLimitHits(db);
   });
   await boss.schedule(RATE_LIMIT_PRUNE_QUEUE, "7 * * * *");
+  // Guest checkout sessions that never placed an order are deleted after 30 days.
+  await boss.createQueue(GUEST_CLEANUP_QUEUE);
+  await boss.work(GUEST_CLEANUP_QUEUE, async () => {
+    const n = await deleteStaleGuests(db, 30);
+    if (n) log.info({ deleted: n }, "stale guest users deleted");
+  });
+  await boss.schedule(GUEST_CLEANUP_QUEUE, "23 3 * * *");
   return boss;
 }

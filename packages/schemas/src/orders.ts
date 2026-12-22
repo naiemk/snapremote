@@ -262,6 +262,8 @@ export const createOrderRoute = defineRoute({
     rail: paymentRailSchema.optional(),
     /** Email for the receipt and order updates. Required for a guest session; a signed-in buyer defaults to the account email. */
     receiptEmail: z.string().trim().toLowerCase().email().max(254).optional(),
+    /** The buyer's name. Required for a guest session (it is screened against sanctions lists); ignored for a signed-in buyer. */
+    buyerName: z.string().trim().min(2).max(100).optional(),
   }),
   output: z.object({ order: orderDtoSchema, payment: paymentStartSchema, replayed: z.boolean() }),
   scope: "self",

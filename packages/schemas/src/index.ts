@@ -110,7 +110,6 @@ export const GUEST_ROUTES: ReadonlySet<string> = new Set([
   "quote_checkout", "create_order", "pay_order", "capture_order_payment", "list_orders", "get_order", "cancel_order", "create_tracking_link",
   "create_care_issue", "list_my_care_issues", "get_my_care_issue", "reply_my_care_issue",
   "accept_policies", "list_my_policy_acceptances",
-  "get_crypto_invoice", "simulate_crypto_payment",
 ]);
 
 /** "public" needs no principal; "self" needs any authenticated principal; otherwise the scope must be held. */

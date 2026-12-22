@@ -41,6 +41,13 @@ function railOf(r: string | undefined): RailName | undefined {
   throw new ApiError(409, "rail_unavailable", `Payment method ${r} is not available yet`);
 }
 
+/** A guest session has no wallet and no crypto rail (a crypto payment needs an account to be reconciled and refunded). */
+function assertGuestRail(p: Principal | null, rails: ReturnType<typeof getRails>, rail: RailName | undefined): void {
+  if (!p?.anonymous) return;
+  const eff = rail ?? rails.defaultRail;
+  if (eff === "crypto" || (eff as string) === "wallet") throw new ApiError(403, "account_required", "Create an account to pay with this method");
+}
+
 function userId(p: Principal | null): string {
   if (!p || p.type !== "user") throw new ApiError(403, "forbidden", "Only buyer accounts can place orders");
   return p.id;
@@ -73,7 +80,10 @@ const maskPhone = (p: string | null) => (p ? `***${p.replace(/\D/g, "").slice(-4
 /** Buyer and recipient contact details; PII (name, email, phone, street) is masked without customers:read. */
 async function orderContact(db: DbExec, orderId: string, userIdOfOrder: string, full: boolean) {
   const c = db as unknown as Db;
-  const [u] = await c.select({ id: users.id, name: users.name, email: users.email }).from(users).where(eq(users.id, userIdOfOrder)).limit(1);
+  const [u0] = await c.select({ id: users.id, name: users.name, email: users.email, anon: users.isAnonymous }).from(users).where(eq(users.id, userIdOfOrder)).limit(1);
+  // A guest user's own email is a placeholder: staff contact the receipt address.
+  const [o] = await c.select({ receiptEmail: orders.receiptEmail }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  const u = { ...u0!, email: u0!.anon && o?.receiptEmail ? o.receiptEmail : u0!.email };
   const ds = await c.select().from(deliveries).where(eq(deliveries.orderId, orderId)).orderBy(deliveries.ref);
   type Snap = { recipient?: { name?: string; phone?: string }; address?: { fields?: Record<string, unknown> } };
   return {
@@ -109,9 +119,13 @@ export const orderRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
       // A guest has no real address on file: the receipt email is required. A signed-in buyer defaults to the account email.
+      // The typed address is only ever trusted for a guest; a signed-in buyer's mail always goes to the account email.
       if (principal!.anonymous && !input.receiptEmail) throw new ApiError(400, "receipt_email_required", "Enter an email address for your receipt");
-      const receiptEmail = input.receiptEmail ?? (principal!.email ? principal!.email.toLowerCase() : undefined);
-      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, receiptEmail, rail: resolveRail(getRails(), railOf(input.rail), principal!.email) });
+      if (principal!.anonymous && !input.buyerName) throw new ApiError(400, "buyer_name_required", "Enter your name");
+      const receiptEmail = principal!.anonymous ? input.receiptEmail : principal!.email ? principal!.email.toLowerCase() : undefined;
+      assertGuestRail(principal, getRails(), railOf(input.rail));
+      const rail = resolveRail(getRails(), railOf(input.rail), principal!.email);
+      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, receiptEmail, buyerName: principal!.anonymous ? input.buyerName : undefined, rail });
     },
     // createOrder writes its own `order.create` audit row in the creating transaction.
     audit: { manual: true, action: "order.create", entityType: "order", entityId: (_i, o) => o.order.id },
@@ -134,7 +148,9 @@ export const orderRoutes: RouteImpl[] = [
     tags: ["orders"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id, resolveRail(getRails(), railOf(input.rail), principal!.email));
+      assertGuestRail(principal, getRails(), railOf(input.rail));
+      const rail = resolveRail(getRails(), railOf(input.rail), principal!.email);
+      const payment = await payOrder(db as unknown as Db, getRails(), uid, input.id, rail);
       // The fake rail has no provider page: its "approval" is the shop's own return flow, which captures.
       if (payment.rail === "fake") payment.approvalUrl = `${(process.env.SHOP_BASE_URL ?? process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, "")}/checkout/return?order=${input.id}`;
       await recordAudit(db, { actor: principal, action: "order.pay_start", entityType: "order", entityId: input.id, after: { intentId: payment.intentId, rail: payment.rail } });
@@ -186,7 +202,7 @@ export const orderRoutes: RouteImpl[] = [
       if (input.userId) conds.push(eq(orders.userId, input.userId));
       if (input.buyer) {
         const q = `%${input.buyer.replace(/[\\%_]/g, "\\$&")}%`;
-        conds.push(sql`${orders.userId} in (select ${users.id} from ${users} where ${or(ilike(users.email, q), ilike(users.name, q))})`);
+        conds.push(sql`(${orders.userId} in (select ${users.id} from ${users} where ${or(ilike(users.email, q), ilike(users.name, q))}) or ${ilike(orders.receiptEmail, q)})`);
       }
       const dc: SQL[] = [eq(deliveries.orderId, orders.id)];
       if (input.deliveryFrom) dc.push(gte(deliveries.deliveryDate, input.deliveryFrom));

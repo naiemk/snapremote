@@ -284,7 +284,12 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
 
   if (toState === "paid" && order!.state !== "paid") {
     await releaseToFulfilment(tx, order!.id);
-    await notifyOrderPaid(tx, order!.id);
+    // A mail problem must never undo a capture: run it in a savepoint and only log a failure.
+    try {
+      await tx.transaction((sp) => notifyOrderPaid(sp as unknown as Tx, order!.id));
+    } catch (err) {
+      console.error("order paid notification failed", order!.id, err);
+    }
   }
   await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount, rail: a.rail }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });

@@ -79,9 +79,10 @@ export const api = {
   /** Acceptance is naturally idempotent (one row per user, kind and version), so no key is needed. */
   acceptPolicies: (b: { kinds: PolicyKind[]; versions?: Partial<Record<PolicyKind, string>> }) => call<{ accepted: unknown[] }>("POST", "/v1/policies/accept", b),
   quote: () => call<QuoteDto>("POST", "/v1/checkout/quote", {}),
-  createOrder: (b: { quoteId: string; idempotencyKey: string; receiptEmail?: string; rail?: "fake" | "paypal" }) =>
+  createOrder: (b: { quoteId: string; idempotencyKey: string; receiptEmail?: string; buyerName?: string; rail?: "fake" | "paypal" }) =>
     call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null }; replayed: boolean }>("POST", "/v1/orders", b),
   payOrder: (id: string) => call<{ order: OrderDto; payment: { intentId: string; rail: string; state: string; amountMinor: number; approvalUrl: string | null } }>("POST", `/v1/orders/${id}/pay`, { idempotencyKey: `pay-${id}-${crypto.randomUUID()}` }),
+  claimGuestOrders: (token: string) => call<{ claimed: number }>("POST", "/v1/account/claim-guest-orders", { token }),
   capture: (id: string) => call<{ order: OrderDto; pending: boolean }>("POST", `/v1/orders/${id}/capture`, {}),
   createIssue: (b: { orderId: string; deliveryId?: string; orderItemId?: string; category: string; message: string; attachments: string[] }) =>
     call<{ issue: BuyerCareIssue; replayed: boolean }>("POST", "/v1/care/issues", { ...b, idempotencyKey: crypto.randomUUID() }),

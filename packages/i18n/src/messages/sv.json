@@ -1270,5 +1270,12 @@
   "buy.guest.bannerTitle": "Skapa ett konto för att spara dina beställningar",
   "buy.guest.bannerBody": "Du handlar som gäst. Logga in med e-post eller Google så läggs de här beställningarna till ditt konto.",
   "buy.guest.bannerCta": "Skapa konto",
-  "buy.guest.error": "Vi kunde inte starta din gästsession. Försök igen."
+  "buy.guest.error": "Vi kunde inte starta din gästsession. Försök igen.",
+  "buy.guest.name": "Ditt namn",
+  "claim.title": "Lägg till dina gästbeställningar i ditt konto",
+  "claim.body": "Logga in så läggs beställningarna från ditt kvitto-mejl till ditt konto.",
+  "claim.done": "Klart. {n} beställningar lades till i ditt konto.",
+  "claim.none": "Inget nytt att lägga till. Beställningarna finns redan i ditt konto.",
+  "claim.error": "Länken är ogiltig, har gått ut eller har redan använts.",
+  "claim.view": "Visa mina beställningar"
 }

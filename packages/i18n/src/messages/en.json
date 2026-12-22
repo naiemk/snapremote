@@ -1270,5 +1270,12 @@
   "buy.guest.bannerTitle": "Create an account to keep your orders",
   "buy.guest.bannerBody": "You are shopping as a guest. Sign in with your email or Google and these orders join your account.",
   "buy.guest.bannerCta": "Create an account",
-  "buy.guest.error": "We could not start your guest session. Try again."
+  "buy.guest.error": "We could not start your guest session. Try again.",
+  "buy.guest.name": "Your name",
+  "claim.title": "Add your guest orders to your account",
+  "claim.body": "Sign in, then these orders from your receipt email join your account.",
+  "claim.done": "Done. {n} orders were added to your account.",
+  "claim.none": "Nothing new to add. These orders are already on your account.",
+  "claim.error": "This link is not valid, has expired or was already used.",
+  "claim.view": "View my orders"
 }
