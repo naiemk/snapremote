@@ -19,8 +19,8 @@ import {
   type RecipientDto,
   type ServiceCheck,
 } from "@snapremote/schemas";
-import { addresses, countries, recipients } from "@snapremote/db";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { addresses, cartDeliveries, carts, countries, recipients } from "@snapremote/db";
+import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -44,6 +44,12 @@ function userId(p: Principal | null): string {
 
 export async function enabledCountries(db: DbExec): Promise<Set<string>> {
   return new Set((await db.select({ code: countries.code }).from(countries).where(eq(countries.enabled, true))).map((c) => c.code));
+}
+
+/** An archived recipient or address must not stay on an open-cart delivery: the quote then says delivery_incomplete, not 404. */
+async function clearOpenCartTargets(db: DbExec, uid: string, match: SQL, set: { recipientId?: null; addressId?: null }): Promise<void> {
+  const mine = db.select({ id: carts.id }).from(carts).where(and(eq(carts.userId, uid), eq(carts.status, "open")));
+  await db.update(cartDeliveries).set(set).where(and(match, inArray(cartDeliveries.cartId, mine)));
 }
 
 export async function assertEnabled(db: DbExec, code: string): Promise<void> {
@@ -212,6 +218,7 @@ export const recipientRoutes: RouteImpl[] = [
       const now = new Date();
       await db.update(addresses).set({ archivedAt: now, confirmTokenHash: null, confirmTokenExpiresAt: null }).where(and(eq(addresses.recipientId, r.id), isNull(addresses.archivedAt)));
       await db.update(recipients).set({ archivedAt: now }).where(eq(recipients.id, r.id));
+      await clearOpenCartTargets(db, r.userId, eq(cartDeliveries.recipientId, r.id), { recipientId: null, addressId: null });
       return { id: r.id, archived: true as const };
     },
     audit: recAudit("recipient.archive"),
@@ -274,6 +281,7 @@ export const recipientRoutes: RouteImpl[] = [
       const a = await ownAddress(db, userId(principal), input.id);
       await assertEnabled(db, a.countryCode);
       await db.update(addresses).set({ archivedAt: new Date(), confirmTokenHash: null, confirmTokenExpiresAt: null }).where(eq(addresses.id, a.id));
+      await clearOpenCartTargets(db, userId(principal), eq(cartDeliveries.addressId, a.id), { addressId: null });
       return { id: a.id, archived: true as const };
     },
     audit: { action: "address.archive", entityType: "address", entityId: (_i, o) => o.id },

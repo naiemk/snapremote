@@ -1,4 +1,5 @@
-import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck, PolicyKind, PolicyVersionDto, AccountProfile, AccountExport, DeletionRequestDto } from "@snapremote/schemas"
+import type { NotificationPreference, NotificationPreferences, ReviewDto, ReviewPromptDto, MyReferralDto, WalletDto, WalletTransactionDto, SubscriptionDto, BuyerCareIssue, CareIssue, CartDto, OrderDto, QuoteDto, RecipientDto, ServiceCheck, PolicyKind, PolicyVersionDto, AccountProfile, AccountExport, DeletionRequestDto, CityDto } from "@snapremote/schemas"
+import type { DeliveryCountry } from "@snapremote/schemas/addresses"
 
 import { unsubscribeBrowser } from "./push"
 
@@ -68,7 +69,8 @@ export const api = {
     return call<unknown>("POST", "/v1/auth/sign-out", {})
   },
   getCart: () => call<CartDto>("GET", "/v1/cart"),
-  addDelivery: (b: { recipientId: string; addressId: string; deliveryDate: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
+  setCartCountry: (countryCode: DeliveryCountry) => call<CartDto>("PUT", "/v1/cart/country", { countryCode }),
+  addDelivery: (b: { countryCode?: DeliveryCountry; recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
   updateDelivery: (id: string, b: DeliveryEdit) => call<CartDto>("PATCH", `/v1/cart/deliveries/${id}`, b),
   removeDelivery: (id: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${id}`),
   addItem: (deliveryId: string, b: { variantId: string; qty: number }) => call<CartDto>("POST", `/v1/cart/deliveries/${deliveryId}/items`, b),
@@ -122,6 +124,7 @@ export const api = {
   createAddress: (rid: string, b: AddressPayload) => call<{ id: string }>("POST", `/v1/recipients/${rid}/addresses`, b),
   updateAddress: (id: string, b: Partial<AddressPayload>) => call<{ id: string }>("PATCH", `/v1/addresses/${id}`, b),
   deleteAddress: (id: string) => call<unknown>("DELETE", `/v1/addresses/${id}`),
+  listCities: (countryCode: DeliveryCountry) => call<{ cities: CityDto[] }>("GET", `/v1/cities?countryCode=${countryCode}`),
   serviceArea: (id: string) => call<ServiceCheck>("GET", `/v1/addresses/${id}/service-area`),
   getAccount: () => call<AccountProfile>("GET", "/v1/account"),
   updateAccount: (b: { name?: string; locale?: "en" | "sv" | "fa" | "tr"; phone?: string | null; marketingConsent?: boolean }) => call<AccountProfile>("PATCH", "/v1/account", b),

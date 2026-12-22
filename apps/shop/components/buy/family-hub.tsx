@@ -23,6 +23,7 @@ export function FamilyHub({ locale }: { locale: Locale }) {
 const TILES: { href: string; icon: string; key: MessageKey; testId: string }[] = [
   { href: "/account/subscriptions", icon: "🔁", key: "buy.subs.title", testId: "tile-subscriptions" },
   { href: "/orders", icon: "🧾", key: "shop.acct.tile.orders", testId: "tile-orders" },
+  { href: "/account/addresses", icon: "📍", key: "shop.acct.tile.addresses", testId: "tile-addresses" },
   { href: "/account/wallet", icon: "👛", key: "buy.wallet.link", testId: "tile-wallet" },
   { href: "/account/issues", icon: "💬", key: "shop.acct.tile.support", testId: "tile-support" },
 ]

@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { nextDateFor, type CartDto, type RecipientDto, type ServiceCheck } from "@snapremote/schemas"
+import { useEffect, useRef, useState } from "react"
+import { nextDateFor, type CartDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type DeliveryEdit, type SubRule } from "../../lib/api"
@@ -24,36 +24,20 @@ export function CartView({ locale }: { locale: Locale }) {
 function Cart({ locale }: { locale: Locale }) {
   const t = createT(locale)
   const [cart, setCart] = useState<CartDto | null>(null)
-  const [recipients, setRecipients] = useState<RecipientDto[]>([])
-  const [checks, setChecks] = useState<Record<string, ServiceCheck>>({})
   const [err, setErr] = useState(false)
   const [noSession, setNoSession] = useState(false)
-
-  const loadChecks = useCallback((c: CartDto, rs: RecipientDto[]) => {
-    for (const d of c.deliveries) {
-      if (!d.addressId) continue
-      const id = d.addressId
-      if (rs.some((r) => r.addresses.some((a) => a.id === id)))
-        api.serviceArea(id).then((s) => setChecks((p) => ({ ...p, [id]: s })), () => undefined)
-    }
-  }, [])
 
   useEffect(() => {
     api.session().then((s) => !s?.user, () => false).then((none) => {
       if (none) return setNoSession(true)
-      return Promise.all([api.getCart(), api.listRecipients()]).then(
-      ([c, r]) => { setCart(c); setRecipients(r.recipients); loadChecks(c, r.recipients) },
-      () => setErr(true),
-      )
+      return api.getCart().then(setCart, () => setErr(true))
     })
-  }, [loadChecks])
+  }, [])
 
   async function run(fn: () => Promise<CartDto>) {
     setErr(false)
     try {
-      const c = await fn()
-      setCart(c)
-      loadChecks(c, recipients)
+      setCart(await fn())
     } catch (e) {
       setErr(true)
       if (e instanceof ApiFail && e.status === 401) location.reload()
@@ -68,63 +52,15 @@ function Cart({ locale }: { locale: Locale }) {
     </div>
   )
   if (!cart) return noSession ? empty : err ? <p className={errorText}>{t("buy.cart.error")}</p> : <p className="text-sm text-ink-600">{t("common.loading")}</p>
-  if (cart.deliveries.length === 0) return empty
+  if (cart.deliveries.every((d) => d.items.length === 0 && !d.package)) return empty
   return (
     <div className="space-y-4" data-testid="cart">
       {err && <p className={errorText} role="alert">{t("buy.cart.error")}</p>}
-      {cart.deliveries.map((d, i) => {
-        const rec = recipients.find((r) => r.id === d.recipientId)
-        const dates = d.addressId && checks[d.addressId] ? checks[d.addressId]!.orderableDates : []
-        const dateOptions = d.deliveryDate && !dates.includes(d.deliveryDate) ? [d.deliveryDate, ...dates] : dates
-        const windows = d.addressId && checks[d.addressId] ? checks[d.addressId]!.deliveryWindows : []
+      {cart.deliveries.map((d) => {
         const edit = (b: DeliveryEdit) => run(() => api.updateDelivery(d.id, b))
-        // A window belongs to one service area: after a recipient/address change, re-pick from the new address.
-        const editAddress = async (b: DeliveryEdit) => {
-          const aid = b.addressId
-          const w = aid ? (await api.serviceArea(aid).catch(() => null))?.deliveryWindows[0]?.id ?? null : null
-          return edit({ ...b, windowId: w })
-        }
         return (
           <Card key={d.id}>
             <CardContent className="space-y-3 py-4" data-testid="cart-delivery">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold">{t("buy.cart.delivery", { n: i + 1 })}</h2>
-                <button className="text-xs text-red-700 underline" onClick={() => run(() => api.removeDelivery(d.id))}>{t("buy.cart.removeDelivery")}</button>
-              </div>
-              <label className="block text-sm">
-                {t("buy.cart.recipient")}
-                <select className={field} value={d.recipientId ?? ""} onChange={(e) => {
-                  const r = recipients.find((x) => x.id === e.target.value)
-                  if (r?.addresses[0]) void editAddress({ recipientId: r.id, addressId: r.addresses[0].id })
-                }}>
-                  {recipients.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
-              </label>
-              {rec && rec.addresses.length > 1 && (
-                <label className="block text-sm">
-                  {t("buy.cart.address")}
-                  <select className={field} value={d.addressId ?? ""} onChange={(e) => void editAddress({ addressId: e.target.value })}>
-                    {rec.addresses.map((a) => <option key={a.id} value={a.id}>{Object.values(a.fields).filter(Boolean).slice(0, 3).join(", ")}</option>)}
-                  </select>
-                </label>
-              )}
-              <label className="block text-sm">
-                {t("buy.cart.date")}
-                <select className={field} value={d.deliveryDate ?? ""} onChange={(e) => void edit({ deliveryDate: e.target.value })} data-testid="delivery-date">
-                  {dateOptions.map((x) => <option key={x} value={x}>{new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${x}T00:00:00Z`))}</option>)}
-                </select>
-                {dateOptions.length === 0 && <span className="text-xs text-ink-600">{t("buy.cart.noDates")}</span>}
-              </label>
-              {windows.length > 0 && (
-                <label className="block text-sm">
-                  {t("buy.cart.window")}
-                  <select className={field} value={d.windowId ?? ""} onChange={(e) => void edit({ windowId: e.target.value })} data-testid="delivery-window">
-                    {!d.windowId && <option value="" disabled />}
-                    {windows.map((w) => <option key={w.id} value={w.id}>{w.label} ({w.startsAt.slice(0, 5)}-{w.endsAt.slice(0, 5)})</option>)}
-                  </select>
-                <span className="mt-1 block text-xs text-ink-600" data-testid="window-note">{t("buy.cart.windowNote")}</span>
-                </label>
-              )}
               <GiftBox key={`${d.giftMessage ?? ""}|${d.giftCard ?? ""}|${d.hidePrices}`} delivery={d} t={t} onSave={edit} />
               {d.package && (
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-brand-50 p-3 text-sm" data-testid="cart-package">
@@ -151,13 +87,6 @@ function Cart({ locale }: { locale: Locale }) {
                   </li>
                 ))}
               </ul>
-              <label className="block text-sm">
-                {t("buy.sub.title")}
-                <select className={field} value={d.substitutionRule} onChange={(e) => void edit({ substitutionRule: e.target.value as SubRule })}>
-                  {SUB_RULES.map((r) => <option key={r} value={r}>{t(`buy.sub.${r}` as MessageKey)}</option>)}
-                </select>
-              </label>
-              <SubscribeBox delivery={d} locale={locale} />
               <p className="text-end text-sm font-medium">{t("buy.cart.subtotal")}: {formatMinor(d.subtotalMinor, cart.currency, locale)}</p>
             </CardContent>
           </Card>
@@ -209,7 +138,7 @@ type Cadence = "weekly" | "biweekly" | "monthly"
 const CADENCES: Cadence[] = ["weekly", "biweekly", "monthly"]
 
 /** Turns one cart delivery into a recurring order; the basket stays in the cart for a one-off purchase. */
-function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"][number]; locale: Locale }) {
+export function SubscribeBox({ delivery: d, locale }: { delivery: CartDto["deliveries"][number]; locale: Locale }) {
   const t = createT(locale)
   const [cadence, setCadence] = useState<Cadence>("weekly")
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle")

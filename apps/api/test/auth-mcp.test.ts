@@ -363,7 +363,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "browse_categories", "browse_content_page", "browse_content_pages", "browse_product", "browse_products",
           "check_address_service_area", "create_address", "create_address_confirm_link", "create_recipient", "delete_address", "delete_recipient",
           "get_recipient", "list_countries", "list_recipients", "update_address", "update_recipient", "whoami",
-          "get_cart", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery", "add_cart_item", "update_cart_item", "remove_cart_item",
+          "get_cart", "set_cart_country", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery", "add_cart_item", "update_cart_item", "remove_cart_item",
           "quote_checkout", "create_order", "pay_order", "capture_order_payment", "list_orders", "get_order", "cancel_order", "create_tracking_link", "get_tracking",
           "create_care_issue", "list_my_care_issues", "get_my_care_issue", "reply_my_care_issue",
           "create_subscription", "list_subscriptions", "get_subscription", "update_subscription", "skip_next_subscription_cycle",
@@ -376,6 +376,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
           "search_products", "popular_searches", "request_product",
           "list_policies", "accept_policies", "list_my_policy_acceptances",
           "get_account", "update_account", "export_account_data", "request_account_deletion", "claim_guest_orders",
+          "list_cities",
         ].sort(),
       );
       for (const hidden of ["set_card_rail_kill_switch", "set_country_payment_rails", "get_payment_rail_settings", "simulate_crypto_payment"]) expect(names).not.toContain(hidden);

@@ -105,7 +105,7 @@ export const GUEST_ROUTES: ReadonlySet<string> = new Set([
   "whoami",
   "list_recipients", "create_recipient", "get_recipient", "update_recipient", "delete_recipient",
   "create_address", "update_address", "delete_address", "check_address_service_area", "create_address_confirm_link",
-  "get_cart", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery",
+  "get_cart", "set_cart_country", "add_cart_delivery", "update_cart_delivery", "remove_cart_delivery",
   "add_cart_item", "update_cart_item", "remove_cart_item", "add_cart_package", "remove_cart_package",
   "quote_checkout", "create_order", "pay_order", "capture_order_payment", "list_orders", "get_order", "cancel_order", "create_tracking_link",
   "create_care_issue", "list_my_care_issues", "get_my_care_issue", "reply_my_care_issue",
@@ -256,6 +256,7 @@ export * from "./cfo.js";
 export * from "./addresses.js";
 export * from "./recipients.js";
 export * from "./areas.js";
+export * from "./cities.js";
 export * from "./catalog.js";
 export * from "./orders.js";
 export * from "./staff.js";

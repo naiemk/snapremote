@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  apiTokens, createDb, deliveryWindows, media, priceLists, prices, productCountries, productTranslations,
+  apiTokens, countries, createDb, deliveryWindows, media, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
@@ -204,6 +204,19 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     expect(sv.contents).toMatchObject({ retailMinor: 4000, savingMinor: 800, whatChanges: "New: tomatoes" }); // sv falls back to en
     expect(sv.contents.items).toHaveLength(2);
     expect((await call("GET", "/v1/packages/browse-me?country=SE&locale=en", {})).statusCode).toBe(404);
+  });
+
+  it("add_cart_package with no address checks availability against the cart country", async () => {
+    const { planId } = await mkPlan("us-only-pkg", 3200, [{ variantId: a, qty: 2 }], { publishVersion: false });
+    await call("POST", `/v1/admin/packages/${planId}/publish`, opsAdmin, {});
+    const { cookie } = await signIn(`pbuyer${++seq}@example.com`);
+    const h = { cookie };
+    await db.update(countries).set({ enabled: true }).where(eq(countries.code, "SE"));
+    const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "SE" });
+    expect(added.json(), JSON.stringify(added.json())).toMatchObject({ countryCode: "SE" });
+    const r = await call("PUT", `/v1/cart/deliveries/${added.json().deliveries[0].id}/package`, h, { packagePlanId: planId });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().code).toBe("package_unavailable");
   });
 
   it("a package order: price, discount, free delivery, add-on, checkout, payment, delivery and a balanced ledger", async () => {

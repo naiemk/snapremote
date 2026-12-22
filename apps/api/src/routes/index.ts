@@ -19,7 +19,7 @@ import { ledgerRouteImpls } from "./ledger.js";
 import { cfoRouteImpls } from "./cfo.js";
 import { paymentRouteImpls } from "./payments.js";
 import { catalogRouteImpls } from "./catalog.js";
-import { areaRoutes } from "./areas.js";
+import { areaRoutes, cityRoutes } from "./areas.js";
 import { recipientRoutes } from "./recipients.js";
 import { cartRoutes } from "./cart.js";
 import { packageRoutes } from "./packages.js";
@@ -158,6 +158,7 @@ export const routeImpls: RouteImpl[] = [
   ...cfoRouteImpls,
   ...recipientRoutes, ...cartRoutes, ...orderRoutes, ...fulfillmentRoutes,
   ...areaRoutes,
+  ...cityRoutes,
   ...staffRoutes,
   ...careRoutes,
   ...walletRouteImpls,

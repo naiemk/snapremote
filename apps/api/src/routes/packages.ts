@@ -201,12 +201,13 @@ export const packageRoutes: RouteImpl[] = [
       const { d, cart } = await ownOpenDelivery(db, uid, input.id);
       const [plan] = await db.select().from(packagePlans).where(eq(packagePlans.id, input.packagePlanId)).limit(1);
       if (!plan || plan.status !== "published" || plan.archivedAt) throw new ApiError(404, "not_found", "Package not found");
-      if (d.addressId) {
-        const [a] = await db.select({ c: addresses.countryCode }).from(addresses).where(eq(addresses.id, d.addressId)).limit(1);
-        const [price] = a ? await db.select().from(packagePlanPrices).where(and(eq(packagePlanPrices.planId, plan.id), eq(packagePlanPrices.countryCode, a.c))).limit(1) : [];
+      const [a] = d.addressId ? await db.select({ c: addresses.countryCode }).from(addresses).where(eq(addresses.id, d.addressId)).limit(1) : [];
+      const country = a?.c ?? cart.countryCode;
+      if (country) {
+        const [price] = await db.select().from(packagePlanPrices).where(and(eq(packagePlanPrices.planId, plan.id), eq(packagePlanPrices.countryCode, country))).limit(1);
         if (!price) throw new ApiError(409, "package_unavailable", "This package is not available in the delivery country");
-        if (!(d.deliveryDate && (await resolveVersion(db, plan.id, d.deliveryDate)))) throw new ApiError(409, "package_unavailable", "This package has no menu for the delivery date");
       }
+      if (d.addressId && !(d.deliveryDate && (await resolveVersion(db, plan.id, d.deliveryDate)))) throw new ApiError(409, "package_unavailable", "This package has no menu for the delivery date");
       await db.update(cartDeliveries).set({ packagePlanId: plan.id }).where(eq(cartDeliveries.id, d.id));
       await bumpCart(db, cart.id);
       return cartDto(db, uid);

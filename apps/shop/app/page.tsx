@@ -2,7 +2,6 @@ import Link from "next/link"
 import { cn } from "@snapremote/ui"
 import { BannerCarousel, type Banner } from "../components/hm/banner-carousel"
 import { Rail } from "../components/hm/rail"
-import { SlotToggle } from "../components/hm/slot-toggle"
 import { ProductCard } from "../components/product-card"
 import { TrustStrip } from "../components/trust-strip"
 import { getCountry, listCategories, listPackages, listProducts, type CatalogProduct } from "../lib/catalog"
@@ -52,7 +51,6 @@ export default async function Home() {
   return (
     <div className="space-y-6">
       <h1 className="sr-only">{t("shop.home.title")}</h1>
-      <SlotToggle locale={locale} labels={{ next: t("shop.hm.slotNext"), pick: t("shop.hm.slotPick"), none: t("shop.hm.slotNoDates") }} />
       <nav className="grid grid-cols-4 gap-2" data-testid="home-services">
         {services.map((s) => (
           <Link key={s.label} href={s.href} className="flex flex-col items-center gap-1.5 text-center text-xs font-medium text-ink-900">

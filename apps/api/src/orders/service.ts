@@ -24,7 +24,7 @@ import {
 } from "@snapremote/db";
 import { assertCheckoutCompliance, assertPoliciesAccepted, screenOrder } from "../compliance/service.js";
 import type { CartDto, GiftCard, OrderDto, QuoteDto } from "@snapremote/schemas";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit, type DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -43,10 +43,22 @@ export const newTrackingToken = () => randomBytes(24).toString("base64url");
 const CURRENCY = "USD";
 
 // ---- cart ----------------------------------------------------------------------------------------------------
-export async function openCart(db: DbExec, uid: string, create: boolean) {
+export async function openCart(db: DbExec, uid: string, create: boolean, countryCode: string | null = null) {
   const [c] = await db.select().from(carts).where(and(eq(carts.userId, uid), eq(carts.status, "open"))).orderBy(desc(carts.createdAt)).limit(1);
+  if (c && !c.countryCode && countryCode) {
+    // Fill a missing country only while no delivery has an address; otherwise it is the address country.
+    const [addr] = await db
+      .select({ cc: addresses.countryCode })
+      .from(cartDeliveries)
+      .innerJoin(addresses, eq(addresses.id, cartDeliveries.addressId))
+      .where(eq(cartDeliveries.cartId, c.id))
+      .limit(1);
+    const cc = addr?.cc ?? countryCode;
+    await db.update(carts).set({ countryCode: cc }).where(and(eq(carts.id, c.id), isNull(carts.countryCode)));
+    return { ...c, countryCode: cc };
+  }
   if (c || !create) return c ?? null;
-  const [row] = await db.insert(carts).values({ userId: uid, currency: CURRENCY }).returning();
+  const [row] = await db.insert(carts).values({ userId: uid, currency: CURRENCY, countryCode }).returning();
   return row!;
 }
 
@@ -56,13 +68,14 @@ export async function bumpCart(db: DbExec, cartId: string): Promise<void> {
 
 export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
   const cart = await openCart(db, uid, false);
-  if (!cart) return { id: null, version: 0, currency: CURRENCY, deliveries: [], subtotalMinor: 0 };
+  if (!cart) return { id: null, version: 0, currency: CURRENCY, countryCode: null, deliveries: [], subtotalMinor: 0 };
   const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
   const items = ds.length ? await db.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).orderBy(asc(cartItems.id)) : [];
   const addrs = ds.some((d) => d.addressId) ? await db.select().from(addresses).where(inArray(addresses.id, ds.flatMap((d) => (d.addressId ? [d.addressId] : [])))) : [];
   const vs = items.length ? await db.select({ id: productVariants.id, sku: productVariants.sku }).from(productVariants).where(inArray(productVariants.id, items.map((i) => i.variantId))) : [];
   const sku = new Map(vs.map((v) => [v.id, v.sku]));
-  const country = (d: (typeof ds)[number]) => addrs.find((a) => a.id === d.addressId)?.countryCode ?? null;
+  // Prices come from the address country, or the shop country the cart was started in while no address is chosen yet.
+  const country = (d: (typeof ds)[number]) => addrs.find((a) => a.id === d.addressId)?.countryCode ?? cart.countryCode ?? null;
   const priced = new Map<string, Awaited<ReturnType<typeof priceVariants>>>();
   for (const d of ds) {
     const cc = country(d);
@@ -85,7 +98,7 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
     total += subtotal;
     out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, giftCard: (d.giftCard as GiftCard | null), hidePrices: d.hidePrices, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
   }
-  return { id: cart.id, version: cart.version, currency: cart.currency, deliveries: out, subtotalMinor: total };
+  return { id: cart.id, version: cart.version, currency: cart.currency, countryCode: (cart.countryCode as CartDto["countryCode"]) ?? null, deliveries: out, subtotalMinor: total };
 }
 
 async function cartPackageBlock(db: DbExec, planId: string, country: string | null, date: string | null): Promise<NonNullable<CartDto["deliveries"][number]["package"]>> {
@@ -115,6 +128,10 @@ export const QUOTE_TERMS = [
 ];
 
 /** Re-validates the whole cart and prices it. Throws 409 with a specific code for anything that is no longer true. */
+function assertCartCountry(cart: { countryCode: string | null }, country: string): void {
+  if (cart.countryCode && cart.countryCode !== country) throw new ApiError(409, "country_mismatch", `A delivery address is in ${country} but your basket is for ${cart.countryCode}`);
+}
+
 export async function buildQuote(db: DbExec, uid: string, cartId?: string): Promise<{ cart: typeof carts.$inferSelect; body: QuoteBody }> {
   // cartId is for trusted internal callers only (subscription cycles use a dedicated cart that is not the buyer's open cart).
   // A cart must belong to the caller (or be a user-less system cart): another buyer's cart id is treated as no cart.
@@ -132,6 +149,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
   let discount = 0;
   for (const d of ds) {
     const target = await validateDeliveryTarget(db, uid, d);
+    assertCartCountry(cart, target.countryCode);
     const mine = items.filter((i) => i.cartDeliveryId === d.id);
     if (!mine.length && !d.packagePlanId) throw new ApiError(409, "cart_incomplete", "Every delivery needs at least one item");
     const priced = await priceVariants(db, target.countryCode, mine.map((i) => i.variantId));
@@ -289,6 +307,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
     n += 1;
     const cd = cds.find((c) => c.id === qd.cartDeliveryId)!;
     const target = await validateDeliveryTarget(tx, a.uid, cd);
+    assertCartCountry(cart, target.countryCode);
     const [d] = await tx
       .insert(deliveries)
       .values({
