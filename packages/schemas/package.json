@@ -13,6 +13,10 @@
     "./addresses": {
       "types": "./dist/addresses.d.ts",
       "default": "./dist/addresses.js"
+    },
+    "./cities": {
+      "types": "./dist/cities.d.ts",
+      "default": "./dist/cities.js"
     }
   },
   "files": [

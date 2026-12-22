@@ -11,12 +11,12 @@ export type PickerLabels = { deliverTo: string; choose: string; manage: string; 
  * Header "Deliver to": an optional shortcut to pick among saved addresses (preselected at checkout).
  * It never blocks adding to the basket, and with no saved address it just links to the address page.
  */
-export function DeliveryPicker({ labels }: { labels: PickerLabels }) {
+export function DeliveryPicker({ labels, locale }: { labels: PickerLabels; locale?: string }) {
   const recipients = useStore((s) => s.recipients) ?? []
   const addressId = useStore((s) => s.addressId)
   const country = useStore((s) => s.country)
   const [open, setOpen] = useState(false)
-  const all = recipients.flatMap((r) => r.addresses.filter((a) => !country || a.countryCode === country).map((a) => ({ id: a.id, name: r.name, place: placeOf(a) })))
+  const all = recipients.flatMap((r) => r.addresses.filter((a) => !country || a.countryCode === country).map((a) => ({ id: a.id, name: r.name, place: placeOf(a, locale) })))
   const current = all.find((a) => a.id === addressId)
   return (
     <div className="relative">

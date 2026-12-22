@@ -6,7 +6,7 @@ import type { RecipientDto } from "@snapremote/schemas"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { api } from "../../lib/api"
-import { placeOf, refreshRecipients } from "../../lib/cart-store"
+import { placeOf, refreshRecipients, sep } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 import { errorText } from "./styles"
 
@@ -41,7 +41,7 @@ function List({ locale }: { locale: Locale }) {
             <Card>
               <CardContent className="space-y-2 py-3" data-testid="address-card">
                 <span className="block font-semibold">{r.name}</span>
-                <span className="block text-sm text-ink-600">{[t(`country.${a.countryCode}`), placeOf(a)].filter(Boolean).join(", ")}</span>
+                <span className="block text-sm text-ink-600">{[t(`country.${a.countryCode}`), placeOf(a, locale)].filter(Boolean).join(sep(locale))}</span>
                 <button type="button" className="text-sm text-red-700 underline" onClick={() => void remove(a.id)} data-testid="address-delete">{t("shop.addr.delete")}</button>
               </CardContent>
             </Card>
