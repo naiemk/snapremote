@@ -43,6 +43,7 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
 
   useEffect(() => {
     setCity(null)
+    setDraft({ fields: {}, pin: null })
     api.listCities(country).then((r) => setCities(r.cities), () => setCities([]))
     const d = loadDetails()
     setName((n) => n || d.name)

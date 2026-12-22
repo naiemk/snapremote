@@ -234,6 +234,11 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     expect(cart.json().countryCode).toBe("US");
     expect(cart.json().deliveries).toHaveLength(1);
     expect(cart.json().deliveries[0].package).not.toBeNull();
+    // Lenient path (add_delivery with a country) must not delete the package-only delivery either
+    const lenient = await call("POST", "/v1/cart/deliveries", h, { countryCode: "SE" });
+    expect(lenient.statusCode).toBe(200);
+    expect(lenient.json().countryCode).toBe("US");
+    expect(lenient.json().deliveries.some((x: { id: string }) => x.id === cd)).toBe(true);
   });
 
   it("a package order: price, discount, free delivery, add-on, checkout, payment, delivery and a balanced ledger", async () => {

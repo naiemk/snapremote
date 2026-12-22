@@ -76,11 +76,11 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
   const vs = items.length ? await db.select({ id: productVariants.id, sku: productVariants.sku, vname: productVariants.name, pid: productVariants.productId }).from(productVariants).where(inArray(productVariants.id, items.map((i) => i.variantId))) : [];
   const sku = new Map(vs.map((v) => [v.id, v.sku]));
   const vname = new Map(vs.map((v) => [v.id, (typeof v.vname === "object" && v.vname !== null && !Array.isArray(v.vname) ? v.vname : typeof v.vname === "string" ? { en: v.vname } : {}) as Record<string, string>]));
-  const pts = vs.length ? await db.select({ pid: productTranslations.productId, locale: productTranslations.locale, name: productTranslations.name }).from(productTranslations).where(inArray(productTranslations.productId, vs.map((v) => v.pid))) : [];
-  const pname = (variantId: string) => {
-    const pid = vs.find((v) => v.id === variantId)?.pid;
-    return Object.fromEntries(pts.filter((x) => x.pid === pid).map((x) => [x.locale, x.name])) as Record<string, string>;
-  };
+  const pts = vs.length ? await db.select({ pid: productTranslations.productId, locale: productTranslations.locale, name: productTranslations.name }).from(productTranslations).where(and(inArray(productTranslations.productId, vs.map((v) => v.pid)), eq(productTranslations.approved, true))) : [];
+  const namesByProduct = new Map<string, Record<string, string>>();
+  for (const x of pts) namesByProduct.set(x.pid, { ...(namesByProduct.get(x.pid) ?? {}), [x.locale]: x.name });
+  const productOf = new Map(vs.map((v) => [v.id, v.pid]));
+  const pname = (variantId: string) => namesByProduct.get(productOf.get(variantId) ?? "") ?? {};
   // Prices come from the address country, or the shop country the cart was started in while no address is chosen yet.
   const country = (d: (typeof ds)[number]) => addrs.find((a) => a.id === d.addressId)?.countryCode ?? cart.countryCode ?? null;
   const priced = new Map<string, Awaited<ReturnType<typeof priceVariants>>>();

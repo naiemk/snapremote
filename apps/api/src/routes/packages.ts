@@ -15,6 +15,7 @@ import {
   updatePackageRoute,
   updatePackageVersionRoute,
 } from "@snapremote/schemas";
+import { lockCart } from "./cart.js";
 import { addresses, cartDeliveries, carts, packageItems, packagePlanPrices, packagePlans, packageVersions } from "@snapremote/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
@@ -199,6 +200,7 @@ export const packageRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = buyerId(principal);
       const { d, cart } = await ownOpenDelivery(db, uid, input.id);
+      await lockCart(db, cart.id);
       const [plan] = await db.select().from(packagePlans).where(eq(packagePlans.id, input.packagePlanId)).limit(1);
       if (!plan || plan.status !== "published" || plan.archivedAt) throw new ApiError(404, "not_found", "Package not found");
       const [a] = d.addressId ? await db.select({ c: addresses.countryCode }).from(addresses).where(eq(addresses.id, d.addressId)).limit(1) : [];
