@@ -60,8 +60,7 @@ const CAT3: Record<string, string> = {
 const ESSENTIAL = new Set(["staples", "bread", "legumes"]);
 const PERISHABLE = new Set(["meat", "dairy", "fruit", "vegetables", "bread"]);
 
-const EUR_USD = 1.17;
-const eur = (x: number) => Math.round(x * EUR_USD * 100);
+// EUR prices × 1.17 → USD cents (integer math: round half up of eurCents * 117 / 100)
 
 const kg1 = (c: number): V[] => [["۱ کیلوگرم", "1 kg", 1000, c]];
 const v = (fa: string, en: string, g: number, c: number): V => [fa, en, g, c];
@@ -74,50 +73,50 @@ const DATA: Record<string, Row[]> = {
     ["lavash", "", "pcs", "نان لواش", "Lavash bread", "نان نازک و سبک برای هر وعده.", "Thin, light flatbread for any meal.", [v("بسته ۵ عددی", "Pack of 5", 400, 129)]],
   ],
   staples: [
-    ["rice-irani", "basmati-rice-fa", "pcs", "برنج ایرانی", "Iranian rice", "برنج هاشمی اعلا با دانه بلند و عطر خوب.", "Premium Hashemi rice with long grains and fine aroma.", [v("۵ کیلوگرم، هاشمی اعلا", "5 kg, premium Hashemi", 5000, eur(37.5)), v("۱۰ کیلوگرم، هاشمی اعلا", "10 kg, premium Hashemi", 10000, eur(75))]],
+    ["rice-irani", "basmati-rice-fa", "pcs", "برنج ایرانی", "Iranian rice", "برنج هاشمی اعلا با دانه بلند و عطر خوب.", "Premium Hashemi rice with long grains and fine aroma.", [v("۵ کیلوگرم، هاشمی اعلا", "5 kg, premium Hashemi", 5000, 4388), v("۱۰ کیلوگرم، هاشمی اعلا", "10 kg, premium Hashemi", 10000, 8775)]], // EUR 37.5, 75
     ["rice-economy", "", "pcs", "برنج اقتصادی", "Economy rice", "برنج محسن اعلا با قیمت مناسب.", "Premium Mohsen rice at a friendly price.", [v("۵ کیلوگرم، محسن اعلا", "5 kg, premium Mohsen", 5000, 800), v("۱۰ کیلوگرم، محسن اعلا", "10 kg, premium Mohsen", 10000, 1500)]],
-    ["oil-liquid", "", "pcs", "روغن مایع", "Liquid cooking oil", "روغن مایع خوراکی برای پخت‌وپز روزانه.", "Liquid cooking oil for everyday use.", [v("۹۰۰ میلی‌لیتر", "900 ml", 900, eur(2.5))]],
-    ["oil-solid", "", "pcs", "روغن جامد", "Solid cooking fat", "روغن جامد نباتی برای پخت و پز سنتی.", "Solid vegetable fat for traditional cooking.", [v("۲٫۷ کیلوگرم", "2.7 kg", 2700, eur(5.5))]],
-    ["oil-frying", "", "pcs", "روغن سرخ‌کردنی", "Frying oil", "روغن مناسب سرخ‌کردن و حرارت بالا.", "Oil suited to frying and high heat.", [v("۱٫۵ لیتر", "1.5 L", 1500, eur(6))]],
-    ["olive-oil", "", "pcs", "روغن زیتون", "Olive oil", "روغن زیتون بکر مناسب سالاد و پخت.", "Virgin olive oil for salads and cooking.", [v("۶۰۰ میلی‌لیتر", "600 ml", 600, eur(6))]],
-    ["spaghetti", "", "pcs", "ماکارونی رشته‌ای", "Spaghetti", "ماکارونی رشته‌ای که خوب جا می‌افتد.", "Long spaghetti that cooks evenly.", [v("۵۰۰ گرم", "500 g", 500, eur(1))]],
-    ["macaroni", "", "pcs", "ماکارونی فرمی", "Short pasta", "ماکارونی فرمی مناسب انواع غذا.", "Short pasta for a variety of dishes.", [v("۵۰۰ گرم", "500 g", 500, eur(1.9))]],
-    ["tomato-paste", "", "pcs", "رب گوجه‌فرنگی", "Tomato paste", "رب غلیظ گوجه‌فرنگی برای خورشت و غذا.", "Rich tomato paste for stews and sauces.", [v("۸۰۰ گرم", "800 g", 800, eur(1.7))]],
-    ["sugar-cubes", "", "pcs", "قند", "Sugar cubes", "حبه قند مناسب چای.", "Sugar cubes for tea.", [v("۳ کیلوگرم", "3 kg", 3000, eur(3.5))]],
-    ["sugar", "", "pcs", "شکر", "Granulated sugar", "شکر سفید برای آشپزی و شیرینی‌پزی.", "White sugar for cooking and baking.", [v("۱ کیلوگرم", "1 kg", 1000, eur(1.5))]],
+    ["oil-liquid", "", "pcs", "روغن مایع", "Liquid cooking oil", "روغن مایع خوراکی برای پخت‌وپز روزانه.", "Liquid cooking oil for everyday use.", [v("۹۰۰ میلی‌لیتر", "900 ml", 900, 293)]], // EUR 2.5
+    ["oil-solid", "", "pcs", "روغن جامد", "Solid cooking fat", "روغن جامد نباتی برای پخت و پز سنتی.", "Solid vegetable fat for traditional cooking.", [v("۲٫۷ کیلوگرم", "2.7 kg", 2700, 644)]], // EUR 5.5
+    ["oil-frying", "", "pcs", "روغن سرخ‌کردنی", "Frying oil", "روغن مناسب سرخ‌کردن و حرارت بالا.", "Oil suited to frying and high heat.", [v("۱٫۵ لیتر", "1.5 L", 1500, 702)]], // EUR 6
+    ["olive-oil", "", "pcs", "روغن زیتون", "Olive oil", "روغن زیتون بکر مناسب سالاد و پخت.", "Virgin olive oil for salads and cooking.", [v("۶۰۰ میلی‌لیتر", "600 ml", 600, 702)]], // EUR 6
+    ["spaghetti", "", "pcs", "ماکارونی رشته‌ای", "Spaghetti", "ماکارونی رشته‌ای که خوب جا می‌افتد.", "Long spaghetti that cooks evenly.", [v("۵۰۰ گرم", "500 g", 500, 117)]], // EUR 1
+    ["macaroni", "", "pcs", "ماکارونی فرمی", "Short pasta", "ماکارونی فرمی مناسب انواع غذا.", "Short pasta for a variety of dishes.", [v("۵۰۰ گرم", "500 g", 500, 222)]], // EUR 1.9
+    ["tomato-paste", "", "pcs", "رب گوجه‌فرنگی", "Tomato paste", "رب غلیظ گوجه‌فرنگی برای خورشت و غذا.", "Rich tomato paste for stews and sauces.", [v("۸۰۰ گرم", "800 g", 800, 199)]], // EUR 1.7
+    ["sugar-cubes", "", "pcs", "قند", "Sugar cubes", "حبه قند مناسب چای.", "Sugar cubes for tea.", [v("۳ کیلوگرم", "3 kg", 3000, 410)]], // EUR 3.5
+    ["sugar", "", "pcs", "شکر", "Granulated sugar", "شکر سفید برای آشپزی و شیرینی‌پزی.", "White sugar for cooking and baking.", [v("۱ کیلوگرم", "1 kg", 1000, 176)]], // EUR 1.5
     ["salt", "", "pcs", "نمک", "Salt", "نمک خوراکی ید‌دار.", "Iodized table salt.", [v("۸۰۰ گرم", "800 g", 800, 60)]],
     ["honey", "", "pcs", "عسل", "Honey", "عسل طبیعی با طعم دلپذیر.", "Natural honey with a pleasant taste.", [v("۵۰۰ گرم", "500 g", 500, 1200)]],
     ["jam", "", "pcs", "مربا", "Jam", "مربای میوه مناسب صبحانه.", "Fruit jam for breakfast.", [v("۳۰۰ گرم", "300 g", 300, 280)]],
   ],
   legumes: [
-    ["lentils", "", "pcs", "عدس", "Lentils", "عدس پاک‌شده برای سوپ و عدس‌پلو.", "Cleaned lentils for soup and rice dishes.", [v("۹۰۰ گرم", "900 g", 900, eur(1.9))]],
-    ["split-peas", "", "pcs", "لپه", "Split peas", "لپه برای خورشت قیمه و غذاهای سنتی.", "Split peas for stews and traditional dishes.", [v("۹۰۰ گرم", "900 g", 900, eur(1.9))]],
-    ["chickpeas", "", "pcs", "نخود", "Chickpeas", "نخود درشت برای آبگوشت و سالاد.", "Large chickpeas for stews and salads.", [v("۹۰۰ گرم", "900 g", 900, eur(2.5))]],
-    ["kidney-beans", "", "pcs", "لوبیا قرمز", "Red kidney beans", "لوبیا قرمز مناسب خورشت و سوپ.", "Red kidney beans for stews and soups.", [v("۷۵۰ گرم", "750 g", 750, eur(1.9))]],
-    ["white-beans", "", "pcs", "لوبیا سفید", "White beans", "لوبیا سفید مناسب خوراک و آبگوشت.", "White beans for stews and braises.", [v("۹۰۰ گرم", "900 g", 900, eur(3.5))]],
-    ["pinto-beans", "", "pcs", "لوبیا چیتی", "Pinto beans", "لوبیا چیتی برای خوراک و پلو.", "Pinto beans for stews and rice dishes.", [v("۹۰۰ گرم", "900 g", 900, eur(3.5))]],
-    ["soy", "", "pcs", "سویا", "Soy", "دانه سویا پرپروتئین.", "High-protein soybeans.", [v("۴۸۰ گرم", "480 g", 480, eur(1.5))]],
+    ["lentils", "", "pcs", "عدس", "Lentils", "عدس پاک‌شده برای سوپ و عدس‌پلو.", "Cleaned lentils for soup and rice dishes.", [v("۹۰۰ گرم", "900 g", 900, 222)]], // EUR 1.9
+    ["split-peas", "", "pcs", "لپه", "Split peas", "لپه برای خورشت قیمه و غذاهای سنتی.", "Split peas for stews and traditional dishes.", [v("۹۰۰ گرم", "900 g", 900, 222)]], // EUR 1.9
+    ["chickpeas", "", "pcs", "نخود", "Chickpeas", "نخود درشت برای آبگوشت و سالاد.", "Large chickpeas for stews and salads.", [v("۹۰۰ گرم", "900 g", 900, 293)]], // EUR 2.5
+    ["kidney-beans", "", "pcs", "لوبیا قرمز", "Red kidney beans", "لوبیا قرمز مناسب خورشت و سوپ.", "Red kidney beans for stews and soups.", [v("۷۵۰ گرم", "750 g", 750, 222)]], // EUR 1.9
+    ["white-beans", "", "pcs", "لوبیا سفید", "White beans", "لوبیا سفید مناسب خوراک و آبگوشت.", "White beans for stews and braises.", [v("۹۰۰ گرم", "900 g", 900, 410)]], // EUR 3.5
+    ["pinto-beans", "", "pcs", "لوبیا چیتی", "Pinto beans", "لوبیا چیتی برای خوراک و پلو.", "Pinto beans for stews and rice dishes.", [v("۹۰۰ گرم", "900 g", 900, 410)]], // EUR 3.5
+    ["soy", "", "pcs", "سویا", "Soy", "دانه سویا پرپروتئین.", "High-protein soybeans.", [v("۴۸۰ گرم", "480 g", 480, 176)]], // EUR 1.5
   ],
   meat: [
-    ["veal-stew", "", "kg", "گوشت گوساله خورشتی", "Veal stew meat", "گوشت گوساله تازه و خرد‌شده برای خورشت.", "Fresh diced veal for stews.", kg1(eur(10))],
-    ["lamb", "", "kg", "ران گوسفندی با استخوان", "Lamb leg, bone-in", "گوشت تازه گوسفندی.", "Fresh lamb meat.", kg1(eur(12))],
-    ["ground-meat", "", "kg", "گوشت چرخ‌کرده مخلوط", "Mixed ground meat", "گوشت چرخ‌کرده تازه.", "Freshly ground meat.", kg1(eur(8.9))],
-    ["chicken-whole", "", "kg", "مرغ کامل", "Whole chicken", "مرغ کامل تازه و پاک‌شده.", "Fresh, cleaned whole chicken.", kg1(eur(1.9))],
-    ["chicken-breast", "", "kg", "سینه مرغ", "Chicken breast", "سینه مرغ بدون استخوان.", "Boneless chicken breast.", kg1(eur(3.5))],
-    ["chicken-thigh", "", "kg", "ران مرغ", "Chicken thigh", "ران مرغ تازه.", "Fresh chicken thighs.", kg1(eur(1.9))],
-    ["chicken-fillet", "", "kg", "فیله مرغ", "Chicken fillet", "فیله مرغ نرم و بدون چربی.", "Tender, lean chicken fillet.", kg1(eur(4))],
-    ["trout", "", "kg", "ماهی قزل‌آلا", "Trout", "ماهی قزل‌آلای تازه.", "Fresh trout.", kg1(eur(6.5))],
-    ["eggs", "", "pcs", "تخم‌مرغ", "Eggs", "تخم‌مرغ تازه بسته‌بندی‌شده.", "Fresh packed eggs.", [v("بسته ۶ عددی", "Pack of 6", 360, eur(1.9)), v("بسته ۱۵ عددی", "Pack of 15", 900, eur(3.5))]],
+    ["veal-stew", "", "kg", "گوشت گوساله خورشتی", "Veal stew meat", "گوشت گوساله تازه و خرد‌شده برای خورشت.", "Fresh diced veal for stews.", kg1(1170)], // EUR 10
+    ["lamb", "", "kg", "ران گوسفندی با استخوان", "Lamb leg, bone-in", "گوشت تازه گوسفندی.", "Fresh lamb meat.", kg1(1404)], // EUR 12
+    ["ground-meat", "", "kg", "گوشت چرخ‌کرده مخلوط", "Mixed ground meat", "گوشت چرخ‌کرده تازه.", "Freshly ground meat.", kg1(1041)], // EUR 8.9
+    ["chicken-whole", "", "kg", "مرغ کامل", "Whole chicken", "مرغ کامل تازه و پاک‌شده.", "Fresh, cleaned whole chicken.", kg1(222)], // EUR 1.9
+    ["chicken-breast", "", "kg", "سینه مرغ", "Chicken breast", "سینه مرغ بدون استخوان.", "Boneless chicken breast.", kg1(410)], // EUR 3.5
+    ["chicken-thigh", "", "kg", "ران مرغ", "Chicken thigh", "ران مرغ تازه.", "Fresh chicken thighs.", kg1(222)], // EUR 1.9
+    ["chicken-fillet", "", "kg", "فیله مرغ", "Chicken fillet", "فیله مرغ نرم و بدون چربی.", "Tender, lean chicken fillet.", kg1(468)], // EUR 4
+    ["trout", "", "kg", "ماهی قزل‌آلا", "Trout", "ماهی قزل‌آلای تازه.", "Fresh trout.", kg1(761)], // EUR 6.5
+    ["eggs", "", "pcs", "تخم‌مرغ", "Eggs", "تخم‌مرغ تازه بسته‌بندی‌شده.", "Fresh packed eggs.", [v("بسته ۶ عددی", "Pack of 6", 360, 222), v("بسته ۱۵ عددی", "Pack of 15", 900, 410)]], // EUR 1.9, 3.5
   ],
   dairy: [
-    ["milk-low-fat", "", "pcs", "شیر کم‌چرب", "Low-fat milk", "شیر پاستوریزه کم‌چرب.", "Pasteurized low-fat milk.", [v("۱ لیتر", "1 L", 1030, eur(1))]],
-    ["milk-full-fat", "", "pcs", "شیر پرچرب", "Full-fat milk", "شیر پاستوریزه پرچرب.", "Pasteurized full-fat milk.", [v("۱ لیتر", "1 L", 1030, eur(1.3))]],
-    ["milk-lactose-free", "", "pcs", "شیر بدون لاکتوز", "Lactose-free milk", "شیر مناسب افراد حساس به لاکتوز.", "Milk for those sensitive to lactose.", [v("۱ لیتر", "1 L", 1030, eur(1))]],
-    ["yogurt-low-fat", "", "pcs", "ماست کم‌چرب", "Low-fat yogurt", "ماست کم‌چرب و تازه.", "Fresh low-fat yogurt.", [v("۲٫۷ کیلوگرم", "2.7 kg", 2700, eur(3))]],
-    ["yogurt-full-fat", "", "pcs", "ماست پرچرب", "Full-fat yogurt", "ماست پرچرب و غلیظ.", "Thick full-fat yogurt.", [v("۴۵۰ گرم", "450 g", 450, eur(1))]],
-    ["feta", "", "pcs", "پنیر سفید", "White cheese (feta)", "پنیر سفید ایرانی برای صبحانه.", "Iranian white cheese for breakfast.", [v("۴۰۰ گرم", "400 g", 400, eur(1.5))]],
-    ["butter", "", "pcs", "کره پاستوریزه", "Pasteurized butter", "کره پاستوریزه تازه.", "Fresh pasteurized butter.", [v("۱۰۰ گرم", "100 g", 100, eur(1))]],
-    ["cream", "", "pcs", "خامه صبحانه", "Breakfast cream", "خامه تازه مناسب صبحانه.", "Fresh cream for breakfast.", [v("۲۰۰ گرم", "200 g", 200, eur(1))]],
+    ["milk-low-fat", "", "pcs", "شیر کم‌چرب", "Low-fat milk", "شیر پاستوریزه کم‌چرب.", "Pasteurized low-fat milk.", [v("۱ لیتر", "1 L", 1030, 117)]], // EUR 1
+    ["milk-full-fat", "", "pcs", "شیر پرچرب", "Full-fat milk", "شیر پاستوریزه پرچرب.", "Pasteurized full-fat milk.", [v("۱ لیتر", "1 L", 1030, 152)]], // EUR 1.3
+    ["milk-lactose-free", "", "pcs", "شیر بدون لاکتوز", "Lactose-free milk", "شیر مناسب افراد حساس به لاکتوز.", "Milk for those sensitive to lactose.", [v("۱ لیتر", "1 L", 1030, 117)]], // EUR 1
+    ["yogurt-low-fat", "", "pcs", "ماست کم‌چرب", "Low-fat yogurt", "ماست کم‌چرب و تازه.", "Fresh low-fat yogurt.", [v("۲٫۷ کیلوگرم", "2.7 kg", 2700, 351)]], // EUR 3
+    ["yogurt-full-fat", "", "pcs", "ماست پرچرب", "Full-fat yogurt", "ماست پرچرب و غلیظ.", "Thick full-fat yogurt.", [v("۴۵۰ گرم", "450 g", 450, 117)]], // EUR 1
+    ["feta", "", "pcs", "پنیر سفید", "White cheese (feta)", "پنیر سفید ایرانی برای صبحانه.", "Iranian white cheese for breakfast.", [v("۴۰۰ گرم", "400 g", 400, 176)]], // EUR 1.5
+    ["butter", "", "pcs", "کره پاستوریزه", "Pasteurized butter", "کره پاستوریزه تازه.", "Fresh pasteurized butter.", [v("۱۰۰ گرم", "100 g", 100, 117)]], // EUR 1
+    ["cream", "", "pcs", "خامه صبحانه", "Breakfast cream", "خامه تازه مناسب صبحانه.", "Fresh cream for breakfast.", [v("۲۰۰ گرم", "200 g", 200, 117)]], // EUR 1
     ["doogh", "doogh", "pcs", "دوغ", "Doogh", "نوشیدنی سنتی ماستی.", "Traditional yogurt drink.", []],
     ["kashk", "", "pcs", "کشک پاستوریزه", "Pasteurized kashk", "کشک پاستوریزه برای آش و کشک‌بادمجان.", "Pasteurized kashk for soups and dips.", [v("۶۵۰ گرم", "650 g", 650, 300)]],
   ],

@@ -52,7 +52,7 @@ import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "d
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { processImage, removeImageFiles, type ProcessedImage } from "../media.js";
-import { implement, type RouteImpl } from "../registry.js";
+import { assertScope, implement, type RouteImpl } from "../registry.js";
 
 type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
 type LocText = Partial<Record<Locale, string>>;
@@ -445,17 +445,32 @@ async function resolveEditTarget(db: DbExec, input: { id?: string | undefined; s
   return rows[0]!.id;
 }
 
-async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined }) {
-  if (input.priceListId) {
-    // Lock the list so concurrent bulk edits serialize.
-    const [l] = await db.select().from(priceLists).where(eq(priceLists.id, input.priceListId)).limit(1).for("update");
-    if (!l) throw new ApiError(404, "not_found", "Price list not found");
-    return l;
+/**
+ * Resolves the list to edit. `priceListId` is exact. `country` resolves, for a real write, the newest DRAFT list of exactly that
+ * country (global drafts are never picked: they would not be what the country's shop reads); for a dry run it resolves the
+ * published list the shop uses for that country.
+ */
+async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined; dryRun?: boolean | undefined }) {
+  let id: string;
+  if (input.priceListId) id = input.priceListId;
+  else if (input.dryRun) {
+    const [l] = await pricingLists(db, input.country!);
+    if (!l) throw new ApiError(404, "not_found", `No published price list for ${input.country}`);
+    id = l.id;
+  } else {
+    const [l] = await db
+      .select()
+      .from(priceLists)
+      .where(and(eq(priceLists.status, "draft"), eq(priceLists.countryCode, input.country!)))
+      .orderBy(desc(priceLists.createdAt), asc(priceLists.id))
+      .limit(1);
+    if (!l) throw new ApiError(404, "not_found", `No draft price list for ${input.country}. Call create_price_list (with copyFromPriceListId to start from the live prices) first, then pass its id as priceListId.`);
+    id = l.id;
   }
-  const [l] = await pricingLists(db, input.country!);
-  if (!l) throw new ApiError(404, "not_found", `No published price list for ${input.country}`);
-  const [locked] = await db.select().from(priceLists).where(eq(priceLists.id, l.id)).limit(1).for("update");
-  return locked!;
+  // Lock the list so concurrent bulk edits serialize.
+  const [l] = await db.select().from(priceLists).where(eq(priceLists.id, id)).limit(1).for("update");
+  if (!l) throw new ApiError(404, "not_found", "Price list not found");
+  return l;
 }
 
 type BulkItem = { variantId?: string | undefined; sku?: string | undefined; productSlug?: string | undefined; variantLabel?: string | undefined; amountMinor: number; currency: string };
@@ -466,18 +481,25 @@ async function resolveBulkItems(db: DbExec, items: BulkItem[]): Promise<{ v: Var
   const ids = [...new Set(items.flatMap((i) => (i.variantId ? [i.variantId] : [])))];
   const skus = [...new Set(items.flatMap((i) => (i.sku ? [i.sku] : [])))];
   const slugs = [...new Set(items.flatMap((i) => (i.productSlug ? [i.productSlug] : [])))];
-  const live = isNull(productVariants.archivedAt);
+  const live = and(isNull(productVariants.archivedAt), eq(productVariants.active, true))!;
+  const liveProduct = sql`${products.status} <> 'archived'`;
   const byId = new Map<string, VariantRow>();
   const bySku = new Map<string, VariantRow>();
   const bySlug = new Map<string, VariantRow[]>();
-  if (ids.length) for (const v of await db.select().from(productVariants).where(and(inArray(productVariants.id, ids), live))) byId.set(v.id, v);
-  if (skus.length) for (const v of await db.select().from(productVariants).where(and(inArray(productVariants.sku, skus), live))) bySku.set(v.sku, v);
+  if (ids.length) {
+    const rows = await db.select({ v: productVariants }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId)).where(and(inArray(productVariants.id, ids), live, liveProduct));
+    for (const r of rows) byId.set(r.v.id, r.v);
+  }
+  if (skus.length) {
+    const rows = await db.select({ v: productVariants }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId)).where(and(inArray(productVariants.sku, skus), live, liveProduct));
+    for (const r of rows) bySku.set(r.v.sku, r.v);
+  }
   if (slugs.length) {
     const rows = await db
       .select({ v: productVariants, slug: products.slug })
       .from(productVariants)
       .innerJoin(products, eq(products.id, productVariants.productId))
-      .where(and(inArray(products.slug, slugs), live, sql`${products.status} <> 'archived'`))
+      .where(and(inArray(products.slug, slugs), live, liveProduct))
       .orderBy(asc(productVariants.createdAt));
     for (const r of rows) bySlug.set(r.slug, [...(bySlug.get(r.slug) ?? []), r.v]);
   }
@@ -501,6 +523,9 @@ async function resolveBulkItems(db: DbExec, items: BulkItem[]): Promise<{ v: Var
     return { v: null, error: hit.length === 0 ? `no variant of ${i.productSlug} labelled "${i.variantLabel}"` : `label "${i.variantLabel}" matches ${hit.length} variants of ${i.productSlug}` };
   });
 }
+
+/** Edit results that changed nothing: no version bump and no audit row. */
+const unchangedEdits = new WeakSet<object>();
 
 export const catalogRouteImpls: RouteImpl[] = [
   // ---- agent tools
@@ -528,7 +553,11 @@ export const catalogRouteImpls: RouteImpl[] = [
       const { patch } = input;
       const [p] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
       if (!p) throw new ApiError(404, "not_found", "Product not found");
-      if (patch.unit !== undefined) await db.update(products).set({ unit: patch.unit }).where(eq(products.id, productId));
+      let changed = false;
+      if (patch.unit !== undefined && patch.unit !== p.unit) {
+        await db.update(products).set({ unit: patch.unit }).where(eq(products.id, productId));
+        changed = true;
+      }
       if (patch.name || patch.description) {
         const existing = await db.select().from(productTranslations).where(eq(productTranslations.productId, productId));
         const byLocale = new Map(existing.map((t) => [t.locale, t]));
@@ -537,7 +566,11 @@ export const catalogRouteImpls: RouteImpl[] = [
           const cur = byLocale.get(locale);
           const name = patch.name?.[locale] ?? cur?.name;
           if (!name) throw new ApiError(422, "name_required", `A ${locale} description needs a ${locale} name`);
-          await upsertTranslations(db, productId, [{ locale, name, description: patch.description?.[locale] ?? cur?.description ?? null, approved: true }]);
+          const description = patch.description?.[locale] ?? cur?.description ?? null;
+          if (cur && cur.name === name && (cur.description ?? null) === description) continue;
+          // Existing rows keep their approval; new locales are approved, as create_product does by default.
+          await upsertTranslations(db, productId, [{ locale, name, description, approved: cur ? cur.approved : true }]);
+          changed = true;
         }
       }
       const vs = await db.select().from(productVariants).where(and(eq(productVariants.productId, productId), isNull(productVariants.archivedAt)));
@@ -549,30 +582,49 @@ export const catalogRouteImpls: RouteImpl[] = [
         if (hits.length === 0) throw new ApiError(404, "variant_not_found", `No variant matching "${what}" on this product`);
         if (hits.length > 1) throw new ApiError(409, "ambiguous_variant", `More than one variant matches "${what}"; use id or currentSku`);
         const v = hits[0]!;
-        const set: Partial<typeof productVariants.$inferInsert> = { updatedAt: new Date() };
-        if (e.label) set.name = { ...(v.name as LocText), ...e.label };
-        if (e.weightGrams !== undefined) set.weightG = e.weightGrams;
-        if (e.sku !== undefined) set.sku = e.sku;
+        const set: Partial<typeof productVariants.$inferInsert> = {};
+        if (e.label) {
+          const name = { ...(v.name as LocText), ...e.label };
+          if (JSON.stringify(name) !== JSON.stringify(v.name)) set.name = name;
+        }
+        if (e.weightGrams !== undefined && e.weightGrams !== v.weightG) set.weightG = e.weightGrams;
+        if (e.sku !== undefined && e.sku !== v.sku) set.sku = e.sku;
+        if (Object.keys(set).length === 0) continue;
+        set.updatedAt = new Date();
         await guarded(() => db.update(productVariants).set(set).where(eq(productVariants.id, v.id)), "SKU");
+        changed = true;
       }
       for (const a of patch.addVariants ?? []) {
+        // Idempotent: a live variant that already has one of these labels (any locale) is skipped.
+        const labels = locValues(a.label).map(normText);
+        const fresh = await db.select().from(productVariants).where(and(eq(productVariants.productId, productId), isNull(productVariants.archivedAt)));
+        if (fresh.some((v) => locValues(v.name).some((l) => labels.includes(normText(l))))) {
+          continue;
+        }
         const sku = a.sku ?? `${p.slug}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase().slice(0, 64);
         await guarded(() => db.insert(productVariants).values({ productId, sku, name: a.label, weightG: a.weightGrams ?? null, active: true }), "SKU");
+        changed = true;
       }
-      await touchProduct(db, productId);
-      return (await findShapes(db, [productId], undefined))[0]!;
+      if (changed) await touchProduct(db, productId);
+      const out = (await findShapes(db, [productId], undefined))[0]!;
+      if (!changed) unchangedEdits.add(out);
+      return out;
     },
     audit: {
       action: "catalog.edit_item",
       entityType: "product",
       entityId: (_i, o) => o.id,
+      skip: (_b, o) => unchangedEdits.has(o),
       before: async ({ db, input }) => (await findShapes(db, [await resolveEditTarget(db, input)], undefined))[0],
     },
   }),
   implement(setPricesBulkRoute, {
     tags: ["catalog"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, principal }) => {
       const list = await resolvePriceList(db, input);
+      if (list.status === "archived") throw new ApiError(409, "price_list_not_draft", "Price list is archived");
+      // Published lists are what the shop reads right now: changing them needs the human-only publish scope.
+      if (list.status !== "draft" && !input.dryRun) assertScope(principal, "pricing:publish");
       const bad = input.items.findIndex((i) => i.currency !== list.currency);
       if (bad >= 0) throw new ApiError(422, "currency_mismatch", `Item ${bad} is in ${input.items[bad]!.currency} but the price list is ${list.currency}`);
       const resolved = await resolveBulkItems(db, input.items);
@@ -591,6 +643,8 @@ export const catalogRouteImpls: RouteImpl[] = [
         const o = v ? old.get(v.id) : undefined;
         const oldAmountMinor = o ? Number(o.amountMinor) : null;
         const err = errors[index];
+        // A compare-at ("was") price must stay above the price; it is dropped when the new price reaches it.
+        const compareAtDropped = !err && o?.compareAtMinor != null && o.compareAtMinor <= BigInt(it.amountMinor);
         return {
           index,
           variantId: v?.id ?? null,
@@ -599,15 +653,16 @@ export const catalogRouteImpls: RouteImpl[] = [
           newAmountMinor: it.amountMinor,
           status: (err ? "error" : oldAmountMinor === it.amountMinor ? "unchanged" : "ok") as "ok" | "unchanged" | "error",
           ...(err ? { error: err } : {}),
+          ...(compareAtDropped ? { compareAtDropped: true } : {}),
         };
       });
       const base = { dryRun: input.dryRun, priceListId: list.id, currency: list.currency };
       if (input.dryRun || errors.some(Boolean)) return { applied: 0, ...base, results };
       const touched = new Set<string>();
       for (const r of results) {
+        if (r.status !== "ok") continue;
         const amount = BigInt(r.newAmountMinor);
         const o = old.get(r.variantId!);
-        // A compare-at ("was") price must stay above the price; drop it if the new price reaches it.
         const compareAt = o?.compareAtMinor != null && o.compareAtMinor > amount ? o.compareAtMinor : null;
         await db
           .insert(prices)
@@ -616,14 +671,14 @@ export const catalogRouteImpls: RouteImpl[] = [
         touched.add(resolved[r.index]!.v!.productId);
       }
       for (const pid of touched) await touchProduct(db, pid);
-      return { applied: results.length, ...base, results };
+      return { applied: results.filter((r) => r.status === "ok").length, ...base, results };
     },
     audit: {
       action: "price.bulk_set",
       entityType: "price_list",
       entityId: (_i, o) => o.priceListId,
       skip: (_b, o) => o.applied === 0,
-      after: (o) => ({ count: o.applied, currency: o.currency, changes: o.results.map((r) => ({ variantId: r.variantId, sku: r.sku, old: r.oldAmountMinor, new: r.newAmountMinor })) }),
+      after: (o) => ({ count: o.applied, currency: o.currency, changes: o.results.filter((r) => r.status === "ok").map((r) => ({ variantId: r.variantId, sku: r.sku, old: r.oldAmountMinor, new: r.newAmountMinor, ...(r.compareAtDropped ? { compareAtDropped: true } : {}) })) }),
     },
   }),
 
@@ -905,6 +960,12 @@ export const catalogRouteImpls: RouteImpl[] = [
   implement(createPriceListRoute, {
     tags: ["catalog"],
     handler: async ({ db, input, principal }) => {
+      let src: Row<typeof priceLists> | undefined;
+      if (input.copyFromPriceListId) {
+        [src] = await db.select().from(priceLists).where(eq(priceLists.id, input.copyFromPriceListId)).limit(1);
+        if (!src) throw new ApiError(404, "not_found", "Source price list not found");
+        if (src.currency !== input.currency) throw new ApiError(422, "currency_mismatch", `Source list is ${src.currency} but the new list is ${input.currency}`);
+      }
       const [l] = await guarded(
         () =>
           db
@@ -919,6 +980,10 @@ export const catalogRouteImpls: RouteImpl[] = [
             .returning(),
         "Price list",
       );
+      if (src) {
+        await db.execute(sql`insert into prices (price_list_id, variant_id, amount_minor, compare_at_minor, currency)
+          select ${l!.id}, variant_id, amount_minor, compare_at_minor, currency from prices where price_list_id = ${src.id}`);
+      }
       return { id: l!.id, name: l!.name, currency: l!.currency, countryCode: l!.countryCode as "US" | null, version: l!.version, status: l!.status };
     },
     audit: { action: "price_list.create", entityType: "price_list", entityId: (_i, o) => o.id },

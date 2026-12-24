@@ -361,7 +361,7 @@ export const bulkPriceItemSchema = z
     productSlug: z.string().max(120).optional(),
     /** With productSlug: the variant label (any locale). Required when the product has more than one variant. */
     variantLabel: z.string().max(200).optional(),
-    amountMinor: z.number().int().positive(),
+    amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     currency: currencySchema,
   })
   .refine((v) => [v.variantId, v.sku, v.productSlug].filter((x) => x !== undefined).length === 1, "give exactly one of variantId, sku, productSlug");
@@ -372,7 +372,10 @@ export const setPricesBulkRoute = defineRoute({
   input: z
     .object({
       priceListId: uuid.optional(),
-      /** Used when priceListId is absent: the price list the shop uses for this country. */
+      /**
+       * Used when priceListId is absent. A real write targets the newest DRAFT list of exactly this country (404 if none: create_price_list first);
+       * a dry run shows the published list the shop uses. Published lists need pricing:publish; agents edit drafts only.
+       */
       country: countryCodeSchema.optional(),
       dryRun: z.boolean().default(false),
       items: z.array(bulkPriceItemSchema).min(1).max(500),
@@ -392,10 +395,12 @@ export const setPricesBulkRoute = defineRoute({
         newAmountMinor: z.number().int(),
         status: z.enum(["ok", "unchanged", "error"]),
         error: z.string().optional(),
+        /** The new price reached the compare-at ("was") price, so the compare-at was cleared. */
+        compareAtDropped: z.boolean().optional(),
       }),
     ),
   }),
-  scope: "catalog:write",
+  scope: "pricing:propose",
 });
 
 // ---- variants and prices (staff) -------------------------------------------------------------------
@@ -461,6 +466,8 @@ export const createPriceListRoute = defineRoute({
     name: z.string().min(1).max(100),
     currency: currencySchema,
     countryCode: countryCodeSchema.nullish(),
+    /** Start the draft as a full copy of this list's prices (currency must match). The shop uses one list per product, so a country list hides variants it does not price: copy the live list first. */
+    copyFromPriceListId: uuid.optional(),
   }),
   output: priceListAdminSchema,
   scope: "pricing:propose",

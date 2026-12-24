@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { apiTokens, auditLog, createDb, runMigrations } from "@snapremote/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -30,6 +30,8 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
   let setup: Record<string, string>;
   let agent: Record<string, string>;
   let reader: Record<string, string>;
+  let publisher: Record<string, string>;
+  let writeOnly: Record<string, string>;
   let listId: string;
   let lambId: string;
   let riceId: string;
@@ -53,7 +55,9 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     close = d.close;
     app = await buildApp({ db, logLevel: "silent", devMode: true, rateLimit: false });
     setup = await tokenHeaders(["catalog:read", "catalog:write", "pricing:propose", "pricing:publish"]);
-    agent = await tokenHeaders(["catalog:read", "catalog:write"]);
+    agent = await tokenHeaders(["catalog:read", "catalog:write", "pricing:propose"]);
+    publisher = setup;
+    writeOnly = await tokenHeaders(["catalog:read", "catalog:write"]);
     reader = await tokenHeaders(["catalog:read"]);
 
     const cat = (await call("POST", "/v1/admin/categories", { slug: "meat-t", name: { en: "Meat" } }, setup)).json();
@@ -142,7 +146,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     const r = await bulk({
       priceListId: listId,
       items: [{ sku: "RICE-5", amountMinor: 3100, currency: "USD" }, { productSlug: "rice-t", amountMinor: 1, currency: "USD" }, { sku: "NOPE", amountMinor: 1, currency: "USD" }],
-    });
+    }, publisher);
     expect(r.statusCode).toBe(200);
     const j = r.json();
     expect(j.applied).toBe(0);
@@ -152,23 +156,24 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1.5, currency: "USD" }] })).statusCode).toBe(400);
   });
 
-  it("applies all prices in one go, by country list, with one audit row", async () => {
+  it("applies all prices in one go with pricing:publish, one audit row, applied counts only changes", async () => {
     const r = await bulk({
-      country: "SE",
+      priceListId: listId,
       items: [{ productSlug: "rice-t", variantLabel: "5 kg", amountMinor: 3100, currency: "USD" }, { variantId: riceVariants[1]!.id, amountMinor: 6000, currency: "USD" }, { productSlug: "lamb-t", variantLabel: "1 kg (leg)", amountMinor: 1600, currency: "USD" }],
-    });
+    }, publisher);
     expect(r.statusCode).toBe(200);
     const j = r.json();
-    expect(j).toMatchObject({ applied: 3, priceListId: listId });
+    expect(j).toMatchObject({ applied: 2, priceListId: listId });
     expect(j.results.map((x: { status: string }) => x.status)).toEqual(["ok", "unchanged", "ok"]);
     expect(await oldPrices()).toEqual([3100, 6000]);
     const rows = (await db.select().from(auditLog).where(eq(auditLog.entityId, listId))).filter((x) => x.action === "price.bulk_set");
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.after).toMatchObject({ count: 3, changes: expect.arrayContaining([{ variantId: riceVariants[0]!.id, sku: "RICE-5", old: 3000, new: 3100 }]) });
+    expect(rows[0]!.after).toMatchObject({ count: 2, changes: expect.arrayContaining([{ variantId: riceVariants[0]!.id, sku: "RICE-5", old: 3000, new: 3100 }]) });
+    expect((rows[0]!.after as { changes: unknown[] }).changes).toHaveLength(2);
   });
 
   it("rejects a currency mismatch with 422 and writes nothing", async () => {
-    const r = await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1000, currency: "EUR" }] });
+    const r = await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1000, currency: "EUR" }] }, publisher);
     expect(r.statusCode).toBe(422);
     expect(await oldPrices()).toEqual([3100, 6000]);
   });
@@ -180,5 +185,62 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, reader)).statusCode).toBe(403);
     expect((await app.inject({ method: "GET", url: "/v1/admin/catalog/find?q=rice" })).statusCode).toBe(401);
     expect(riceId).toBeTruthy();
+  });
+
+  describe("price list governance", () => {
+    let draftId: string;
+    it("an agent (pricing:propose) cannot change a published list; nothing changes", async () => {
+      const r = await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 3999, currency: "USD" }] });
+      expect(r.statusCode).toBe(403);
+      expect(await oldPrices()).toEqual([3100, 6000]);
+      expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, writeOnly)).statusCode).toBe(403);
+      // dry run on the published list is allowed
+      expect((await bulk({ priceListId: listId, dryRun: true, items: [{ sku: "RICE-5", amountMinor: 3999, currency: "USD" }] })).statusCode).toBe(200);
+      // country without a draft: 404 telling to create one
+      const c = await bulk({ country: "SE", items: [{ sku: "RICE-5", amountMinor: 3999, currency: "USD" }] });
+      expect(c.statusCode).toBe(404);
+      expect(c.json().error?.message ?? c.body).toMatch(/create_price_list/);
+    });
+    it("a token with pricing:publish can change a published list", async () => {
+      const r = await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 3100, currency: "USD" }] }, publisher);
+      expect(r.statusCode).toBe(200);
+    });
+    it("copyFromPriceListId copies prices; the agent edits the draft (also by country) and the live list is unchanged", async () => {
+      const mk = await call("POST", "/v1/admin/price-lists", { name: "SE draft", currency: "USD", countryCode: "SE", copyFromPriceListId: listId });
+      expect(mk.statusCode).toBe(200);
+      draftId = mk.json().id;
+      expect(mk.json().status).toBe("draft");
+      expect((await call("POST", "/v1/admin/price-lists", { name: "x", currency: "EUR", copyFromPriceListId: listId })).statusCode).toBe(422);
+      const r = await bulk({ priceListId: draftId, items: [{ sku: "RICE-5", amountMinor: 3300, currency: "USD" }] });
+      expect(r.statusCode).toBe(200);
+      expect(r.json()).toMatchObject({ applied: 1, results: [{ oldAmountMinor: 3100, newAmountMinor: 3300 }] });
+      const byCountry = await bulk({ country: "SE", items: [{ sku: "RICE-10", amountMinor: 6100, currency: "USD" }] });
+      expect(byCountry.json()).toMatchObject({ applied: 1, priceListId: draftId, results: [{ oldAmountMinor: 6000 }] });
+      expect(await oldPrices()).toEqual([3100, 6000]);
+    });
+    it("reports compareAtDropped and keeps other results honest", async () => {
+      await call("PUT", `/v1/admin/variants/${riceVariants[1]!.id}/prices/${draftId}`, { amountMinor: 6100, compareAtMinor: 7000 }, setup);
+      const r = await bulk({ priceListId: draftId, items: [{ sku: "RICE-10", amountMinor: 7000, currency: "USD" }] });
+      expect(r.json().results[0]).toMatchObject({ status: "ok", compareAtDropped: true });
+    });
+    it("lookups ignore archived products and inactive variants", async () => {
+      const p = (await call("POST", "/v1/admin/products", { slug: "gone-t", countries: ["US"], translations: [{ locale: "en", name: "Gone" }], variants: [{ sku: "GONE-1", name: { en: "g" } }] }, setup)).json();
+      await call("POST", `/v1/admin/products/${p.id}/archive`, {}, setup).catch(() => undefined);
+      await db.execute(sql`update products set status = 'archived' where id = ${p.id}`);
+      const r = await bulk({ priceListId: draftId, items: [{ sku: "GONE-1", amountMinor: 100, currency: "USD" }] });
+      expect(r.json().results[0]).toMatchObject({ status: "error" });
+    });
+    it("edit: addVariants is idempotent, empty patch is a no-op without audit, approved is kept", async () => {
+      const edit = (patch: object) => call("POST", "/v1/admin/catalog/edit", { slug: "rice-t", patch });
+      const before = (await db.select().from(auditLog).where(eq(auditLog.entityId, riceId))).filter((x) => x.action === "catalog.edit_item").length;
+      expect((await edit({})).statusCode).toBe(200);
+      expect((await edit({ addVariants: [{ label: { en: "5 kg" } }] })).json().variants).toHaveLength(2);
+      const after = (await db.select().from(auditLog).where(eq(auditLog.entityId, riceId))).filter((x) => x.action === "catalog.edit_item").length;
+      expect(after).toBe(before);
+      await db.execute(sql`update product_translations set approved = false where product_id = ${riceId} and locale = 'en'`);
+      await edit({ name: { en: "Iranian rice!" } });
+      const t = (await db.execute(sql`select approved from product_translations where product_id = ${riceId} and locale = 'en'`)).rows[0];
+      expect((t as { approved: boolean }).approved).toBe(false);
+    });
   });
 });
