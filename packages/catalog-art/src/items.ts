@@ -259,6 +259,7 @@ const flakes = (c: Ctx, w: number): string => Array.from({ length: 110 }, (_, i)
   const x = X + Math.cos(a) * r * w / 2, y = B - 128 - Math.abs(Math.sin(a)) * r * 120;
   return ell(c, x, y, 3.4 + (i % 4), 2.2 + (i % 3) * 0.6, i % 5 === 0 ? "plum" : i % 3 === 0 ? "saffron" : "tomato", `transform="rotate(${(i * 47) % 180} ${n(x)} ${n(y)})" opacity=".9"`);
 }).join("");
+add("black-pepper", "spices", (c) => heapBowl(c, P.pepper2!, { bowl: "cream", k: 1.0, seed: "pep", n: 300 }));
 add("red-pepper", "spices", (c) => spice(c, "tomato", flakes(c, 300) + heap(c, { cx: X, cy: B - 175, w: 200, h: 110, n: 12, seed: "chili" }, P.chili2!(c))));
 add("cinnamon", "spices", (c) => {
   const stick = (dx: number, rt: number) => at(X + dx, B - 205, rt, 1, rect(c, -14, -105, 28, 230, "brown", 14) + ell(c, 0, -105, 14, 8, "wheat") + ell(c, 0, -105, 6, 3.5, "brown") + line("M-6 -85l0 190M5 -80l0 170", "wheat", 2.5, 0.5));
