@@ -4,6 +4,8 @@ import { ProductCard } from "../../../components/product-card"
 import { getCountry, listCategories, listProducts } from "../../../lib/catalog"
 import { getT } from "../../../lib/locale"
 
+const CAT_ART = new Set<string>(["bread", "staples", "legumes", "meat", "dairy", "fruit", "vegetables", "canned", "beverages", "nuts", "spices", "household", "personal-care", "senior-care"])
+
 export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const { locale, t } = await getT()
@@ -20,7 +22,12 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
         <Link href="/">{t("nav.home")}</Link> / <span>{category.name}</span>
       </nav>
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-semibold">{category.name}</h1>
+        <div className="flex items-center gap-3">
+          {CAT_ART.has(category.slug) && (
+            <img src={`/cat/${category.slug}.svg`} alt="" width={48} height={48} className="size-12 rounded-full object-cover" />
+          )}
+          <h1 className="text-xl font-semibold">{category.name}</h1>
+        </div>
         <span className="text-sm text-ink-600">{t("shop.catalog.products", { n: total })}</span>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1">
