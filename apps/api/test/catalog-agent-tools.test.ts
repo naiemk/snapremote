@@ -1,0 +1,184 @@
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { apiTokens, auditLog, createDb, runMigrations } from "@snapremote/db";
+import { eq } from "drizzle-orm";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { generateToken } from "../src/auth/tokens.js";
+
+let container: StartedPostgreSqlContainer | undefined;
+const externalUrl = process.env.TEST_DATABASE_URL;
+try {
+  if (!externalUrl) container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const probe = new pg.Client({ connectionString: externalUrl ?? container!.getConnectionUri(), connectionTimeoutMillis: 5000 });
+  await probe.connect();
+  await probe.end();
+} catch (err) {
+  console.warn("Docker/Postgres unavailable, skipping integration tests:", (err as Error).message);
+  await container?.stop().catch(() => undefined);
+  container = undefined;
+  if (externalUrl) throw err;
+}
+afterAll(async () => {
+  await container?.stop();
+});
+
+describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, bulk prices)", () => {
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let db: ReturnType<typeof createDb>["db"];
+  let close: () => Promise<void>;
+  let setup: Record<string, string>;
+  let agent: Record<string, string>;
+  let reader: Record<string, string>;
+  let listId: string;
+  let lambId: string;
+  let riceId: string;
+  let riceVariants: { id: string; sku: string }[];
+  let lambVariant: string;
+
+  async function tokenHeaders(scopes: string[]) {
+    const t = generateToken();
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    return { authorization: `Bearer ${t.token}` };
+  }
+  const call = (method: "GET" | "POST", url: string, payload?: unknown, headers = agent) => app.inject({ method, url, payload: payload as object, headers });
+  const find = (q: string, extra = "") => call("GET", `/v1/admin/catalog/find?q=${encodeURIComponent(q)}${extra}`);
+  const bulk = (body: object, headers = agent) => call("POST", "/v1/admin/catalog/prices-bulk", body, { ...headers, "idempotency-key": "k-" + Math.random() });
+
+  beforeAll(async () => {
+    const url = externalUrl ?? container!.getConnectionUri();
+    await runMigrations(url);
+    const d = createDb(url);
+    db = d.db;
+    close = d.close;
+    app = await buildApp({ db, logLevel: "silent", devMode: true, rateLimit: false });
+    setup = await tokenHeaders(["catalog:read", "catalog:write", "pricing:propose", "pricing:publish"]);
+    agent = await tokenHeaders(["catalog:read", "catalog:write"]);
+    reader = await tokenHeaders(["catalog:read"]);
+
+    const cat = (await call("POST", "/v1/admin/categories", { slug: "meat-t", name: { en: "Meat" } }, setup)).json();
+    const pl = (await call("POST", "/v1/admin/price-lists", { name: "agent USD SE", currency: "USD", countryCode: "SE" }, setup)).json();
+    listId = pl.id;
+    const mk = async (body: object) => (await call("POST", "/v1/admin/products", { categoryId: cat.id, countries: ["US"], ...body }, setup)).json();
+    const lamb = await mk({
+      slug: "lamb-t",
+      translations: [{ locale: "en", name: "Lamb" }, { locale: "fa", name: "گوشت گوسفندی" }],
+      variants: [{ sku: "LAMB-1", name: { en: "1 kg", fa: "۱ کیلوگرم" }, weightG: 1000 }],
+    });
+    lambId = lamb.id;
+    lambVariant = lamb.variants[0].id;
+    const rice = await mk({
+      slug: "rice-t",
+      translations: [{ locale: "en", name: "Iranian rice" }, { locale: "fa", name: "برنج ایرانی" }],
+      variants: [{ sku: "RICE-5", name: { en: "5 kg" }, weightG: 5000 }, { sku: "RICE-10", name: { en: "10 kg" }, weightG: 10000 }],
+    });
+    riceId = rice.id;
+    riceVariants = rice.variants;
+    await mk({ slug: "dup-a", translations: [{ locale: "en", name: "Twin" }], variants: [{ sku: "TWIN-A", name: { en: "x" } }] });
+    await mk({ slug: "dup-b", translations: [{ locale: "en", name: "Twin" }], variants: [{ sku: "TWIN-B", name: { en: "x" } }] });
+    await call("PUT", `/v1/admin/variants/${lambVariant}/prices/${listId}`, { amountMinor: 1500 }, setup);
+    await call("PUT", `/v1/admin/variants/${riceVariants[0]!.id}/prices/${listId}`, { amountMinor: 3000 }, setup);
+    await call("PUT", `/v1/admin/variants/${riceVariants[1]!.id}/prices/${listId}`, { amountMinor: 6000 }, setup);
+    expect((await call("POST", `/v1/admin/price-lists/${listId}/publish`, {}, setup)).statusCode).toBe(200);
+  }, 120_000);
+  afterAll(async () => {
+    await app?.close();
+    await close?.();
+  });
+
+  it("finds products by Persian name, slug, SKU and label, with prices", async () => {
+    const r = (await find("گوسفندی")).json();
+    expect(r.products).toHaveLength(1);
+    expect(r.products[0]).toMatchObject({ id: lambId, slug: "lamb-t", category: "meat-t", unit: "pcs", name: { en: "Lamb", fa: "گوشت گوسفندی" } });
+    expect(r.products[0].variants[0]).toMatchObject({ sku: "LAMB-1", weightGrams: 1000, label: { en: "1 kg" }, price: null });
+    expect((await find("RICE-5", "&country=SE")).json().products[0].slug).toBe("rice-t");
+    expect((await find("lamb-1")).json().products).toHaveLength(1);
+    const priced = (await find("برنج", "&country=SE")).json().products[0];
+    expect(priced.variants.map((v: { price: { amountMinor: number } }) => v.price.amountMinor)).toEqual([3000, 6000]);
+    expect(priced.variants[0].price).toMatchObject({ priceListId: listId, currency: "USD" });
+    expect((await find("rice-t", "&category=nope")).json().products).toHaveLength(0);
+  });
+
+  it("edits by name: rename, resize, add variant; one audit row with before/after", async () => {
+    const res = await call("POST", "/v1/admin/catalog/edit", {
+      name: "گوشت گوسفندی",
+      patch: {
+        name: { en: "Lamb leg, bone-in", fa: "ران گوسفندی با استخوان" },
+        variants: [{ currentLabel: "1 kg", weightGrams: 1100, label: { en: "1 kg (leg)" } }],
+        addVariants: [{ label: { en: "2 kg", fa: "۲ کیلوگرم" }, weightGrams: 2000 }],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const p = res.json();
+    expect(p.name).toEqual({ en: "Lamb leg, bone-in", fa: "ران گوسفندی با استخوان" });
+    expect(p.variants).toHaveLength(2);
+    expect(p.variants[0]).toMatchObject({ id: lambVariant, weightGrams: 1100, label: { en: "1 kg (leg)", fa: "۱ کیلوگرم" } });
+    expect(p.variants[1]).toMatchObject({ weightGrams: 2000, label: { en: "2 kg", fa: "۲ کیلوگرم" } });
+    expect(p.variants[1].sku).toBeTruthy();
+    const rows = await db.select().from(auditLog).where(eq(auditLog.entityId, lambId));
+    const row = rows.filter((r) => r.action === "catalog.edit_item");
+    expect(row).toHaveLength(1);
+    expect((row[0]!.before as { variants: unknown[] }).variants).toHaveLength(1);
+    expect((row[0]!.after as { variants: unknown[] }).variants).toHaveLength(2);
+    expect((await call("POST", "/v1/admin/catalog/edit", { slug: "nope-t", patch: {} })).statusCode).toBe(404);
+  });
+
+  it("returns 409 for an ambiguous name", async () => {
+    const res = await call("POST", "/v1/admin/catalog/edit", { name: "twin", patch: { unit: "kg" } });
+    expect(res.statusCode).toBe(409);
+    expect((await call("POST", "/v1/admin/catalog/edit", { slug: "dup-a", patch: { unit: "kg" } })).json().unit).toBe("kg");
+  });
+
+  const oldPrices = async () => (await find("rice-t", "&country=SE")).json().products[0].variants.map((v: { price: { amountMinor: number } }) => v.price.amountMinor);
+
+  it("dry-run changes nothing", async () => {
+    const r = await bulk({ priceListId: listId, dryRun: true, items: [{ sku: "RICE-5", amountMinor: 3100, currency: "USD" }] });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ applied: 0, dryRun: true, results: [{ index: 0, sku: "RICE-5", oldAmountMinor: 3000, newAmountMinor: 3100, status: "ok" }] });
+    expect(await oldPrices()).toEqual([3000, 6000]);
+  });
+
+  it("applies nothing when one item is bad", async () => {
+    const r = await bulk({
+      priceListId: listId,
+      items: [{ sku: "RICE-5", amountMinor: 3100, currency: "USD" }, { productSlug: "rice-t", amountMinor: 1, currency: "USD" }, { sku: "NOPE", amountMinor: 1, currency: "USD" }],
+    });
+    expect(r.statusCode).toBe(200);
+    const j = r.json();
+    expect(j.applied).toBe(0);
+    expect(j.results.map((x: { status: string }) => x.status)).toEqual(["ok", "error", "error"]);
+    expect(j.results[1].error).toMatch(/variantLabel is required/);
+    expect(await oldPrices()).toEqual([3000, 6000]);
+    expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1.5, currency: "USD" }] })).statusCode).toBe(400);
+  });
+
+  it("applies all prices in one go, by country list, with one audit row", async () => {
+    const r = await bulk({
+      country: "SE",
+      items: [{ productSlug: "rice-t", variantLabel: "5 kg", amountMinor: 3100, currency: "USD" }, { variantId: riceVariants[1]!.id, amountMinor: 6000, currency: "USD" }, { productSlug: "lamb-t", variantLabel: "1 kg (leg)", amountMinor: 1600, currency: "USD" }],
+    });
+    expect(r.statusCode).toBe(200);
+    const j = r.json();
+    expect(j).toMatchObject({ applied: 3, priceListId: listId });
+    expect(j.results.map((x: { status: string }) => x.status)).toEqual(["ok", "unchanged", "ok"]);
+    expect(await oldPrices()).toEqual([3100, 6000]);
+    const rows = (await db.select().from(auditLog).where(eq(auditLog.entityId, listId))).filter((x) => x.action === "price.bulk_set");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.after).toMatchObject({ count: 3, changes: expect.arrayContaining([{ variantId: riceVariants[0]!.id, sku: "RICE-5", old: 3000, new: 3100 }]) });
+  });
+
+  it("rejects a currency mismatch with 422 and writes nothing", async () => {
+    const r = await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1000, currency: "EUR" }] });
+    expect(r.statusCode).toBe(422);
+    expect(await oldPrices()).toEqual([3100, 6000]);
+  });
+
+  it("enforces scopes with real Bearer tokens", async () => {
+    expect((await find("rice-t", "")).statusCode).toBe(200);
+    expect((await call("GET", "/v1/admin/catalog/find?q=rice", undefined, reader)).statusCode).toBe(200);
+    expect((await call("POST", "/v1/admin/catalog/edit", { slug: "rice-t", patch: { unit: "kg" } }, reader)).statusCode).toBe(403);
+    expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, reader)).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/v1/admin/catalog/find?q=rice" })).statusCode).toBe(401);
+    expect(riceId).toBeTruthy();
+  });
+});

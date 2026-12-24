@@ -7,6 +7,8 @@ import {
   createVariantRoute,
   deleteCategoryRoute,
   deleteMediaRoute,
+  editCatalogItemRoute,
+  findProductsRoute,
   getAdminProductRoute,
   listAdminProductsRoute,
   listCategoriesRoute,
@@ -19,6 +21,7 @@ import {
   publishPriceListRoute,
   publishProductRoute,
   removeVariantPriceRoute,
+  setPricesBulkRoute,
   setProductMediaRoute,
   setVariantPriceRoute,
   unpublishProductRoute,
@@ -28,6 +31,7 @@ import {
   updateVariantRoute,
   uploadMediaRoute,
   type AdminProduct,
+  type FindProduct,
   type CatalogCategory,
   type Locale,
   type MediaImage,
@@ -382,7 +386,246 @@ export const uploadMediaImpl = implement(uploadMediaRoute, {
   audit: { action: "media.upload", entityType: "media", entityId: (_i, o) => o.id },
 });
 
+// ---- agent tools: find / edit by name, bulk prices -----------------------------------------------------
+/** Lower-cases and turns the Persian half-space (ZWNJ) into a plain space, so "چرخ کرده" finds "چرخ‌کرده". */
+const normText = (t: string) => t.replace(/\u200c/g, " ").toLowerCase();
+const normCol = (col: SQL | unknown) => sql`lower(translate(${col}, ${"\u200c"}, ' '))`;
+const locValues = (o: unknown): string[] => Object.values((o ?? {}) as Record<string, string>).filter((x) => typeof x === "string");
+
+async function findShapes(db: DbExec, ids: string[], country: string | undefined): Promise<FindProduct[]> {
+  const b = await loadBundle(db, ids);
+  const lists = await pricingLists(db, country ?? "");
+  const cats = await db.select({ id: categories.id, slug: categories.slug }).from(categories);
+  const slugOf = new Map(cats.map((c) => [c.id, c.slug]));
+  return b.products.map((p) => {
+    const vs = b.variants.get(p.id) ?? [];
+    // Same rule as the shop: the best-ranked list that prices any active variant of the product.
+    const list = lists.find((l) => vs.some((v) => v.active && (b.prices.get(v.id) ?? []).some((x) => x.priceListId === l.id)));
+    return {
+      id: p.id,
+      slug: p.slug,
+      status: p.status,
+      category: p.categoryId ? (slugOf.get(p.categoryId) ?? null) : null,
+      name: Object.fromEntries((b.translations.get(p.id) ?? []).map((t) => [t.locale, t.name])) as LocText,
+      unit: p.unit,
+      variants: vs.map((v) => {
+        const pr = list ? (b.prices.get(v.id) ?? []).find((x) => x.priceListId === list.id) : undefined;
+        return {
+          id: v.id,
+          sku: v.sku,
+          label: v.name as LocText,
+          weightGrams: v.weightG,
+          price: pr ? { priceListId: pr.priceListId, amountMinor: Number(pr.amountMinor), currency: pr.currency } : null,
+        };
+      }),
+    };
+  });
+}
+
+async function resolveEditTarget(db: DbExec, input: { id?: string | undefined; slug?: string | undefined; name?: string | undefined }): Promise<string> {
+  const live = sql`${products.status} <> 'archived'`;
+  if (input.id !== undefined) {
+    const [r] = await db.select({ id: products.id }).from(products).where(and(eq(products.id, input.id), live)).limit(1);
+    if (!r) throw new ApiError(404, "not_found", "Product not found");
+    return r.id;
+  }
+  if (input.slug !== undefined) {
+    const [r] = await db.select({ id: products.id }).from(products).where(and(eq(products.slug, input.slug), live)).limit(1);
+    if (!r) throw new ApiError(404, "not_found", "Product not found");
+    return r.id;
+  }
+  const n = normText(input.name!);
+  const rows = await db
+    .selectDistinct({ id: products.id, slug: products.slug })
+    .from(products)
+    .where(and(live, sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and ${normCol(sql`pt.name`)} = ${n})`));
+  if (rows.length === 0) throw new ApiError(404, "not_found", `No product named "${input.name}"`);
+  if (rows.length > 1) throw new ApiError(409, "ambiguous_name", `More than one product is named "${input.name}": ${rows.map((r) => r.slug).join(", ")}. Use id or slug.`);
+  return rows[0]!.id;
+}
+
+async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined }) {
+  if (input.priceListId) {
+    // Lock the list so concurrent bulk edits serialize.
+    const [l] = await db.select().from(priceLists).where(eq(priceLists.id, input.priceListId)).limit(1).for("update");
+    if (!l) throw new ApiError(404, "not_found", "Price list not found");
+    return l;
+  }
+  const [l] = await pricingLists(db, input.country!);
+  if (!l) throw new ApiError(404, "not_found", `No published price list for ${input.country}`);
+  const [locked] = await db.select().from(priceLists).where(eq(priceLists.id, l.id)).limit(1).for("update");
+  return locked!;
+}
+
+type BulkItem = { variantId?: string | undefined; sku?: string | undefined; productSlug?: string | undefined; variantLabel?: string | undefined; amountMinor: number; currency: string };
+type VariantRow = Row<typeof productVariants>;
+
+/** Resolves every item to a variant, or an error string. Nothing is written. */
+async function resolveBulkItems(db: DbExec, items: BulkItem[]): Promise<{ v: VariantRow | null; error?: string }[]> {
+  const ids = [...new Set(items.flatMap((i) => (i.variantId ? [i.variantId] : [])))];
+  const skus = [...new Set(items.flatMap((i) => (i.sku ? [i.sku] : [])))];
+  const slugs = [...new Set(items.flatMap((i) => (i.productSlug ? [i.productSlug] : [])))];
+  const live = isNull(productVariants.archivedAt);
+  const byId = new Map<string, VariantRow>();
+  const bySku = new Map<string, VariantRow>();
+  const bySlug = new Map<string, VariantRow[]>();
+  if (ids.length) for (const v of await db.select().from(productVariants).where(and(inArray(productVariants.id, ids), live))) byId.set(v.id, v);
+  if (skus.length) for (const v of await db.select().from(productVariants).where(and(inArray(productVariants.sku, skus), live))) bySku.set(v.sku, v);
+  if (slugs.length) {
+    const rows = await db
+      .select({ v: productVariants, slug: products.slug })
+      .from(productVariants)
+      .innerJoin(products, eq(products.id, productVariants.productId))
+      .where(and(inArray(products.slug, slugs), live, sql`${products.status} <> 'archived'`))
+      .orderBy(asc(productVariants.createdAt));
+    for (const r of rows) bySlug.set(r.slug, [...(bySlug.get(r.slug) ?? []), r.v]);
+  }
+  return items.map((i) => {
+    if (i.variantId) {
+      const v = byId.get(i.variantId);
+      return v ? { v } : { v: null, error: "variant not found" };
+    }
+    if (i.sku) {
+      const v = bySku.get(i.sku);
+      return v ? { v } : { v: null, error: `no variant with SKU ${i.sku}` };
+    }
+    const vs = bySlug.get(i.productSlug!) ?? [];
+    if (vs.length === 0) return { v: null, error: `no product (or no variants) for slug ${i.productSlug}` };
+    if (i.variantLabel === undefined) {
+      return vs.length === 1 ? { v: vs[0]! } : { v: null, error: `product ${i.productSlug} has ${vs.length} variants: variantLabel is required` };
+    }
+    const want = normText(i.variantLabel);
+    const hit = vs.filter((v) => locValues(v.name).some((l) => normText(l) === want));
+    if (hit.length === 1) return { v: hit[0]! };
+    return { v: null, error: hit.length === 0 ? `no variant of ${i.productSlug} labelled "${i.variantLabel}"` : `label "${i.variantLabel}" matches ${hit.length} variants of ${i.productSlug}` };
+  });
+}
+
 export const catalogRouteImpls: RouteImpl[] = [
+  // ---- agent tools
+  implement(findProductsRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const n = like(normText(input.q));
+      const conds: SQL[] = [
+        sql`${products.status} <> 'archived'`,
+        sql`(${normCol(products.slug)} like ${n}
+          or exists (select 1 from product_translations pt where pt.product_id = ${products.id} and ${normCol(sql`pt.name`)} like ${n})
+          or exists (select 1 from product_variants pv where pv.product_id = ${products.id} and pv.archived_at is null and (
+            ${normCol(sql`pv.sku`)} like ${n}
+            or exists (select 1 from jsonb_each_text(pv.name) l where ${normCol(sql`l.value`)} like ${n}))))`,
+      ];
+      if (input.category) conds.push(sql`${products.categoryId} in (select id from categories where slug = ${input.category})`);
+      const rows = await db.select({ id: products.id }).from(products).where(and(...conds)).orderBy(asc(products.slug)).limit(input.limit);
+      return { products: await findShapes(db, rows.map((r) => r.id), input.country) };
+    },
+  }),
+  implement(editCatalogItemRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const productId = await resolveEditTarget(db, input);
+      const { patch } = input;
+      const [p] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
+      if (!p) throw new ApiError(404, "not_found", "Product not found");
+      if (patch.unit !== undefined) await db.update(products).set({ unit: patch.unit }).where(eq(products.id, productId));
+      if (patch.name || patch.description) {
+        const existing = await db.select().from(productTranslations).where(eq(productTranslations.productId, productId));
+        const byLocale = new Map(existing.map((t) => [t.locale, t]));
+        const locales = new Set([...Object.keys(patch.name ?? {}), ...Object.keys(patch.description ?? {})] as Locale[]);
+        for (const locale of locales) {
+          const cur = byLocale.get(locale);
+          const name = patch.name?.[locale] ?? cur?.name;
+          if (!name) throw new ApiError(422, "name_required", `A ${locale} description needs a ${locale} name`);
+          await upsertTranslations(db, productId, [{ locale, name, description: patch.description?.[locale] ?? cur?.description ?? null, approved: true }]);
+        }
+      }
+      const vs = await db.select().from(productVariants).where(and(eq(productVariants.productId, productId), isNull(productVariants.archivedAt)));
+      for (const e of patch.variants ?? []) {
+        const hits = vs.filter((v) =>
+          e.id !== undefined ? v.id === e.id : e.currentSku !== undefined ? v.sku === e.currentSku : locValues(v.name).some((l) => normText(l) === normText(e.currentLabel!)),
+        );
+        const what = e.id ?? e.currentSku ?? e.currentLabel;
+        if (hits.length === 0) throw new ApiError(404, "variant_not_found", `No variant matching "${what}" on this product`);
+        if (hits.length > 1) throw new ApiError(409, "ambiguous_variant", `More than one variant matches "${what}"; use id or currentSku`);
+        const v = hits[0]!;
+        const set: Partial<typeof productVariants.$inferInsert> = { updatedAt: new Date() };
+        if (e.label) set.name = { ...(v.name as LocText), ...e.label };
+        if (e.weightGrams !== undefined) set.weightG = e.weightGrams;
+        if (e.sku !== undefined) set.sku = e.sku;
+        await guarded(() => db.update(productVariants).set(set).where(eq(productVariants.id, v.id)), "SKU");
+      }
+      for (const a of patch.addVariants ?? []) {
+        const sku = a.sku ?? `${p.slug}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase().slice(0, 64);
+        await guarded(() => db.insert(productVariants).values({ productId, sku, name: a.label, weightG: a.weightGrams ?? null, active: true }), "SKU");
+      }
+      await touchProduct(db, productId);
+      return (await findShapes(db, [productId], undefined))[0]!;
+    },
+    audit: {
+      action: "catalog.edit_item",
+      entityType: "product",
+      entityId: (_i, o) => o.id,
+      before: async ({ db, input }) => (await findShapes(db, [await resolveEditTarget(db, input)], undefined))[0],
+    },
+  }),
+  implement(setPricesBulkRoute, {
+    tags: ["catalog"],
+    handler: async ({ db, input }) => {
+      const list = await resolvePriceList(db, input);
+      const bad = input.items.findIndex((i) => i.currency !== list.currency);
+      if (bad >= 0) throw new ApiError(422, "currency_mismatch", `Item ${bad} is in ${input.items[bad]!.currency} but the price list is ${list.currency}`);
+      const resolved = await resolveBulkItems(db, input.items);
+      const seen = new Set<string>();
+      const errors = resolved.map((r) => {
+        if (!r.v) return r.error!;
+        if (seen.has(r.v.id)) return "duplicate: this variant appears more than once";
+        seen.add(r.v.id);
+        return undefined;
+      });
+      const vids = resolved.flatMap((r) => (r.v ? [r.v.id] : []));
+      const old = new Map<string, Row<typeof prices>>();
+      if (vids.length) for (const pr of await db.select().from(prices).where(and(eq(prices.priceListId, list.id), inArray(prices.variantId, vids)))) old.set(pr.variantId, pr);
+      const results = input.items.map((it, index) => {
+        const v = resolved[index]!.v;
+        const o = v ? old.get(v.id) : undefined;
+        const oldAmountMinor = o ? Number(o.amountMinor) : null;
+        const err = errors[index];
+        return {
+          index,
+          variantId: v?.id ?? null,
+          sku: v?.sku ?? null,
+          oldAmountMinor,
+          newAmountMinor: it.amountMinor,
+          status: (err ? "error" : oldAmountMinor === it.amountMinor ? "unchanged" : "ok") as "ok" | "unchanged" | "error",
+          ...(err ? { error: err } : {}),
+        };
+      });
+      const base = { dryRun: input.dryRun, priceListId: list.id, currency: list.currency };
+      if (input.dryRun || errors.some(Boolean)) return { applied: 0, ...base, results };
+      const touched = new Set<string>();
+      for (const r of results) {
+        const amount = BigInt(r.newAmountMinor);
+        const o = old.get(r.variantId!);
+        // A compare-at ("was") price must stay above the price; drop it if the new price reaches it.
+        const compareAt = o?.compareAtMinor != null && o.compareAtMinor > amount ? o.compareAtMinor : null;
+        await db
+          .insert(prices)
+          .values({ priceListId: list.id, variantId: r.variantId!, amountMinor: amount, compareAtMinor: compareAt, currency: list.currency })
+          .onConflictDoUpdate({ target: [prices.priceListId, prices.variantId], set: { amountMinor: amount, compareAtMinor: compareAt, currency: list.currency } });
+        touched.add(resolved[r.index]!.v!.productId);
+      }
+      for (const pid of touched) await touchProduct(db, pid);
+      return { applied: results.length, ...base, results };
+    },
+    audit: {
+      action: "price.bulk_set",
+      entityType: "price_list",
+      entityId: (_i, o) => o.priceListId,
+      skip: (_b, o) => o.applied === 0,
+      after: (o) => ({ count: o.applied, currency: o.currency, changes: o.results.map((r) => ({ variantId: r.variantId, sku: r.sku, old: r.oldAmountMinor, new: r.newAmountMinor })) }),
+    },
+  }),
+
   // ---- categories
   implement(listCategoriesRoute, {
     tags: ["catalog"],

@@ -274,6 +274,130 @@ export const unpublishProductRoute = defineRoute({
   scope: "catalog:write",
 });
 
+// ---- agent tools: find / edit by name, bulk prices ------------------------------------------------------
+export const findVariantSchema = z.object({
+  id: uuid,
+  sku: z.string(),
+  label: localizedTextSchema,
+  weightGrams: z.number().int().nullable(),
+  price: z.object({ priceListId: uuid, amountMinor: minorSchema, currency: currencySchema }).nullable(),
+});
+export const findProductSchema = z.object({
+  id: uuid,
+  slug: z.string(),
+  status: productStatusSchema,
+  category: z.string().nullable(),
+  name: localizedTextSchema,
+  unit: z.string(),
+  variants: z.array(findVariantSchema),
+});
+export type FindProduct = z.infer<typeof findProductSchema>;
+
+export const findProductsRoute = defineRoute({
+  name: "find_products",
+  method: "GET",
+  path: "/v1/admin/catalog/find",
+  input: z.object({
+    /** Case-insensitive match on any locale of the product name, the product slug, a variant SKU or a variant label. */
+    q: z.string().min(1).max(100),
+    /** Category slug. */
+    category: z.string().max(120).optional(),
+    /** Resolves the price list the shop uses for that country; without it only global (country-less) lists are used. */
+    country: countryCodeSchema.optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+  output: z.object({ products: z.array(findProductSchema) }),
+  scope: "catalog:read",
+});
+
+export const editCatalogItemRoute = defineRoute({
+  name: "edit_catalog_item",
+  method: "POST",
+  path: "/v1/admin/catalog/edit",
+  input: z
+    .object({
+      /** Identify the product by exactly one of id, slug or exact name (any locale, case-insensitive). 409 if the name is ambiguous. */
+      id: uuid.optional(),
+      slug: z.string().max(120).optional(),
+      name: z.string().min(1).max(200).optional(),
+      patch: z
+        .object({
+          /** Per-locale; locales not given are kept. */
+          name: localizedTextSchema.optional(),
+          description: localizedTextSchema.optional(),
+          unit: z.string().min(1).max(20).optional(),
+          /** Edit existing variants. Identify each by id, currentSku or currentLabel; `sku` and `label` are the new values. */
+          variants: z
+            .array(
+              z
+                .object({
+                  id: uuid.optional(),
+                  currentSku: z.string().max(64).optional(),
+                  currentLabel: z.string().max(200).optional(),
+                  label: localizedTextSchema.optional(),
+                  weightGrams: z.number().int().positive().optional(),
+                  sku: z.string().min(1).max(64).optional(),
+                })
+                .refine((v) => [v.id, v.currentSku, v.currentLabel].filter((x) => x !== undefined).length === 1, "give exactly one of id, currentSku, currentLabel"),
+            )
+            .max(50)
+            .optional(),
+          addVariants: z
+            .array(z.object({ label: localizedTextSchema, weightGrams: z.number().int().positive().optional(), sku: z.string().min(1).max(64).optional() }))
+            .max(20)
+            .optional(),
+        })
+        .default({}),
+    })
+    .refine((v) => [v.id, v.slug, v.name].filter((x) => x !== undefined).length === 1, "give exactly one of id, slug, name"),
+  output: findProductSchema,
+  scope: "catalog:write",
+});
+
+export const bulkPriceItemSchema = z
+  .object({
+    variantId: uuid.optional(),
+    sku: z.string().max(64).optional(),
+    productSlug: z.string().max(120).optional(),
+    /** With productSlug: the variant label (any locale). Required when the product has more than one variant. */
+    variantLabel: z.string().max(200).optional(),
+    amountMinor: z.number().int().positive(),
+    currency: currencySchema,
+  })
+  .refine((v) => [v.variantId, v.sku, v.productSlug].filter((x) => x !== undefined).length === 1, "give exactly one of variantId, sku, productSlug");
+export const setPricesBulkRoute = defineRoute({
+  name: "set_prices_bulk",
+  method: "POST",
+  path: "/v1/admin/catalog/prices-bulk",
+  input: z
+    .object({
+      priceListId: uuid.optional(),
+      /** Used when priceListId is absent: the price list the shop uses for this country. */
+      country: countryCodeSchema.optional(),
+      dryRun: z.boolean().default(false),
+      items: z.array(bulkPriceItemSchema).min(1).max(500),
+    })
+    .refine((v) => v.priceListId !== undefined || v.country !== undefined, "give priceListId or country"),
+  output: z.object({
+    applied: z.number().int(),
+    dryRun: z.boolean(),
+    priceListId: uuid,
+    currency: currencySchema,
+    results: z.array(
+      z.object({
+        index: z.number().int(),
+        variantId: uuid.nullable(),
+        sku: z.string().nullable(),
+        oldAmountMinor: z.number().int().nullable(),
+        newAmountMinor: z.number().int(),
+        status: z.enum(["ok", "unchanged", "error"]),
+        error: z.string().optional(),
+      }),
+    ),
+  }),
+  scope: "catalog:write",
+});
+
 // ---- variants and prices (staff) -------------------------------------------------------------------
 export const createVariantRoute = defineRoute({
   name: "create_variant",
