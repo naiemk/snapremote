@@ -7,6 +7,7 @@ import { categories, createDb, media, prices, productCountries, productVariants,
 import { count, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
 import { IR_PRODUCTS, seedIranCatalog } from "../src/seed-ir-catalog.js";
 import { seedDemoCatalog } from "../src/seed.js";
 
@@ -81,5 +82,15 @@ describe.skipIf(!available)("iran catalog seed", () => {
       expect((ms[0]!.alt as { _art?: number })._art).toBe(ART_VERSION);
     }
     expect((await mediaOf("apple")).map((m) => m.id)).toEqual([upload!.id]);
+
+    // The public listing serves the seeded images without the internal _art marker.
+    const app = await buildApp({ db, logLevel: "silent", devMode: true, rateLimit: false });
+    const res = await app.inject({ url: "/v1/catalog/products?country=IR&locale=fa&category=bread&limit=48" });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    const list = res.json() as { products: { images: { alt: Record<string, string> }[] }[] };
+    expect(list.products.length).toBeGreaterThan(0);
+    expect(list.products[0]!.images[0]!.alt).toEqual(expect.objectContaining({ fa: expect.any(String) }));
+    expect(list.products[0]!.images[0]!.alt).not.toHaveProperty("_art");
   }, 120_000);
 });

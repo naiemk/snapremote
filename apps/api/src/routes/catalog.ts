@@ -83,7 +83,11 @@ const toCategory = (r: Row<typeof categories>): CatalogCategory => ({
 function mediaImage(r: Row<typeof media>): MediaImage {
   const urls: Record<string, string> = {};
   for (const v of r.variants as { name: string }[]) urls[v.name] = `/v1/media/${r.id}/${v.name}`;
-  return { id: r.id, alt: r.alt as LocText, sort: r.sort, urls };
+  // alt may carry internal markers (the IR seed's _art version): expose only locale strings.
+  const raw = (r.alt ?? {}) as Record<string, unknown>;
+  const alt: LocText = {};
+  for (const l of LOCALES) if (typeof raw[l] === "string") alt[l] = raw[l];
+  return { id: r.id, alt, sort: r.sort, urls };
 }
 
 interface Bundle {
