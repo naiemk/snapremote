@@ -436,9 +436,10 @@ async function resolveEditTarget(db: DbExec, input: { id?: string | undefined; s
   }
   const n = normText(input.name!);
   const rows = await db
-    .selectDistinct({ id: products.id, slug: products.slug })
+    .select({ id: products.id, slug: products.slug })
     .from(products)
-    .where(and(live, sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and ${normCol(sql`pt.name`)} = ${n})`));
+    .where(and(live, sql`exists (select 1 from product_translations pt where pt.product_id = ${products.id} and ${normCol(sql`pt.name`)} = ${n})`))
+    .groupBy(products.id, products.slug);
   if (rows.length === 0) throw new ApiError(404, "not_found", `No product named "${input.name}"`);
   if (rows.length > 1) throw new ApiError(409, "ambiguous_name", `More than one product is named "${input.name}": ${rows.map((r) => r.slug).join(", ")}. Use id or slug.`);
   return rows[0]!.id;

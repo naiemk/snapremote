@@ -41,7 +41,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
     return { authorization: `Bearer ${t.token}` };
   }
-  const call = (method: "GET" | "POST", url: string, payload?: unknown, headers = agent) => app.inject({ method, url, payload: payload as object, headers });
+  const call = (method: "GET" | "POST" | "PUT", url: string, payload?: unknown, headers = agent) => app.inject({ method, url, payload: payload as object, headers });
   const find = (q: string, extra = "") => call("GET", `/v1/admin/catalog/find?q=${encodeURIComponent(q)}${extra}`);
   const bulk = (body: object, headers = agent) => call("POST", "/v1/admin/catalog/prices-bulk", body, { ...headers, "idempotency-key": "k-" + Math.random() });
 
