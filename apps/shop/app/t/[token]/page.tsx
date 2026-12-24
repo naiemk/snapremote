@@ -2,7 +2,7 @@ import { Check } from "lucide-react"
 import { Card, CardContent } from "@snapremote/ui"
 import { getT } from "../../../lib/locale"
 import { TRACK_STEPS, trackStepIndex } from "../../../lib/orders"
-import type { MessageKey } from "@snapremote/i18n"
+import { formatDate, type MessageKey } from "@snapremote/i18n"
 import type { Tracking } from "../../../lib/api"
 
 export const dynamic = "force-dynamic"
@@ -24,7 +24,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const tr = await load(token)
   if (!tr) return <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{t("buy.track.notFound")}</p>
   const cur = trackStepIndex(tr.status)
-  const fmt = (iso: string) => new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso))
+  const fmt = (iso: string) => formatDate(iso, locale)
   return (
     <div className="mx-auto max-w-md space-y-4" data-testid="tracking">
       <div className="rounded-2xl bg-brand-600 p-5 text-white">

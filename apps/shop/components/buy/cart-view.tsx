@@ -92,7 +92,7 @@ function Cart({ locale }: { locale: Locale }) {
           </Card>
         )
       })}
-      <div className="sticky bottom-16 flex items-center justify-between gap-3 rounded-2xl border border-line-200 bg-white p-3 shadow md:bottom-4">
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.5rem)] flex items-center justify-between gap-3 rounded-2xl border border-line-200 bg-white p-3 shadow md:bottom-4">
         <div className="text-sm"><span className="text-ink-600">{t("buy.cart.subtotal")}</span> <strong>{formatMinor(cart.subtotalMinor, cart.currency, locale)}</strong></div>
         <Button asChild className="h-11"><Link href="/checkout" data-testid="go-checkout">{t("buy.cart.checkout")}</Link></Button>
       </div>

@@ -1,14 +1,14 @@
+import type { When } from "../lib/locale"
 import { randomUUID } from "node:crypto"
 import Link from "next/link"
 import { Badge, Card, CardContent, Input } from "@snapremote/ui"
 import type { ScreeningHitDto } from "@snapremote/schemas"
 import type { createT } from "@snapremote/i18n"
-import { when } from "../lib/fmt"
 import { ActionForm } from "./action-form"
 import { resolveHit } from "../app/admin/compliance/actions"
 
 /** One screening hit with its match details; `canResolve` adds the clear / confirm forms (compliance:review). */
-export function ScreeningHitCard({ h, t, canResolve, orderHref }: { h: ScreeningHitDto; t: ReturnType<typeof createT>; canResolve: boolean; orderHref?: string }) {
+export function ScreeningHitCard({ h, t, when, canResolve, orderHref }: { h: ScreeningHitDto; t: ReturnType<typeof createT>; when: When; canResolve: boolean; orderHref?: string }) {
   return (
     <Card>
       <CardContent className="space-y-2 py-4 text-sm" data-testid="hit-row">

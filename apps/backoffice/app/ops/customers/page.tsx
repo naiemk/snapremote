@@ -2,13 +2,12 @@ import Link from "next/link"
 import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { when } from "../../../lib/fmt"
 
 type Row = { id: string; name: string | null; email: string; createdAt: string }
 
 export default async function Customers({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await requireScope("customers:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const q = ((await searchParams).q ?? "").trim()
   const { customers } = q.length >= 2 ? await apiJson<{ customers: Row[] }>("GET", `/v1/ops/customers?${new URLSearchParams({ q, limit: "50" })}`) : { customers: [] as Row[] }
   return (

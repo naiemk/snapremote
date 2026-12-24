@@ -4,7 +4,6 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, Tabl
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
-import { when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { runNow } from "./actions"
 import type { RECONCILIATION_CHECKS } from "@snapremote/schemas"
@@ -16,7 +15,7 @@ type Run = { id: string; status: "ok" | "mismatch"; trigger: "cron" | "manual"; 
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ run?: string }> }) {
   const staff = await requireScope("ledger:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const q = await searchParams
   const list = await apiJson<{ runs: Run[] }>("GET", "/v1/ledger/reconciliation/runs?limit=30")
   const detail = q.run && /^[0-9a-f-]{36}$/.test(q.run) ? await apiJson<Run>("GET", `/v1/ledger/reconciliation/runs/${q.run}`) : null

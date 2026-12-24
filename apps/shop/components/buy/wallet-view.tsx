@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { WalletDto, WalletTransactionDto } from "@snapremote/schemas"
-import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
+import { createT, formatDate, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { api } from "../../lib/api"
 import { formatMinor } from "../../lib/money"
@@ -46,7 +46,7 @@ function Inner({ locale }: { locale: Locale }) {
     setBusy(true); setErr(false)
     try { await api.captureWalletTopup(pending.id); setPending(null); key.current = null; await load() } catch { setErr(true) } finally { setBusy(false) }
   }
-  const when = (d: string) => new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : locale, { dateStyle: "medium" }).format(new Date(d))
+  const when = (d: string) => formatDate(d, locale)
 
   return (
     <div className="mx-auto w-full max-w-md space-y-3 p-4" data-testid="wallet">

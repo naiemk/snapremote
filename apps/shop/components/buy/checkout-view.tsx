@@ -210,7 +210,7 @@ function Review({ locale }: { locale: Locale }) {
           <Button className="h-12 w-full" disabled={busy} onClick={approveFake} data-testid="fake-approve">{t("buy.co.fakeApprove")}</Button>
         </div>
       ) : (
-        <div className="sticky bottom-16 md:bottom-4">
+        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.5rem)] z-10 md:bottom-4">
           <div className="space-y-2">
             {(rails === null || rails.some((r) => r === "paypal" || r === "fake")) && (
               <Button className="h-12 w-full shadow" disabled={busy || guestBlocked || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">

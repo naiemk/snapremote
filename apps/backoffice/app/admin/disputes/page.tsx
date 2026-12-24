@@ -3,7 +3,7 @@ import { Badge, Card, CardContent, Table, TableBody, TableCell, TableHead, Table
 import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { money, when } from "../../../lib/fmt"
+import { money } from "../../../lib/fmt"
 
 export const dynamic = "force-dynamic"
 
@@ -14,7 +14,7 @@ export type DisputeRow = {
 
 export default async function Page() {
   await requireScope("disputes:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { disputes } = await apiJson<{ disputes: DisputeRow[] }>("GET", "/v1/disputes?limit=100")
   return (
     <div className="space-y-4">

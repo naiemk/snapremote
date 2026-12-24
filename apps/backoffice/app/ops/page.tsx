@@ -3,7 +3,6 @@ import { DELIVERY_STATES, FULFILLMENT_STATES } from "@snapremote/schemas"
 import { getT } from "../../lib/locale"
 import { requireScope } from "../../lib/auth"
 import { apiJson } from "../../lib/session"
-import { when } from "../../lib/fmt"
 import { Badge } from "@snapremote/ui"
 
 type FulfillmentState = (typeof FULFILLMENT_STATES)[number]
@@ -16,7 +15,7 @@ type SP = { taskState?: string; countryCode?: string }
 
 export default async function Board({ searchParams }: { searchParams: Promise<SP> }) {
   const staff = await requireScope("fulfillment:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const sp = await searchParams
   const qs = new URLSearchParams({ limit: "100" })
   if (sp.taskState && (FULFILLMENT_STATES as readonly string[]).includes(sp.taskState)) qs.set("taskState", sp.taskState)

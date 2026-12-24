@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createT, detectLocale, dir, localizeDigits, normalizeDigits } from "./index"
+import { createT, formatDate, formatDateTime, detectLocale, dir, localizeDigits, normalizeDigits } from "./index"
 
 describe("i18n", () => {
   it("detects locale by query > cookie > accept-language", () => {
@@ -21,5 +21,19 @@ describe("i18n", () => {
   it("t interpolates", () => {
     expect(createT("en")("nav.home")).toBe("Home")
     expect(createT("sv")("nav.home")).toBe("Hem")
+  })
+})
+
+describe("jalali dates", () => {
+  it("fa renders the Persian calendar with Persian digits", () => {
+    expect(formatDate("2026-03-21", "fa", { year: "numeric", month: "long", day: "numeric" })).toBe("۱ فروردین ۱۴۰۵")
+    expect(formatDate("2026-03-20", "fa", { year: "numeric", month: "numeric", day: "numeric" })).toBe("۱۴۰۴/۱۲/۲۹")
+  })
+  it("other locales stay Gregorian", () => {
+    expect(formatDate("2026-03-21", "en", { year: "numeric", month: "long", day: "numeric" })).toBe("March 21, 2026")
+    expect(formatDateTime("2026-03-21T09:05:00Z", "sv")).toBe("2026-03-21 09:05")
+  })
+  it("fa date-time is Jalali with Persian digits", () => {
+    expect(formatDateTime("2026-03-21T09:05:00Z", "fa")).toMatch(/^۱۴۰۵\/۰۱\/۰۱.*۰۹:۰۵$/)
   })
 })

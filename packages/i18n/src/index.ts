@@ -69,3 +69,33 @@ export function formatNumber(n: number, locale: Locale): string {
 }
 
 export const catalogKeys = (): string[] => Object.keys(en)
+
+const dateCache = new Map<string, Intl.DateTimeFormat>()
+
+/** Accepts a Date, a full ISO timestamp, or a bare YYYY-MM-DD (treated as UTC midnight). */
+function toDate(v: Date | string): Date {
+  return v instanceof Date ? v : new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v)
+}
+
+/**
+ * The one place user-facing dates are formatted. Locale fa uses the Jalali (Persian) calendar with Persian digits
+ * (`fa-IR-u-ca-persian`); other locales use their own default calendar. Dates are stored in UTC, so the default
+ * timeZone is UTC; pass `timeZone` to override.
+ */
+export function formatDate(v: Date | string, locale: Locale, opts: Intl.DateTimeFormatOptions = { dateStyle: "medium" }): string {
+  const tag = locale === "fa" ? "fa-IR-u-ca-persian" : locale
+  const o = { timeZone: "UTC", ...opts }
+  const key = `${tag}|${JSON.stringify(o)}`
+  let f = dateCache.get(key)
+  if (!f) {
+    f = new Intl.DateTimeFormat(tag, o)
+    dateCache.set(key, f)
+  }
+  return f.format(toDate(v))
+}
+
+/** Date and time to the minute (24h). Non-fa locales keep the compact `YYYY-MM-DD HH:mm` (UTC) form. */
+export function formatDateTime(v: Date | string, locale: Locale): string {
+  if (locale !== "fa") return toDate(v).toISOString().replace("T", " ").slice(0, 16)
+  return formatDate(v, locale, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+}

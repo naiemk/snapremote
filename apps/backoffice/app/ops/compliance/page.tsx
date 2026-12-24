@@ -3,7 +3,7 @@ import type { HeldOrderDto, ScreeningHitDto } from "@snapremote/schemas"
 import { getT } from "../../../lib/locale"
 import { can, requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { money, when } from "../../../lib/fmt"
+import { money } from "../../../lib/fmt"
 import { ScreeningHitCard } from "../../../components/screening-hit-card"
 
 export const dynamic = "force-dynamic"
@@ -13,7 +13,7 @@ const PAGE = 20
 /** Read-only compliance view for ops: orders held by an open screening hit, and the hits themselves. No resolve action here. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ hp?: string }> }) {
   const staff = await requireScope("compliance:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const hp = Math.max(0, Number.parseInt((await searchParams).hp ?? "0", 10) || 0)
   const [{ hits }, { orders }] = await Promise.all([
     apiJson<{ hits: ScreeningHitDto[] }>("GET", "/v1/admin/compliance/screening?status=open&limit=200"),
@@ -66,7 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ h
       </section>
       <section className="space-y-2">
         <h2 className="font-semibold">{t("bo.compliance.openHits")}</h2>
-        {hits.map((h) => <ScreeningHitCard key={h.id} h={h} t={t} canResolve={false} orderHref={link ? `/ops/orders/${h.orderId}` : undefined} />)}
+        {hits.map((h) => <ScreeningHitCard key={h.id} h={h} t={t} when={when} canResolve={false} orderHref={link ? `/ops/orders/${h.orderId}` : undefined} />)}
       </section>
     </div>
   )

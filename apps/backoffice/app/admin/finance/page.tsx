@@ -3,7 +3,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, Tabl
 import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { money, when } from "../../../lib/fmt"
+import { money } from "../../../lib/fmt"
 import { CfoDashboard, type DashQuery } from "./dashboard"
 
 export const dynamic = "force-dynamic"
@@ -17,7 +17,7 @@ type Tb = {
 export default async function Page({ searchParams }: { searchParams: Promise<DashQuery> }) {
   await requireScope("ledger:read", "finance:read")
   const q = await searchParams
-  const { t } = await getT()
+  const { t, when } = await getT()
   const tb = await apiJson<Tb>("GET", "/v1/ledger/trial-balance")
   const currencies = [...new Set([...tb.totals.map((x) => x.currency), ...tb.accounts.map((a) => a.currency)])].sort()
   return (

@@ -3,11 +3,10 @@ import { CARE_STATUSES, type OpsCareIssueSummary } from "@snapremote/schemas"
 import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { when } from "../../../lib/fmt"
 
 export default async function Care({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   await requireScope("care:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const sp = await searchParams
   const qs = new URLSearchParams({ limit: "100" })
   if (sp.status && (CARE_STATUSES as readonly string[]).includes(sp.status)) qs.set("status", sp.status)
