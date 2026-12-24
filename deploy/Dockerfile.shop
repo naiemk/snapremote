@@ -14,6 +14,7 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/shop/.next/standalone ./
 COPY --from=build --chown=node:node /repo/apps/shop/.next/static ./apps/shop/.next/static
+COPY --from=build --chown=node:node /repo/apps/shop/public ./apps/shop/public
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
