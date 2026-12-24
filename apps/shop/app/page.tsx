@@ -9,6 +9,7 @@ import { listContent } from "../lib/content"
 import { getT } from "../lib/locale"
 
 const CAT_ICON: Record<string, string> = { pantry: "🫙", snacks: "🍪", drinks: "🥤" }
+const CAT_ART = new Set<string>(["bread","staples","legumes","meat","dairy","fruit","vegetables","canned","beverages","nuts","spices","household","personal-care","senior-care"])
 const TONES = ["bg-gradient-to-br from-brand-600 to-brand-700", "bg-gradient-to-br from-saffron-500 to-pomegranate-600", "bg-gradient-to-br from-ink-900 to-brand-700"]
 const TILE_TONES = ["bg-brand-50", "bg-saffron-50", "bg-surface-100", "bg-brand-50"]
 
@@ -82,7 +83,11 @@ export default async function Home() {
           <div className="grid grid-cols-4 gap-x-2 gap-y-4 md:grid-cols-8">
             {categories.map((c) => (
               <Link key={c.id} href={`/c/${c.slug}`} className="flex flex-col items-center gap-1.5 text-center text-xs font-medium">
-                <span className="flex size-16 items-center justify-center rounded-full bg-saffron-50 text-3xl ring-1 ring-line-200" aria-hidden>{CAT_ICON[c.slug] ?? "🛒"}</span>
+                {CAT_ART.has(c.slug) ? (
+                  <img src={`/cat/${c.slug}.svg`} alt="" width={64} height={64} loading="lazy" className="size-16 rounded-full object-cover ring-1 ring-line-200" />
+                ) : (
+                  <span className="flex size-16 items-center justify-center rounded-full bg-saffron-50 text-3xl ring-1 ring-line-200" aria-hidden>{CAT_ICON[c.slug] ?? "🛒"}</span>
+                )}
                 <span className="line-clamp-2 leading-tight">{c.name}</span>
               </Link>
             ))}
