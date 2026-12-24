@@ -42,11 +42,6 @@ function bowlOf(c: Ctx, piece: string, o: { bowl?: Col; n?: number; w?: number; 
   s += heap(c, { cx: X + 110, cy: B - 4, w: 120, h: 12, n: 5, seed: piece + "x" }, pc) ;
   return s;
 }
-function spiceBowl(c: Ctx, col: Col, o: { grains?: string; w?: number; label?: boolean } = {}): string {
-  const w = o.w ?? 300, h = 100;
-  const inner = powder(c, { cx: X, cy: B - 10 - h + 8, w: w - 50, h: 120, col });
-  return bowl(c, { cx: X, base: B - 10, w, h, col: "cream" }, inner + (o.grains ? heap(c, { cx: X, cy: B - 100, w: w - 90, h: 90, n: 36, seed: o.grains }, P[o.grains]!(c)) : ""));
-}
 
 function tub(c: Ctx, o: { cx?: number; base?: number; wTop: number; wBot: number; h: number; body: Col; band: Col; m?: Parameters<typeof motif>[1]; mcol?: Col; lid: Col }): string {
   const cx = o.cx ?? X, base = o.base ?? B, top = base - o.h;
@@ -95,16 +90,7 @@ const legume = (key: string, piece: string, bowlCol: Col = "cream") => add(key, 
 legume("lentils", "lentil", "brown"); legume("split-peas", "split", "olive"); legume("chickpeas", "chick", "teal"); legume("kidney-beans", "kidney", "cream"); legume("white-beans", "white", "plum"); legume("pinto-beans", "pinto", "sky"); legume("soy", "soy", "leaf");
 
 // meat
-const onTray = (c: Ctx, body: (c: Ctx) => string): string => { const t = tray(c, X, B - 36, 380); return t.back + body(c) + t.front; };
-add("veal-stew", "meat", (c) => onTray(c, (c2) => [[-100, -4], [-30, 6], [50, -2], [-70, -50], [10, -54], [80, -44], [-30, -100], [40, -100]].map(([dx, dy]) => cube(c2, X + dx!, B - 56 + dy!, 40)).join("")));
-add("lamb", "meat", (c) => onTray(c, (c2) => F.lambLeg(c2, X - 10, B - 130, 1.15, -10)));
-add("ground-meat", "meat", (c) => onTray(c, (c2) => F.meatMound(c2, X, B - 50, 330, 160)));
-add("chicken-whole", "meat", (c) => F.chickenWhole(c, X, B - 190, 1.35));
-add("chicken-breast", "meat", (c) => onTray(c, (c2) => F.breast(c2, X - 70, B - 90, 1.0, -8) + F.breast(c2, X + 70, B - 86, 0.9, 12)));
-add("chicken-thigh", "meat", (c) => onTray(c, (c2) => F.drumstick(c2, X - 90, B - 130, 1.1, -30, "saffron") + F.drumstick(c2, X + 20, B - 135, 1.1, 20, "saffron") + F.drumstick(c2, X + 120, B - 125, 0.9, 40, "saffron")));
-add("chicken-fillet", "meat", (c) => onTray(c, (c2) => F.strip(c2, X - 20, B - 110, 280, -6) + F.strip(c2, X + 30, B - 74, 260, 4) + F.strip(c2, X - 40, B - 144, 250, 5)));
 add("trout", "meat", (c) => F.fish(c, X, B - 180, 1.45, -8));
-add("eggs", "meat", (c) => F.eggCarton(c, X, B, 340) + F.egg(c, X - 160, B - 30, 34, "white") + F.egg(c, X + 170, B - 26, 34, "cream"));
 
 // dairy
 add("milk-low-fat", "dairy", (c) => carton(c, { cx: X, base: B, w: 210, h: 370, body: "white", trim: "sky", band: "sky", motif: "drop", mcol: "white", by: 0.42, bh: 0.34 }));
@@ -121,7 +107,6 @@ add("kashk", "dairy", (c) => jar(c, { cx: X, base: B, w: 240, h: 240, fill: "cre
 // fruit
 add("apple", "fruit", (c) => F.apple(c, X + 70, B - 140, 120, "tomato") + F.apple(c, X - 90, B - 100, 100, "leaf", false));
 add("orange", "fruit", (c) => F.round(c, X - 60, B - 130, 130, "saffron", { dots: true, lf: true }) + F.orangeHalf(c, X + 120, B - 78, 80));
-add("banana", "fruit", (c) => F.banana(c, X, B - 190, 190, -8));
 add("tangerine", "fruit", (c) => F.round(c, X + 60, B - 100, 90, "saffron", { dots: true, lf: true, ry: 78 }) + F.round(c, X - 80, B - 80, 80, "saffron", { dots: true, lf: true, ry: 70 }) + F.round(c, X - 10, B - 170, 76, "saffron", { dots: true, lf: true, ry: 66 }));
 add("kiwi", "fruit", (c) => F.round(c, X - 100, B - 90, 90, "brown", { ry: 70 }) + F.kiwiHalf(c, X + 30, B - 165, 100) + F.kiwiHalf(c, X + 120, B - 80, 76));
 add("pear", "fruit", (c) => F.pear(c, X - 70, B - 150, 100, "olive") + F.pear(c, X + 100, B - 110, 80, "wheat"));
@@ -135,7 +120,6 @@ add("potato", "vegetables", (c) => F.potato(c, X - 100, B - 70, 80, -10) + F.pot
 add("onion", "vegetables", (c) => F.onion(c, X - 90, B - 100, 95, "saffron") + F.onion(c, X + 95, B - 90, 85, "brown") + F.onion(c, X, B - 190, 80, "plum"));
 add("tomato", "vegetables", (c) => F.tomato(c, X - 90, B - 90, 95) + F.tomato(c, X + 100, B - 80, 85) + F.tomato(c, X + 5, B - 185, 90));
 add("cucumber", "vegetables", (c) => F.cucumber(c, X, B - 70, 360, -6) + F.cucumber(c, X + 10, B - 160, 340, 6, "olive") + F.cucumber(c, X - 10, B - 250, 320, -4));
-add("carrot", "vegetables", (c) => F.carrot(c, X - 80, B - 200, 380, -18) + F.carrot(c, X + 20, B - 200, 400, 4) + F.carrot(c, X + 120, B - 190, 360, 22));
 add("lettuce", "vegetables", (c) => F.lettuce(c, X, B - 170, 170));
 add("eggplant", "vegetables", (c) => F.eggplant(c, X - 90, B - 160, 1.25, -10) + F.eggplant(c, X + 100, B - 140, 1.1, 14));
 add("garlic", "vegetables", (c) => F.garlic(c, X - 80, B - 130, 100) + F.garlic(c, X + 110, B - 100, 80));
@@ -164,13 +148,6 @@ const nutBowl = (key: string, piece: string, bowlCol: Col = "wheat") => add(key,
 nutBowl("walnut", "walnut"); nutBowl("almond", "almond"); nutBowl("pistachio", "pistachio", "teal"); nutBowl("raisins", "raisin", "cream"); nutBowl("dried-figs", "fig", "cream"); nutBowl("dried-mulberry", "mulberry", "brown"); nutBowl("dried-apricot", "apricot", "cream"); nutBowl("cashew", "cashew", "teal"); nutBowl("hazelnut", "hazel", "cream");
 
 // spices
-add("turmeric", "spices", (c) => spiceBowl(c, "saffron"));
-add("black-pepper", "spices", (c) => spiceBowl(c, "charcoal", { grains: "pepper" }));
-add("red-pepper", "spices", (c) => spiceBowl(c, "tomato") + at(X + 150, B - 40, 20, 1, path(c, "M-40 0C-20 -22 20 -22 40 -4C20 10 -20 14 -40 0Z", "tomato") + line("M40 -4l10 -8", "leaf", 5)));
-add("cinnamon", "spices", (c) => spiceBowl(c, "brown", { w: 280 }) + [[-90, 0], [-60, -10], [-30, -18], [0, -26], [30, -34]].map(([dx, dy], i) => at(X + dx! - 20, B - 130 + dy!, -60 + i * 4, 1, rect(c, -80, -12, 160, 24, "brown", 12) + ell(c, 80, 0, 10, 12, "wheat") + line("M-70 -4l130 0", "wheat", 3, 0.5))).join(""));
-add("saffron", "spices", (c) => jar(c, { cx: X, base: B, w: 190, h: 200, fill: "tomato", lid: "saffron", band: "cream", motif: "flower", mcol: "plum", by: 0.38, bh: 0.4, fillFrac: 0.7 }) + [0, 1, 2, 3, 4, 5, 6].map((i) => line(`M${X - 150 + i * 12} ${B - 10}q${20} ${-30 - i * 4} ${60 + i * 8} ${-60 + i * 2}`, "tomato", 4)).join("") + [-1, 1].map((s2) => at(X + 160 * s2, B - 40, s2 * 20, 1, [0, 72, 144, 216, 288].map((a) => at(0, 0, a, 1, path(c, "M0 0C-18 -20 -10 -50 0 -56C10 -50 18 -20 0 0Z", "plum"))).join("") + circ(c, 0, 0, 7, "saffron"))).join(""));
-add("barberry", "spices", (c) => bowlOf(c, "berry", { bowl: "plum", n: 220, w: 280 }));
-add("dried-lime", "spices", (c) => bowlOf(c, "limeo", { bowl: "cream", n: 26, w: 300 }));
 add("lemon-juice", "spices", (c) => bottle(c, { cx: X, base: B, w: 130, h: 300, body: "saffron", cap: "leaf", neck: 0.34, band: "cream", motif: "lemon", mcol: "saffron", by: 0.4, bh: 0.34 }) + F.lime(c, X + 150, B - 40, 50, "saffron") + F.lime(c, X - 140, B - 40, 46, "saffron"));
 add("verjuice", "spices", (c) => bottle(c, { cx: X, base: B, w: 130, h: 300, body: "leaf", cap: "charcoal", neck: 0.34, band: "cream", motif: "drop", mcol: "leaf", by: 0.4, bh: 0.34 }) + F.grapes(c, X + 160, B - 100, 14, "leaf"));
 add("vinegar", "spices", (c) => bottle(c, { cx: X, base: B, w: 130, h: 340, body: "wheat", cap: "brown", neck: 0.3, band: "cream", motif: "grain", mcol: "brown", by: 0.4, bh: 0.32 }) + F.apple(c, X + 160, B - 34, 36, "tomato", false));
@@ -182,7 +159,6 @@ add("laundry-liquid", "household", (c) => bottle(c, { cx: X - 10, base: B, w: 22
 add("hand-soap", "household", (c) => bottle(c, { cx: X, base: B, w: 150, h: 330, body: "plum", cap: "cream", pump: true, neck: 0.34, band: "cream", motif: "heart", mcol: "plum", by: 0.42, bh: 0.32 }));
 add("bleach", "household", (c) => bottle(c, { cx: X, base: B, w: 170, h: 350, body: "white", cap: "sky", neck: 0.36, band: "sky", motif: "sun", mcol: "white", by: 0.36, bh: 0.38 }));
 add("multi-cleaner", "household", (c) => bottle(c, { cx: X, base: B, w: 170, h: 350, body: "sky", cap: "charcoal", spray: true, neck: 0.38, band: "cream", motif: "star", mcol: "sky", by: 0.42, bh: 0.34 }));
-add("trash-bags", "household", (c) => roll(c, X, B - 100, 240, 100, "charcoal", "wheat") + roll(c, X, B - 280, 200, 80, "charcoal", "wheat").replace(/^/, "") + rect(c, X - 110, B - 130, 220, 30, "leaf", 6));
 add("scourer", "household", (c) => at(X, B - 90, -8, 1, rect(c, -150, -70, 300, 140, "saffron", 22) + rect(c, -150, 10, 300, 60, "leaf", 22) + rect(c, -150, 10, 300, 30, "leaf", 0) + [[-100, -30], [-40, -40], [30, -26], [95, -38], [-70, 30], [10, 40], [80, 22]].map(([x, y]) => circ(c, x!, y!, 7, "wheat", 'opacity=".7"')).join("") + gloss(-90, -48, 50, 8, 0, 0.4)));
 add("tissues", "household", (c) => box(c, { cx: X, base: B, w: 270, h: 170, body: "teal", band: "cream", motif: "flower", mcol: "teal", by: 0.3, bh: 0.5 }) + path(c, `M${X - 60} ${B - 170}Q${X - 40} ${B - 290} ${X - 10} ${B - 250}Q${X + 20} ${B - 300} ${X + 40} ${B - 180}Z`, "white") + path(c, `M${X - 20} ${B - 170}Q${X + 30} ${B - 260} ${X + 70} ${B - 200}L${X + 60} ${B - 170}Z`, "cream"));
 add("toilet-paper", "household", (c) => roll(c, X - 90, B - 60, 150, 62).replace(/^/, "") + roll(c, X + 90, B - 60, 150, 62) + roll(c, X, B - 170, 150, 62) + rect(c, X - 170, B - 66, 340, 0, "white", 0));
@@ -194,13 +170,10 @@ add("soap", "personal-care", (c) => at(X, B - 90, -8, 1, rect(c, -140, -60, 280,
 add("toothpaste", "personal-care", (c) => tube(c, { cx: X, cy: B - 130, len: 380, th: 100, rot: -24, body: "white", band: "teal", cap: "sky", motif: "star" }));
 add("toothbrush", "personal-care", (c) => at(X, B - 180, -30, 1, rect(c, -170, -14, 270, 28, "sky", 14) + rect(c, 60, -22, 130, 44, "white", 12, 'opacity="0"') + path(c, "M70 -18L180 -22Q196 0 180 22L70 18Z", "teal") + [0, 1, 2, 3, 4].map((i) => rect(c, 84 + i * 20, -52, 12, 36, "white", 5)).join("") + gloss(-110, -6, 70, 4, 0, 0.5)));
 add("pads", "personal-care", (c) => packet(c, { cx: X, base: B, w: 240, h: 300, body: "plum", trim: "cream", band: "cream", motif: "drop", mcol: "plum", by: 0.32, bh: 0.4 }));
-add("wet-wipes", "personal-care", (c) => packet(c, { cx: X, base: B, w: 250, h: 280, body: "sky", trim: "white", band: "white", motif: "flower", mcol: "sky", by: 0.3, bh: 0.42 }, 10) + rect(c, X - 60, B - 296, 120, 28, "white", 8));
 add("razors", "personal-care", (c) => [-50, 50].map((dx, i) => at(X + dx, B - 190, i ? 12 : -12, 1, rect(c, -14, -50, 28, 250, i ? "leaf" : "sky", 14) + rect(c, -44, -110, 88, 70, "white", 12) + rect(c, -36, -100, 72, 14, "charcoal", 6) + gloss(-6, 70, 3, 60, 0, 0.45))).join(""));
 
 // senior care
 add("adult-diapers", "senior-care", (c) => packet(c, { cx: X, base: B, w: 280, h: 330, body: "teal", trim: "white", band: "white", motif: "heart", mcol: "teal", by: 0.32, bh: 0.4 }, 10));
-add("underpads", "senior-care", (c) => at(X, B - 70, -4, 1, rect(c, -170, -40, 340, 90, "white", 18) + rect(c, -170, -40, 340, 36, "sky", 18) + rect(c, -170, -20, 340, 14, "sky", 0) + rect(c, -150, 30, 300, 14, "cream", 6) + gloss(-110, -30, 50, 7, 0, 0.5)) + packet(c, { cx: X, base: B - 120, w: 200, h: 120, body: "teal", trim: "white", band: "cream", motif: "cross", mcol: "teal", by: 0.2, bh: 0.6 }, 8));
-add("adult-wipes", "senior-care", (c) => packet(c, { cx: X, base: B, w: 250, h: 280, body: "teal", trim: "white", band: "cream", motif: "heart", mcol: "teal", by: 0.3, bh: 0.42 }, 10) + rect(c, X - 60, B - 296, 120, 28, "white", 8));
 add("moisturizer", "senior-care", (c) => jar(c, { cx: X - 40, base: B, w: 230, h: 200, fill: "white", lid: "teal", band: "cream", motif: "flower", mcol: "plum", by: 0.32, bh: 0.44 }) + tube(c, { cx: X + 160, cy: B - 70, len: 220, th: 62, rot: -50, body: "cream", band: "plum", cap: "teal" }));
 
 // ---------------------------------------------------------------- polish pass overrides (later add() wins)
@@ -267,9 +240,27 @@ withP("berry2", (c) => (x, y, _i, r) => ell(c, x, y, 9, 5.5, "tomato", rot(x, y,
 withP("limeo2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 60), 1, circ(c, 0, 0, 22, "brown") + path(c, "M-14 -8C-6 -20 8 -20 14 -8", "wheat", 'opacity=".45"') + circ(c, -6, 0, 3.2, "charcoal", 'opacity=".55"') + circ(c, 6, 5, 2.6, "charcoal", 'opacity=".45"') + circ(c, 0, -17, 3.6, "charcoal", 'opacity=".6"') + gloss(-8, -9, 5, 2.4, -30, 0.4)));
 withP("chili", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, path(c, "M-26 0C-12 -9 12 -9 28 -2C12 7 -12 9 -26 0Z", "tomato") + path(c, "M28 -2l8 -6", "leaf") + line("M28 -2l8 -6", "leaf", 5) + gloss(-8, -4, 8, 1.8, 0, 0.5)));
 const spice = (c: Ctx, col: Col, extra: string, w = 350): string => fitTo(1.0, 350, bowl(c, { cx: X, base: B - 10, w, h: 110, col: "cream" }, powder(c, { cx: X, cy: B - 112, w: w - 20, h: 200, col }) + extra));
-add("turmeric", "spices", (c) => spice(c, "saffron", [[-90, 10], [30, -30], [100, 20], [-20, 40]].map(([dx, dy]) => at(X + dx!, B - 190 + dy!, 25, 1, rect(c, -26, -8, 52, 16, "brown", 8) + ell(c, 24, 0, 5, 7, "wheat"))).join("")));
+/** Deterministic speckles over a powder mound so it reads as grainy, not flat. */
+const speck = (c: Ctx, cx: number, cy: number, w: number, h: number, cols: Col[], n0: number, op = 0.55): string => Array.from({ length: n0 }, (_, i) => {
+  const a = (i * 2.399963) % (Math.PI * 2), r = Math.sqrt((i + 0.5) / n0);
+  const x = cx + Math.cos(a) * r * w / 2, y = cy - Math.abs(Math.sin(a)) * r * h;
+  return circ(c, x, y, 1.6 + (i % 3) * 0.7, cols[i % cols.length]!, `opacity="${op}"`);
+}).join("");
+/** A turmeric root piece: knobbly brown finger with ring lines, a cut face showing the orange flesh. */
+const root = (c: Ctx, x: number, y: number, rt: number, k = 1): string => at(x, y, rt, k,
+  path(c, "M-34 -9C-22 -17 14 -15 32 -8C40 -3 40 6 32 10C12 16 -22 15 -34 9C-40 4 -40 -4 -34 -9Z", "brown") +
+  line("M-14 -13q3 13 0 26M2 -14q3 14 0 28M18 -11q3 11 0 22", "charcoal", 2, 0.35) +
+  ell(c, 34, 0, 7, 10, "saffron") + ell(c, 34, 0, 3.5, 5, "tomato", 'opacity=".6"') + gloss(-20, -9, 12, 2.4, 0, 0.4));
+add("turmeric", "spices", (c) => spice(c, "saffron", speck(c, X, B - 112, 320, 190, ["tomato", "brown", "white"], 90, 0.4) + line(`M${X - 120} ${B - 130}q60 -50 120 -62M${X + 120} ${B - 130}q-50 -40 -110 -60`, "tomato", 3, 0.3) + root(c, X - 70, B - 190, -18, 1.1) + root(c, X + 62, B - 232, 26, 1.1) + root(c, X + 5, B - 148, 4, 1.15)));
+// red chili: dried pods (dark red, curled, with caps and a gloss) over a bed of coarse flakes
+withP("chili2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 160 - 80), 1, path(c, "M-30 2C-18 -12 10 -12 30 -3C34 0 32 5 28 6C8 10 -16 14 -30 2Z", "tomato") + path(c, "M-30 2C-18 -4 10 -6 28 0", "plum", 'opacity=".35"') + path(c, "M30 -3C36 -9 42 -8 46 -3C40 -3 36 0 30 3Z", "olive") + path(c, "M-30 2C-34 4 -37 8 -35 12C-30 10 -29 6 -30 2Z", "plum") + line("M-20 -4C-8 -8 8 -8 22 -3", "white", 2, 0.45) + gloss(-6, -6, 9, 1.8, 0, 0.5)));
+const flakes = (c: Ctx, w: number): string => Array.from({ length: 110 }, (_, i) => {
+  const a = (i * 2.399963) % (Math.PI * 2), r = Math.sqrt((i + 0.5) / 110);
+  const x = X + Math.cos(a) * r * w / 2, y = B - 128 - Math.abs(Math.sin(a)) * r * 120;
+  return ell(c, x, y, 3.4 + (i % 4), 2.2 + (i % 3) * 0.6, i % 5 === 0 ? "plum" : i % 3 === 0 ? "saffron" : "tomato", `transform="rotate(${(i * 47) % 180} ${n(x)} ${n(y)})" opacity=".9"`);
+}).join("");
 add("black-pepper", "spices", (c) => heapBowl(c, P.pepper2!, { bowl: "cream", k: 1.0, seed: "pep", n: 300 }));
-add("red-pepper", "spices", (c) => spice(c, "tomato", heap(c, { cx: X, cy: B - 120, w: 250, h: 120, n: 14, seed: "chili" }, P.chili!(c))));
+add("red-pepper", "spices", (c) => spice(c, "tomato", flakes(c, 300) + heap(c, { cx: X, cy: B - 175, w: 200, h: 110, n: 12, seed: "chili" }, P.chili2!(c))));
 add("cinnamon", "spices", (c) => {
   const stick = (dx: number, rt: number) => at(X + dx, B - 205, rt, 1, rect(c, -14, -105, 28, 230, "brown", 14) + ell(c, 0, -105, 14, 8, "wheat") + ell(c, 0, -105, 6, 3.5, "brown") + line("M-6 -85l0 190M5 -80l0 170", "wheat", 2.5, 0.5));
   return fitTo(1.0, 340, [-2, -1, 0, 1, 2].map((i) => stick(i * 38, i * 9)).join("") + bowl(c, { cx: X, base: B - 10, w: 350, h: 110, col: "cream" }, ""));

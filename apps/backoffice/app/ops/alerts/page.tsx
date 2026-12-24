@@ -46,7 +46,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
       {alerts.length === 0 && <p className="text-sm text-ink-600" data-testid="alerts-empty">{t("bo.alerts.empty")}</p>}
       <ul className="space-y-2">
         {alerts.map((a) => (
-          <li key={a.id} className="rounded-lg border border-line-200 bg-white p-3" data-testid="alert-row">
+          <li key={a.id} className="rounded-lg border border-line-200 bg-white p-3" data-testid="alert-row" data-alert-id={a.id}>
             <div className="flex flex-wrap items-center gap-2">
               <span className={`rounded px-2 py-0.5 text-xs ${SEV[a.severity] ?? ""}`}>{t(`bo.alerts.sev.${a.severity}`)}</span>
               <span className="font-medium">{t(`bo.alerts.rule.${a.rule}`)}</span>
