@@ -1,5 +1,5 @@
 import * as F from "./foods.js";
-import { type Col, type Ctx, at, bottle, bowl, box, carton, circ, ell, gloss, heap, jar, leafPath, lite, line, motif, n, packet, path, powder, rect, roll, sack, tin, tray, tube } from "./kit.js";
+import { type Col, type Ctx, type Motif, at, bottle, g, bowl, box, carton, circ, ell, gloss, heap, jar, leafPath, lite, line, motif, n, packet, path, powder, rect, roll, sack, tin, tray, tube } from "./kit.js";
 
 export const B = 510;
 const X = 320;
@@ -202,5 +202,100 @@ add("adult-diapers", "senior-care", (c) => packet(c, { cx: X, base: B, w: 280, h
 add("underpads", "senior-care", (c) => at(X, B - 70, -4, 1, rect(c, -170, -40, 340, 90, "white", 18) + rect(c, -170, -40, 340, 36, "sky", 18) + rect(c, -170, -20, 340, 14, "sky", 0) + rect(c, -150, 30, 300, 14, "cream", 6) + gloss(-110, -30, 50, 7, 0, 0.5)) + packet(c, { cx: X, base: B - 120, w: 200, h: 120, body: "teal", trim: "white", band: "cream", motif: "cross", mcol: "teal", by: 0.2, bh: 0.6 }, 8));
 add("adult-wipes", "senior-care", (c) => packet(c, { cx: X, base: B, w: 250, h: 280, body: "teal", trim: "white", band: "cream", motif: "heart", mcol: "teal", by: 0.3, bh: 0.42 }, 10) + rect(c, X - 60, B - 296, 120, 28, "white", 8));
 add("moisturizer", "senior-care", (c) => jar(c, { cx: X - 40, base: B, w: 230, h: 200, fill: "white", lid: "teal", band: "cream", motif: "flower", mcol: "plum", by: 0.32, bh: 0.44 }) + tube(c, { cx: X + 160, cy: B - 70, len: 220, th: 62, rot: -50, body: "cream", band: "plum", cap: "teal" }));
+
+// ---------------------------------------------------------------- polish pass overrides (later add() wins)
+/** Scale `inner` (whose visual centre is at x=X, y=cy) about the circle centre so it sits inside the tinted circle. */
+const fitTo = (s: number, cy: number, inner: string, cx = X): string => g(`translate(${X} 306) scale(${s}) translate(${-cx} ${-cy})`, inner);
+/** Same as pieces in P, but enlarged about their own centre so a heap reads from afar. */
+const big = (k: number, f: (x: number, y: number, i: number, r: () => number) => string) => (x: number, y: number, i: number, r: () => number): string => g(`translate(${n(x)} ${n(y)}) scale(${k}) translate(${n(-x)} ${n(-y)})`, f(x, y, i, r));
+
+add("carrot", "vegetables", (c) => F.carrot(c, X - 85, 365, 245, -18) + F.carrot(c, X + 95, 365, 240, 20) + F.carrot(c, X + 5, 372, 255, 3));
+add("banana", "fruit", (c) => F.banana(c, X, 290, 150, -8));
+
+// meat: flatter foods are scaled up and centred in the circle
+const trayed = (c: Ctx, w: number, body: (c: Ctx) => string): string => { const t = tray(c, X, B - 36, w); return t.back + body(c) + t.front; };
+const meat = (key: string, w: number, s: number, body: (c: Ctx) => string) => add(key, "meat", (c) => fitTo(s, B - 100, trayed(c, w, body)));
+meat("veal-stew", 300, 1.35, (c) => [[-70, 0], [0, 6], [70, 0], [-35, -38], [35, -38], [0, -76]].map(([dx, dy]) => F.cube(c, X + dx!, B - 62 + dy!, 36)).join(""));
+meat("lamb", 320, 1.3, (c) => F.lambLeg(c, X - 20, B - 120, 1.1, -8));
+meat("ground-meat", 320, 1.3, (c) => F.meatMound(c, X, B - 52, 280, 150));
+meat("chicken-breast", 300, 1.35, (c) => F.breast(c, X - 55, B - 98, 0.95, -8) + F.breast(c, X + 55, B - 84, 0.85, 12));
+meat("chicken-thigh", 300, 1.4, (c) => F.drumstick(c, X - 80, B - 128, 0.95, -30) + F.drumstick(c, X + 10, B - 132, 0.95, 20) + F.drumstick(c, X + 90, B - 122, 0.8, 40));
+meat("chicken-fillet", 300, 1.45, (c) => F.strip(c, X - 10, B - 108, 220, -6) + F.strip(c, X + 20, B - 76, 210, 4) + F.strip(c, X - 20, B - 138, 200, 5));
+
+// roast chicken on a tray
+add("chicken-whole", "meat", (c) => {
+  const t = tray(c, X, B - 36, 340);
+  const leg = (sx: number) => at(X + sx * 88, B - 100, sx * -22, 1,
+    ell(c, 0, 0, 52, 42, "saffron") + path(c, `M${sx * -10} 14C${sx * 14} 40 ${sx * 40} 62 ${sx * 38} 72L${sx * 26} 76C${sx * 6} 64 ${sx * -22} 44 ${sx * -26} 24Z`, "saffron") + rect(c, sx * 26 - 6, 70, 14, 22, "white", 6) + circ(c, sx * 26 - 4, 96, 9, "white") + circ(c, sx * 26 + 8, 96, 9, "white") + line(`M${sx * -30} -14C${sx * -10} -30 ${sx * 14} -26 ${sx * 28} -8`, "brown", 4, 0.4) + gloss(-14, -14, 16, 7, -20, 0.5));
+  const wing = (sx: number) => at(X + sx * 112, B - 210, sx * 32, 1, path(c, "M0 0C-28 -6 -34 -40 -6 -46C22 -50 34 -14 20 8C12 20 6 8 0 0Z", "brown") + gloss(-8, -30, 6, 12, 10, 0.4));
+  return fitTo(1.18, B - 175, t.back + wing(-1) + wing(1) + ell(c, X, B - 180, 118, 90, "saffron") + ell(c, X - 36, B - 192, 50, 56, "wheat", 'opacity=".5"') + ell(c, X + 36, B - 192, 50, 56, "wheat", 'opacity=".4"') + line(`M${X} ${B - 246}L${X} ${B - 140}`, "brown", 5, 0.4) + circ(c, X - 64, B - 214, 7, "brown", 'opacity=".5"') + circ(c, X + 70, B - 170, 8, "brown", 'opacity=".5"') + circ(c, X - 20, B - 130, 6, "brown", 'opacity=".5"') + gloss(X - 62, B - 230, 46, 14, -25, 0.5) + leg(-1) + leg(1) + t.front);
+});
+
+// open egg carton with six eggs
+add("eggs", "meat", (c) => {
+  const w = 300, l = X - w / 2, r = X + w / 2;
+  const lid = path(c, `M${l + 6} ${B - 112}L${l + 22} ${B - 300}L${r - 22} ${B - 300}L${r - 6} ${B - 112}Z`, "wheat") + path(c, `M${l + 36} ${B - 122}L${l + 46} ${B - 280}L${r - 46} ${B - 280}L${r - 36} ${B - 122}Z`, "brown", 'opacity=".22"') + gloss(l + 70, B - 260, 50, 8, 0, 0.4);
+  const back = [0, 1, 2].map((i) => F.egg(c, l + 50 + i * 100, B - 168, 46, i === 1 ? "white" : "cream")).join("");
+  const front = [0, 1, 2].map((i) => F.egg(c, l + 50 + i * 100, B - 118, 48, i === 1 ? "cream" : "white")).join("");
+  const wall = path(c, `M${l} ${B - 100}L${r} ${B - 100}L${r - 14} ${B - 14}L${l + 14} ${B - 14}Z`, "wheat") + dimWall(l, r, B) + rect(c, l - 4, B - 108, w + 8, 14, "wheat", 6);
+  return fitTo(1.0, B - 157, lid + back + front + wall);
+});
+const dimWall = (l: number, r: number, b: number): string => [1, 2].map((i) => `<path d="M${l + (i * (r - l)) / 3} ${b - 98}L${l + (i * (r - l)) / 3 + (i === 1 ? 4 : -4)} ${b - 16}" stroke="#5a3a20" stroke-width="3" opacity=".3" fill="none" stroke-linecap="round"/>`).join("");
+
+// heaps: bigger bowls, distinctive pieces
+const heapBowl = (c: Ctx, piece: Piece, o: { bowl: Col; n?: number; k?: number; seed: string; w?: number }): string => {
+  const w = o.w ?? 350, h = 110, rimY = B - 10 - h;
+  const inner = heap(c, { cx: X, cy: rimY + 8, w: w - 20, h: 200, n: o.n ?? 70, seed: o.seed }, big(o.k ?? 1.4, piece(c)));
+  return fitTo(1.0, 350, bowl(c, { cx: X, base: B - 10, w, h, col: o.bowl }, inner));
+};
+const withP = (name: string, piece: Piece) => { P[name] = piece; };
+withP("walnut2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 90 - 45), 1, ell(c, -6, 0, 13, 15, "wheat") + ell(c, 6, 0, 13, 15, "wheat") + line("M0 -14l0 28M-12 -6q4 4 0 8M12 -6q-4 4 0 8M-8 8q6 -4 12 0", "brown", 2.2, 0.65) + gloss(-9, -7, 4, 2, 0, 0.4)));
+withP("almond2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, path(c, "M-17 0C-10 -13 8 -13 18 0C8 13 -10 13 -17 0Z", "brown") + path(c, "M-13 -1C-6 -8 6 -8 13 -1", "wheat", 'opacity=".45"') + gloss(-4, -5, 7, 2, 0, 0.5)));
+withP("pistachio2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, ell(c, 0, 0, 15, 10, "cream") + path(c, "M-12 0C-6 -7 6 -7 12 0C6 7 -6 7 -12 0Z", "leaf") + line("M-14 0L14 0", "brown", 1.8, 0.55)));
+withP("raisin2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, ell(c, 0, 0, 11, 8, "plum") + line("M-7 -2q3 -3 6 0M0 3q3 -3 7 -1M-6 3q2 2 5 0", "charcoal", 1.6, 0.55) + circ(c, -4, -3, 1.8, "white", 'opacity=".4"')));
+withP("fig2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 60 - 30), 1, path(c, "M0 -18C5 -9 15 -7 15 4C15 13 8 17 0 17C-8 17 -15 13 -15 4C-15 -7 -5 -9 0 -18Z", "plum") + path(c, "M-8 -2C-4 -8 4 -8 8 -2C4 6 -4 6 -8 -2Z", "tomato", 'opacity=".65"') + circ(c, 0, -2, 1.6, "cream", 'opacity=".8"') + circ(c, -3, 1, 1.2, "cream", 'opacity=".8"') + circ(c, 3, 1, 1.2, "cream", 'opacity=".8"')));
+withP("mulberry2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, path(c, "M-14 0C-12 -6 -6 -6 -2 -4C4 -7 10 -6 14 0C10 6 4 6 -2 4C-6 6 -12 6 -14 0Z", "wheat") + line("M-8 0l4 0M2 0l5 0", "brown", 1.8, 0.5) + path(c, "M-12 -1C-6 -5 6 -5 12 -1", "white", 'opacity=".5"')));
+withP("apricot2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, ell(c, 0, 0, 15, 11, "saffron") + ell(c, 0, 0, 7, 5, "tomato", 'opacity=".45"') + line("M-12 -2q12 -8 24 0", "brown", 1.5, 0.35) + gloss(-5, -5, 4, 2, 0, 0.45)));
+withP("cashew2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, path(c, "M-16 -3C-13 -14 6 -16 14 -6C18 0 14 6 9 6C4 6 2 2 -2 6C-7 11 -15 6 -16 -3Z", "cream") + path(c, "M-12 -3C-8 -10 4 -11 10 -4", "wheat", 'opacity=".7"') + gloss(-2, -8, 6, 1.8, 0, 0.55)));
+withP("hazel2", (c) => (x, y, _i) => circ(c, x, y, 12, "brown") + path(c, `M${n(x - 12)} ${n(y - 3)}Q${n(x)} ${n(y - 16)} ${n(x + 12)} ${n(y - 3)}Z`, "cream") + path(c, `M${n(x - 3)} ${n(y + 11)}L${n(x + 3)} ${n(y + 11)}L${n(x)} ${n(y + 15)}Z`, "wheat") + gloss(x - 4, y + 1, 3, 2, 0, 0.45));
+const nuts: [string, string, Col, number][] = [["walnut", "walnut2", "wheat", 1.15], ["almond", "almond2", "wheat", 1.1], ["pistachio", "pistachio2", "teal", 1.1], ["raisins", "raisin2", "cream", 1.2], ["dried-figs", "fig2", "cream", 1.1], ["dried-mulberry", "mulberry2", "brown", 1.2], ["dried-apricot", "apricot2", "cream", 1.1], ["cashew", "cashew2", "teal", 1.1], ["hazelnut", "hazel2", "cream", 1.1]];
+for (const [key, pc, bc, k] of nuts) add(key, "nuts", (c) => heapBowl(c, P[pc]!, { bowl: bc, k, seed: key, n: 130 }));
+
+// spices
+withP("pepper2", (c) => (x, y) => circ(c, x, y, 9, "charcoal") + circ(c, x - 3, y - 3, 2.2, "white", 'opacity=".45"'));
+withP("berry2", (c) => (x, y, _i, r) => ell(c, x, y, 9, 5.5, "tomato", rot(x, y, r)) + circ(c, x - 2, y - 1.5, 1.4, "white", 'opacity=".6"'));
+withP("limeo2", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 60), 1, circ(c, 0, 0, 22, "brown") + path(c, "M-14 -8C-6 -20 8 -20 14 -8", "wheat", 'opacity=".45"') + circ(c, -6, 0, 3.2, "charcoal", 'opacity=".55"') + circ(c, 6, 5, 2.6, "charcoal", 'opacity=".45"') + circ(c, 0, -17, 3.6, "charcoal", 'opacity=".6"') + gloss(-8, -9, 5, 2.4, -30, 0.4)));
+withP("chili", (c) => (x, y, _i, r) => at(x, y, Math.round(r() * 180), 1, path(c, "M-26 0C-12 -9 12 -9 28 -2C12 7 -12 9 -26 0Z", "tomato") + path(c, "M28 -2l8 -6", "leaf") + line("M28 -2l8 -6", "leaf", 5) + gloss(-8, -4, 8, 1.8, 0, 0.5)));
+const spice = (c: Ctx, col: Col, extra: string, w = 350): string => fitTo(1.0, 350, bowl(c, { cx: X, base: B - 10, w, h: 110, col: "cream" }, powder(c, { cx: X, cy: B - 112, w: w - 20, h: 200, col }) + extra));
+add("turmeric", "spices", (c) => spice(c, "saffron", [[-90, 10], [30, -30], [100, 20], [-20, 40]].map(([dx, dy]) => at(X + dx!, B - 190 + dy!, 25, 1, rect(c, -26, -8, 52, 16, "brown", 8) + ell(c, 24, 0, 5, 7, "wheat"))).join("")));
+add("black-pepper", "spices", (c) => heapBowl(c, P.pepper2!, { bowl: "cream", k: 1.0, seed: "pep", n: 300 }));
+add("red-pepper", "spices", (c) => spice(c, "tomato", heap(c, { cx: X, cy: B - 120, w: 250, h: 120, n: 14, seed: "chili" }, P.chili!(c))));
+add("cinnamon", "spices", (c) => {
+  const stick = (dx: number, rt: number) => at(X + dx, B - 205, rt, 1, rect(c, -14, -105, 28, 230, "brown", 14) + ell(c, 0, -105, 14, 8, "wheat") + ell(c, 0, -105, 6, 3.5, "brown") + line("M-6 -85l0 190M5 -80l0 170", "wheat", 2.5, 0.5));
+  return fitTo(1.0, 340, [-2, -1, 0, 1, 2].map((i) => stick(i * 38, i * 9)).join("") + bowl(c, { cx: X, base: B - 10, w: 350, h: 110, col: "cream" }, ""));
+});
+add("saffron", "spices", (c) => {
+  const thread = (i: number) => { const a = -50 + i * 8, x0 = X - 130 + i * 18; return line(`M${x0} ${B - 80}q${a * 0.6} ${-60 - (i % 4) * 18} ${a * 1.4} ${-120 - (i % 3) * 20}`, "tomato", 4); };
+  return fitTo(1.0, 360, bowl(c, { cx: X, base: B - 10, w: 350, h: 110, col: "cream" }, Array.from({ length: 15 }, (_, i) => thread(i)).join("") + [0, 1, 2, 3, 4].map((i) => ell(c, X - 90 + i * 45, B - 128, 5, 2.4, "saffron")).join("")) + [-1, 1].map((s2) => at(X + 170 * s2, B - 50, s2 * 20, 1, [0, 72, 144, 216, 288].map((a) => at(0, 0, a, 1, path(c, "M0 0C-14 -16 -8 -40 0 -44C8 -40 14 -16 0 0Z", "plum"))).join("") + circ(c, 0, 0, 6, "saffron"))).join(""));
+});
+add("barberry", "spices", (c) => heapBowl(c, P.berry2!, { bowl: "plum", k: 1.0, seed: "bar", n: 420 }));
+add("dried-lime", "spices", (c) => heapBowl(c, P.limeo2!, { bowl: "cream", k: 1.0, seed: "dl", n: 16 }));
+
+// legume bowls: same weight as the nut bowls
+const leg = (key: string, piece: string, bc: Col) => add(key, "legumes", (c) => heapBowl(c, P[piece]!, { bowl: bc, k: 1.25, seed: piece, n: 170 }));
+leg("lentils", "lentil", "brown"); leg("split-peas", "split", "olive"); leg("chickpeas", "chick", "teal"); leg("kidney-beans", "kidney", "cream"); leg("white-beans", "white", "plum"); leg("pinto-beans", "pinto", "sky"); leg("soy", "soy", "leaf");
+
+// household / care
+add("trash-bags", "household", (c) => {
+  const bag = (dx: number, rt: number) => at(X + dx, B - 190, rt, 1, path(c, "M-80 -120C-90 -40 -110 40 -100 120C-60 134 60 134 100 120C110 40 90 -40 80 -120Z", "charcoal") + path(c, "M-80 -120L80 -120L72 -92L-72 -92Z", "plum", 'opacity=".55"') + line("M-80 -100q10 8 20 0t20 0t20 0t20 0t20 0t20 0t20 0", "white", 3, 0.5) + path(c, "M-40 -128C-30 -158 30 -158 40 -128", "tomato") + line("M-30 -120C-20 -150 20 -150 30 -120", "tomato", 8) + line("M-72 -80C-82 0 -92 70 -86 110", "white", 5, 0.35) + line("M40 -70C60 0 70 60 66 112", "white", 3, 0.2) + gloss(-50, -30, 7, 46, 6, 0.4));
+  return fitTo(1.1, B - 190, bag(-50, -8) + bag(50, 8)) + fitTo(1.1, B - 190, rect(c, X - 80, B - 190, 160, 56, "cream", 10) + motif(c, "leaf", X, B - 162, 22, "leaf"));
+});
+add("underpads", "senior-care", (c) => {
+  const pad = (dy: number, rt: number, lift: number) => at(X, B - 110 - dy, rt, 1, rect(c, -150, -20, 300, 60, "white", 14) + rect(c, -150, -20, 300, 24, "sky", 14) + rect(c, -150, -8, 300, 12, "sky") + line("M-130 22l260 0", "sky", 3, 0.5) + gloss(-90, -12, 50, 5, 0, 0.5) + (lift ? "" : ""));
+  return fitTo(1.2, B - 150, pad(0, -3, 0) + pad(52, 2, 0) + pad(104, -2, 0) + packet(c, { cx: X, base: B - 20, w: 220, h: 100, body: "teal", trim: "white", band: "cream", motif: "cross", mcol: "teal", by: 0.18, bh: 0.64 }, 8));
+});
+const wipes = (c: Ctx, body: Col, mc: Motif, mcol: Col): string => packet(c, { cx: X, base: B, w: 250, h: 250, body, trim: "white", band: "white", motif: mc, mcol, by: 0.38, bh: 0.44 }, 10) + rect(c, X - 90, B - 262, 180, 34, "white", 12) + rect(c, X - 70, B - 254, 140, 14, "cream", 7) + path(c, `M${X - 30} ${B - 256}Q${X - 20} ${B - 320} ${X + 10} ${B - 300}Q${X + 40} ${B - 330} ${X + 50} ${B - 254}Z`, "white") + path(c, `M${X + 10} ${B - 256}Q${X + 30} ${B - 300} ${X + 60} ${B - 280}L${X + 56} ${B - 254}Z`, "cream") + line(`M${X - 20} ${B - 270}q10 -24 20 -22`, "sky", 2, 0.3);
+add("wet-wipes", "personal-care", (c) => wipes(c, "sky", "drop", "sky"));
+add("adult-wipes", "senior-care", (c) => wipes(c, "teal", "heart", "teal"));
 
 export const ITEMS: Record<string, Item> = I;
