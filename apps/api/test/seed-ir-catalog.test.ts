@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { ART_VERSION } from "@snapremote/catalog-art";
 import { categories, createDb, media, prices, productCountries, productVariants, products, runMigrations } from "@snapremote/db";
 import { count, eq, sql } from "drizzle-orm";
 import pg from "pg";
@@ -62,5 +63,23 @@ describe.skipIf(!available)("iran catalog seed", () => {
     expect(await snap()).toEqual(before);
     const [doogh] = await db.select({ c: categories.slug }).from(products).innerJoin(categories, eq(categories.id, products.categoryId)).where(eq(products.slug, "doogh"));
     expect(doogh!.c).toBe("dairy");
+
+    // Art refresh: an untagged v1 image and an older-version image are regenerated; an uploaded photo is kept.
+    const mediaOf = async (slug: string) => (await db.select({ id: media.id, alt: media.alt }).from(media).innerJoin(products, eq(products.id, media.productId)).where(eq(products.slug, slug)));
+    const [legacy] = await mediaOf("sangak");
+    const p0 = IR_PRODUCTS.find((p) => p.slug === "sangak")!;
+    await db.update(media).set({ alt: { fa: p0.fa.name, en: p0.en.name } }).where(eq(media.id, legacy!.id));
+    const [stale] = await mediaOf("lentils");
+    await db.update(media).set({ alt: { fa: "x", en: "y", _art: 0 } }).where(eq(media.id, stale!.id));
+    const [upload] = await mediaOf("apple");
+    await db.update(media).set({ alt: { en: "Fresh apples" } }).where(eq(media.id, upload!.id));
+    const third = await seedIranCatalog(db);
+    expect(third).toEqual({ products: 0, images: 2 });
+    for (const slug of ["sangak", "lentils"]) {
+      const ms = await mediaOf(slug);
+      expect(ms).toHaveLength(1);
+      expect((ms[0]!.alt as { _art?: number })._art).toBe(ART_VERSION);
+    }
+    expect((await mediaOf("apple")).map((m) => m.id)).toEqual([upload!.id]);
   }, 120_000);
 });

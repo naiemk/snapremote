@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { categories, media, priceLists, prices, productCountries, productTranslations, productVariants, products, type Db } from "@snapremote/db";
-import { productArt } from "@snapremote/catalog-art";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { ART_VERSION, productArt } from "@snapremote/catalog-art";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { IR_CATEGORIES, IR_OLD_REHOME, IR_PRODUCTS } from "./ir-catalog-data.js";
-import { processImage } from "./media.js";
+import { processImage, removeImageFiles } from "./media.js";
 
 export { IR_CATEGORIES, IR_OLD_REHOME, IR_PRODUCTS };
 
@@ -63,7 +63,8 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
     if (createdList) await tx.update(priceLists).set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` }).where(eq(priceLists.id, pl!.id));
   });
 
-  // Images are written outside the transaction (files + rows); only products with no media get one.
+  // Images are written outside the transaction (files + rows). A product gets a generated image when it has none, or when
+  // its only images are seed-made ones from an older ART_VERSION. Any other image (staff or agent upload) is never touched.
   const bySlug = new Map(IR_PRODUCTS.map((p) => [p.slug, p]));
   const rows = await db
     .select({ id: products.id, slug: products.slug })
@@ -72,13 +73,24 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
     .where(inArray(products.slug, [...bySlug.keys()]));
   let images = 0;
   for (const r of rows) {
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(media).where(eq(media.productId, r.id));
-    if (n > 0) continue;
     const sp = bySlug.get(r.slug)!;
+    const have = await db.select({ id: media.id, alt: media.alt, createdBy: media.createdBy }).from(media).where(eq(media.productId, r.id));
+    const seedMade = (m: (typeof have)[number]) => {
+      if (m.createdBy !== null) return false;
+      const alt = (m.alt ?? {}) as Record<string, unknown>;
+      // ART_VERSION 1 rows carry no marker: recognise them by the exact alt the seed wrote.
+      return typeof alt._art === "number" || (alt._art === undefined && alt.fa === sp.fa.name && alt.en === sp.en.name && Object.keys(alt).length === 2);
+    };
+    if (have.some((m) => !seedMade(m))) continue;
+    if (have.some((m) => ((m.alt ?? {}) as Record<string, unknown>)._art === ART_VERSION)) continue;
     const png = await sharp(Buffer.from(productArt(sp.art))).resize(1280, 1280).png().toBuffer();
     const id = randomUUID();
     const img = await processImage(id, png);
-    await db.insert(media).values({ id, path: `${id}/1280.webp`, mime: img.mime, width: img.width, height: img.height, variants: img.variants, alt: { fa: sp.fa.name, en: sp.en.name }, productId: r.id, sort: 0, createdBy: null });
+    await db.transaction(async (tx) => {
+      if (have.length) await tx.delete(media).where(inArray(media.id, have.map((m) => m.id)));
+      await tx.insert(media).values({ id, path: `${id}/1280.webp`, mime: img.mime, width: img.width, height: img.height, variants: img.variants, alt: { fa: sp.fa.name, en: sp.en.name, _art: ART_VERSION }, productId: r.id, sort: 0, createdBy: null });
+    });
+    for (const m of have) await removeImageFiles(m.id);
     images++;
   }
   return { products: added, images };

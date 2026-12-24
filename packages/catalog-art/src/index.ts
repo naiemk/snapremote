@@ -2,6 +2,8 @@ import { B, ITEMS } from "./items.js";
 import { BG, Ctx, PALETTE, type Col } from "./kit.js";
 
 export { PALETTE };
+/** Bump when the art changes: the IR seed regenerates its own (seed-made) product images on a version mismatch. */
+export const ART_VERSION = 2;
 export const CATEGORY_ACCENT: Record<string, Col> = {
   bread: "wheat", staples: "saffron", legumes: "olive", meat: "tomato", dairy: "sky", fruit: "plum", vegetables: "leaf",
   canned: "charcoal", beverages: "teal", nuts: "brown", spices: "saffron", household: "sky", "personal-care": "plum", "senior-care": "teal",
