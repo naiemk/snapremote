@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 import type { SubscriptionDto } from "@snapremote/schemas"
-import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
+import { createT, formatDate, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Badge, Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
 import { AuthGate } from "./auth-gate"
@@ -47,7 +47,7 @@ function Inner({ locale }: { locale: Locale }) {
     if (!k) { k = crypto.randomUUID(); skipKeys.current.set(id, k) }
     return k
   }
-  const day = (d: string) => new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`))
+  const day = (d: string) => formatDate(d, locale, { weekday: "short", day: "numeric", month: "short" })
 
   return (
     <div className="mx-auto w-full max-w-md space-y-3 p-4" data-testid="my-subscriptions">

@@ -4,7 +4,6 @@ import { Card, Input } from "@snapremote/ui"
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
-import { when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { importSanctions } from "../actions"
 
@@ -12,7 +11,7 @@ export const dynamic = "force-dynamic"
 
 export default async function Page() {
   const staff = await requireScope("compliance:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { lists } = await apiJson<{ lists: { listName: string; active: number; lastImportedAt: string | null }[] }>("GET", "/v1/admin/compliance/sanctions")
   return (
     <div className="space-y-4">

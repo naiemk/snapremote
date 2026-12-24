@@ -4,7 +4,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@snapremote/ui"
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
-import { money, when } from "../../../../lib/fmt"
+import { money } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { UploadForm } from "../../../../components/upload-form"
 import { acceptDispute, addNote, submitEvidence } from "../actions"
@@ -27,7 +27,7 @@ const KINDS = ["receipt", "pod_photo", "recipient_confirmation", "gift_message",
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const staff = await requireScope("disputes:read")
   const { id } = await params
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { dispute: d, evidence, pack } = await apiJson<Detail>("GET", `/v1/disputes/${encodeURIComponent(id)}`)
   const live = d.state === "open"
   const field = "block min-h-11 rounded border px-2"

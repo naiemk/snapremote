@@ -6,7 +6,6 @@ import { Input } from "@snapremote/ui"
 import { getT } from "../../../lib/locale"
 import { can, requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { when } from "../../../lib/fmt"
 import { ActionForm } from "../../../components/action-form"
 import { approveProposal, rejectProposal } from "./actions"
 
@@ -14,7 +13,7 @@ export const dynamic = "force-dynamic"
 
 export default async function Proposals({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const staff = await requireScope("orders:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const sp = await searchParams
   const status = (PROPOSAL_STATUSES as readonly string[]).includes(sp.status ?? "") ? sp.status! : ""
   const qs = new URLSearchParams({ limit: "100" })

@@ -4,7 +4,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, Tabl
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
-import { money, when } from "../../../../lib/fmt"
+import { money } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { SUPPORTED_CURRENCIES } from "@snapremote/money"
 import { approveEntry, proposeEntry, rejectEntry } from "./actions"
@@ -15,7 +15,7 @@ type Entry = { id: string; state: "pending" | "posted" | "rejected"; currency: s
 
 export default async function Page() {
   const staff = await requireScope("ledger:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { entries } = await apiJson<{ entries: Entry[] }>("GET", "/v1/ledger/manual-entries?limit=50")
   const input = "block min-h-11 rounded border px-2"
   return (

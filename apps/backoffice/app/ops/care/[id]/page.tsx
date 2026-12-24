@@ -4,7 +4,7 @@ import { CARE_CATEGORIES, CARE_RESOLUTIONS, type CareMacro, type OpsCareIssue } 
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
-import { money, when } from "../../../../lib/fmt"
+import { money } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { MacroReply } from "../../../../components/macro-reply"
 import { replyIssue, resolveIssue, triageIssue } from "../actions"
@@ -13,7 +13,7 @@ const field = "min-h-11 w-full rounded border border-line-200 bg-white px-2 py-1
 
 export default async function CareIssuePage({ params }: { params: Promise<{ id: string }> }) {
   const staff = await requireScope("care:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { id } = await params
   const issue = await apiJson<OpsCareIssue>("GET", `/v1/ops/care/issues/${encodeURIComponent(id)}`)
   const { macros } = await apiJson<{ macros: CareMacro[] }>("GET", "/v1/ops/care/macros")

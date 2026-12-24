@@ -4,7 +4,7 @@ import { Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader,
 import { getT } from "../../../../lib/locale"
 import { requireScope } from "../../../../lib/auth"
 import { ApiError, apiJson } from "../../../../lib/session"
-import { money, when } from "../../../../lib/fmt"
+import { money } from "../../../../lib/fmt"
 
 export const dynamic = "force-dynamic"
 
@@ -19,7 +19,7 @@ type Statement = {
 
 export default async function Page({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ currency?: string }> }) {
   await requireScope("ledger:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { code } = await params
   const { currency } = await searchParams
   const LIMIT = 500

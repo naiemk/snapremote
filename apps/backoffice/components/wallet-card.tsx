@@ -4,15 +4,17 @@ import type { WalletDto, WalletTransactionDto } from "@snapremote/schemas"
 import { Input } from "@snapremote/ui"
 import { ActionForm } from "./action-form"
 import { issueCredit } from "../app/ops/customers/actions"
-import { money, when } from "../lib/fmt"
+import { money } from "../lib/fmt"
+import type { When } from "../lib/locale"
 
 type T = Awaited<ReturnType<typeof import("../lib/locale").getT>>["t"]
 
 /** Customer wallet: cash/promo balance, promo expiry, paged transactions and the issue-credit form. */
 export function WalletCard({
-  t, userId, wallets, transactions, page, pageSize, canIssue, isAdmin, orders, issues, currencies,
+  t, when, userId, wallets, transactions, page, pageSize, canIssue, isAdmin, orders, issues, currencies,
 }: {
   t: T
+  when: When
   userId: string
   wallets: WalletDto[]
   transactions: WalletTransactionDto[]

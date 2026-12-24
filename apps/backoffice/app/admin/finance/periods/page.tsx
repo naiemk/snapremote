@@ -4,7 +4,6 @@ import { Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, 
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { apiJson } from "../../../../lib/session"
-import { when } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { closePeriod } from "./actions"
 
@@ -12,7 +11,7 @@ export const dynamic = "force-dynamic"
 
 export default async function Page() {
   const staff = await requireScope("ledger:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const { periods } = await apiJson<{ periods: { id: string; periodEnd: string; note: string | null; createdAt: string }[] }>("GET", "/v1/ledger/periods")
   return (
     <div className="space-y-4">

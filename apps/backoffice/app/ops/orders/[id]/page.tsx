@@ -5,7 +5,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Input } from "@snaprem
 import { getT } from "../../../../lib/locale"
 import { can, requireScope } from "../../../../lib/auth"
 import { ApiError, apiJson } from "../../../../lib/session"
-import { money, when } from "../../../../lib/fmt"
+import { money } from "../../../../lib/fmt"
 import { ActionForm } from "../../../../components/action-form"
 import { RefundForm } from "../../../../components/refund-form"
 import { UploadForm } from "../../../../components/upload-form"
@@ -16,7 +16,7 @@ const CANCELLABLE = ["awaiting_payment", "paid", "in_progress"]
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
   const staff = await requireScope("orders:read")
-  const { t, locale } = await getT()
+  const { t, locale, when } = await getT()
   const { id } = await params
   let order: OrderDto
   try {

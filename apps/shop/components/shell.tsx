@@ -51,7 +51,7 @@ export async function Shell({ children }: { children: ReactNode }) {
           <HeaderSearch placeholder={t("shop.hm.search")} />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 pt-4 pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-12">
+      <main className="mx-auto max-w-6xl px-4 pt-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:pb-12">
         {children}
         <footer className="mt-10 flex flex-wrap gap-x-4 gap-y-1 border-t border-line-200 pt-4 text-xs text-ink-600">
           <Link href="/search">{t("nav.search")}</Link>

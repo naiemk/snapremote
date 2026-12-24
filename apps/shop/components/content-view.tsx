@@ -1,14 +1,14 @@
 import Link from "next/link"
 import type { PublicContentPage } from "@snapremote/schemas"
 import { ProductCard } from "./product-card"
-import type { Locale } from "@snapremote/i18n"
+import { formatDate, type Locale } from "@snapremote/i18n"
 import type { getT } from "../lib/locale"
 
 type Translate = Awaited<ReturnType<typeof getT>>["t"]
 
 export function ContentView({ page, locale, t }: { page: PublicContentPage; locale: Locale; t: Translate }) {
   const deadline = page.deadlineAt
-    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(page.deadlineAt))
+    ? formatDate(page.deadlineAt, locale)
     : null
   return (
     <article className="space-y-5">

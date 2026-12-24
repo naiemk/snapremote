@@ -5,7 +5,6 @@ import { Input } from "@snapremote/ui"
 import { getT } from "../../../lib/locale"
 import { can, requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { when } from "../../../lib/fmt"
 import { ActionForm } from "../../../components/action-form"
 import { ackAlert, evaluateNow, resolveAlert, snoozeAlert } from "./actions"
 
@@ -14,7 +13,7 @@ const SEV: Record<string, string> = { critical: "bg-red-100 text-red-800", warn:
 
 export default async function Alerts({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const staff = await requireScope("alerts:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const sp = await searchParams
   const status = (ALERT_STATUSES as readonly string[]).includes(sp.status ?? "") ? sp.status! : ""
   const qs = new URLSearchParams({ limit: "100" })

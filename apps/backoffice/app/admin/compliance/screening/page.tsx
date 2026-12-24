@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const staff = await requireScope("compliance:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const sp = await searchParams
   const status = (SCREENING_STATUSES as readonly string[]).includes(sp.status ?? "") ? sp.status : "open"
   const qs = new URLSearchParams({ limit: "100" })
@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
       {!review && <p className="text-xs text-ink-600">{t("bo.compliance.readOnly")}</p>}
       {hits.length === 0 && <p className="text-sm text-ink-600">{t("bo.compliance.noHits")}</p>}
       <div className="space-y-2">
-        {hits.map((h) => <ScreeningHitCard key={h.id} h={h} t={t} canResolve={review} orderHref={can(staff, "orders:read") ? `/ops/orders/${h.orderId}` : undefined} />)}
+        {hits.map((h) => <ScreeningHitCard key={h.id} h={h} t={t} when={when} canResolve={review} orderHref={can(staff, "orders:read") ? `/ops/orders/${h.orderId}` : undefined} />)}
       </div>
     </div>
   )

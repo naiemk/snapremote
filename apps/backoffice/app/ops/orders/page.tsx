@@ -3,13 +3,13 @@ import { ORDER_STATES } from "@snapremote/schemas"
 import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
-import { money, when } from "../../../lib/fmt"
+import { money } from "../../../lib/fmt"
 
 type Row = { id: string; ref: string; state: (typeof ORDER_STATES)[number]; currency: string; totalMinor: number; placedAt: string | null; createdAt: string }
 
 export default async function Orders({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   await requireScope("orders:read")
-  const { t } = await getT()
+  const { t, when } = await getT()
   const sp = await searchParams
   const qs = new URLSearchParams({ limit: "100" })
   if (sp.state && (ORDER_STATES as readonly string[]).includes(sp.state)) qs.set("state", sp.state)

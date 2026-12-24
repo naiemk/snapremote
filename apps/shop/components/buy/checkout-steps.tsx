@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, type ReactNode } from "react"
 import type { CartDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
-import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
+import { createT, formatDate, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
 import { placeOf, selectAddress, sep } from "../../lib/cart-store"
@@ -251,7 +251,7 @@ function Slot({ locale }: { locale: Locale }) {
 
   if (!cart && !cartErr) return <p className="text-sm text-ink-600">{t("common.loading")}</p>
   if (cart && !hasItems(cart)) return <EmptyBasket locale={locale} />
-  const fmt = (x: string) => new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${x}T00:00:00Z`))
+  const fmt = (x: string) => formatDate(x, locale, { weekday: "short", day: "numeric", month: "short" })
   return (
     <div className="space-y-4" data-testid="checkout-slot">
       <StepHeader locale={locale} step="slot" />
