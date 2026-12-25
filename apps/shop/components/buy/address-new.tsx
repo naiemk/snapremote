@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { ADDRESS_FORMS, normalisePhone, type DeliveryCountry } from "@snapremote/schemas/addresses"
 import type { CityDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
@@ -32,37 +32,25 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
   const countryName = t(`country.${country}` as MessageKey)
   const router = useRouter()
   const [cities, setCities] = useState<CityDto[]>([])
-  const [city, setCity] = useState<string | null>(null)
-  const [search, setSearch] = useState("")
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [draft, setDraft] = useState<AddressDraft>({ fields: {}, pin: null })
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const nameOf = (c: CityDto) => c.name[locale] ?? c.name.en ?? c.value
 
   useEffect(() => {
-    setCity(null)
     setDraft({ fields: {}, pin: null })
-    api.listCities(country).then((r) => setCities(r.cities), () => setCities([]))
     const d = loadDetails()
     setName((n) => n || d.name)
     setPhone((p) => p || d.phone)
   }, [country])
 
-  const popular = useMemo(() => cities.filter((c) => c.popular !== null).sort((a, b) => (a.popular ?? 0) - (b.popular ?? 0)), [cities])
-  const rest = useMemo(() => cities.filter((c) => c.popular === null), [cities])
-  const hits = search.trim() ? rest.filter((c) => nameOf(c).toLowerCase().includes(search.trim().toLowerCase()) || c.value.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : []
-  const hasCityField = ADDRESS_FORMS[country].fields.some((f) => f.name === "city")
-
-  function pick(c: CityDto) {
-    setCity(c.value); setSearch("")
-    setDraft((d) => ({ ...d, fields: { ...d.fields, ...c.fill, [c.field]: c.value } }))
-  }
+  const cityField = cities[0]?.field ?? "city"
+  const cityOk = cities.some((c) => c.value === draft.fields[cityField])
 
   async function save() {
     if (!name.trim()) return setErr(t("shop.addr.nameRequired"))
-    if (!draft.fields.city && !draft.fields.emirate && !draft.fields.province && !city) return setErr(t("shop.addr.cityRequired"))
+    if (!cityOk) return setErr(t("shop.addr.cityRequired"))
     const e164 = phone.trim() ? normalisePhone(phone, country) : null
     if (phone.trim() && !e164) return setErr(t("rcp.phoneInvalid", { example: `\u2066${PHONE_EG[country]}\u2069` }))
     setBusy(true); setErr(null)
@@ -83,30 +71,6 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
   return (
     <div className="space-y-4" data-testid="address-new">
       <p className="text-sm"><span className="text-ink-600">{t("shop.addr.country")}</span> <strong data-testid="address-country">{countryName}</strong></p>
-      {popular.length > 0 && (
-        <section className="space-y-2" aria-label={t("shop.addr.popular")}>
-          <h2 className="text-sm font-medium">{t("shop.addr.popular")}</h2>
-          <div className="flex flex-wrap gap-2">
-            {popular.map((c) => (
-              <button key={c.value} type="button" onClick={() => pick(c)} aria-pressed={city === c.value} data-testid="city-chip" className={`min-h-11 rounded-full border px-4 text-sm ${city === c.value ? "border-brand-600 bg-brand-50 font-semibold" : "border-line-200 bg-white"}`}>{nameOf(c)}</button>
-            ))}
-          </div>
-        </section>
-      )}
-      {rest.length > 0 && (
-        <section className="space-y-2">
-          <label className="block text-sm font-medium">
-            {t("shop.addr.search")}
-            <input className={`${field} mt-1 font-normal`} type="search" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="city-search" role="combobox" aria-expanded={hits.length > 0} aria-controls="city-hits" />
-          </label>
-          {hits.length > 0 && (
-            <ul id="city-hits" role="listbox" className="divide-y divide-line-200 rounded-xl border border-line-200 bg-white text-sm">
-              {hits.map((c) => <li key={c.value} role="option" aria-selected={city === c.value}><button type="button" className="min-h-11 w-full px-3 text-start" onClick={() => pick(c)} data-testid="city-option">{nameOf(c)}</button></li>)}
-            </ul>
-          )}
-          {city && !popular.some((c) => c.value === city) && <p className="text-sm text-brand-700">{t("shop.addr.city")}: {nameOf(cities.find((c) => c.value === city)!)}</p>}
-        </section>
-      )}
       <Card>
         <CardContent className="space-y-3 py-4">
           <label className="block text-sm font-medium">
@@ -117,10 +81,9 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
             {t("shop.addr.phone")}
             <input className={`${field} mt-1 font-normal`} type="tel" inputMode="tel" dir="ltr" value={phone} autoComplete="tel" onChange={(e) => setPhone(e.target.value)} data-testid="addr-phone" />
           </label>
-          <AddressFields country={country} mapCity={city} value={draft} onChange={setDraft} t={t} showLocate />
+          <AddressFields country={country} locale={locale} value={draft} onChange={setDraft} t={t} showLocate onCities={setCities} />
         </CardContent>
       </Card>
-      {!hasCityField && !city && null}
       {err && <p className={errorText} role="alert">{err}</p>}
       <Button className="h-12 w-full" disabled={busy} onClick={() => void save()} data-testid="address-save">{busy ? "…" : t("shop.addr.save")}</Button>
     </div>

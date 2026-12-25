@@ -147,7 +147,7 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
           <Card>
             <CardContent className="space-y-3 py-4">
               <p className="font-medium">{t("rcp.addAddress")}</p>
-              <AddressFields country={country} value={draft} onChange={setDraft} t={t} />
+              <AddressFields country={country} locale={locale} value={draft} onChange={setDraft} t={t} />
               <Button onClick={addAddress}>{t("rcp.save")}</Button>
             </CardContent>
           </Card>

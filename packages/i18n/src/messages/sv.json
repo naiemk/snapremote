@@ -1368,10 +1368,16 @@
   "shop.addr.save": "Spara adress",
   "shop.addr.error": "Vi kunde inte spara adressen. Kontrollera fälten och försök igen.",
   "shop.addr.nameRequired": "Ange mottagarens namn.",
-  "shop.addr.cityRequired": "Välj eller ange en stad.",
+  "shop.addr.cityRequired": "Välj en stad i listan.",
   "shop.addr.delete": "Ta bort",
   "shop.addr.deleteConfirm": "Ta bort adressen?",
   "shop.addr.use": "Leverera hit",
   "shop.addr.selected": "Vald",
-  "shop.acct.tile.addresses": "Adresser"
+  "shop.acct.tile.addresses": "Adresser",
+  "shop.addr.searchHint": "Skriv för att filtrera, välj sedan en stad",
+  "shop.addr.noCity": "Ingen matchande stad. Välj en i listan.",
+  "shop.addr.citySelected": "Vald stad",
+  "shop.addr.cityChange": "Ändra",
+  "rcp.pin.pickCity": "Välj en stad för att öppna kartan.",
+  "rcp.pin.finding": "Söker adressen på kartan…"
 }

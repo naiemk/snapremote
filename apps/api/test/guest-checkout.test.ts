@@ -351,8 +351,9 @@ describe.skipIf(!available)("guest checkout", () => {
 
   it("list_cities is public and has the popular chips per country", async () => {
     const ir = (await app.inject({ method: "GET", url: "/v1/cities?countryCode=IR" })).json().cities as Json[];
-    expect(ir.filter((c) => c.popular).sort((x, y) => x.popular - y.popular).map((c) => c.value)).toEqual(["Tehran", "Mashhad", "Isfahan", "Shiraz", "Tabriz", "Karaj"]);
-    expect(ir.length).toBeGreaterThan(6);
+    expect(ir.filter((c) => c.popular).sort((x, y) => x.popular - y.popular).map((c) => c.value)).toEqual(["Tehran"]);
+    expect(ir).toHaveLength(1);
+    expect(ir[0]).toMatchObject({ lat: expect.any(Number), lng: expect.any(Number), fill: { province: "Tehran" } });
     const us = (await app.inject({ method: "GET", url: "/v1/cities?countryCode=US" })).json().cities as Json[];
     expect(us[0].value).toBe("New York");
     expect(us[0].fill).toEqual({ state: "NY" });

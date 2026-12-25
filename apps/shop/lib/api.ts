@@ -125,6 +125,8 @@ export const api = {
   updateAddress: (id: string, b: Partial<AddressPayload>) => call<{ id: string }>("PATCH", `/v1/addresses/${id}`, b),
   deleteAddress: (id: string) => call<unknown>("DELETE", `/v1/addresses/${id}`),
   listCities: (countryCode: DeliveryCountry) => call<{ cities: CityDto[] }>("GET", `/v1/cities?countryCode=${countryCode}`),
+  geoSearch: (country: DeliveryCountry, city: string, q: string) =>
+    call<{ point: { lat: number; lng: number } | null }>("GET", `/v1/geo/search?country=${country}&city=${encodeURIComponent(city)}&q=${encodeURIComponent(q)}`),
   serviceArea: (id: string) => call<ServiceCheck>("GET", `/v1/addresses/${id}/service-area`),
   getAccount: () => call<AccountProfile>("GET", "/v1/account"),
   updateAccount: (b: { name?: string; locale?: "en" | "sv" | "fa" | "tr"; phone?: string | null; marketingConsent?: boolean }) => call<AccountProfile>("PATCH", "/v1/account", b),

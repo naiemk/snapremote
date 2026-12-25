@@ -1368,10 +1368,16 @@
   "shop.addr.save": "Save address",
   "shop.addr.error": "We could not save the address. Check the fields and try again.",
   "shop.addr.nameRequired": "Enter the recipient name.",
-  "shop.addr.cityRequired": "Choose or enter a city.",
+  "shop.addr.cityRequired": "Choose a city from the list.",
   "shop.addr.delete": "Delete",
   "shop.addr.deleteConfirm": "Delete this address?",
   "shop.addr.use": "Deliver here",
   "shop.addr.selected": "Selected",
-  "shop.acct.tile.addresses": "Addresses"
+  "shop.acct.tile.addresses": "Addresses",
+  "shop.addr.searchHint": "Type to filter, then pick a city",
+  "shop.addr.noCity": "No matching city. Pick one from the list.",
+  "shop.addr.citySelected": "Selected city",
+  "shop.addr.cityChange": "Change",
+  "rcp.pin.pickCity": "Pick a city to open the map.",
+  "rcp.pin.finding": "Finding the address on the map…"
 }

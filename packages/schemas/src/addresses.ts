@@ -1,6 +1,7 @@
 import { parsePhoneNumberFromString, type CountryCode as PhoneCountry } from "libphonenumber-js/min";
 import { z } from "zod";
 import { countryCodeSchema } from "./commerce.js";
+import { cityFieldFor, cityProvinceFill, isKnownCity } from "./cities.js";
 
 export type DeliveryCountry = z.infer<typeof countryCodeSchema>;
 export type PinMode = "none" | "recommended" | "required";
@@ -180,6 +181,16 @@ export function validateAddress(country: DeliveryCountry, fields: Record<string,
     else if (spec.options && !spec.options.includes(v)) issues.push({ path: `fields.${spec.name}`, message: "Not a valid choice" });
     else if (spec.pattern && !new RegExp(spec.pattern, "i").test(v)) issues.push({ path: `fields.${spec.name}`, message: "Invalid format" });
     else out[spec.name] = v;
+  }
+  // The city is picked from the country's list (never free text). AE emirate / TR province are already option lists.
+  const cityKey = cityFieldFor(country);
+  const cityVal = out[cityKey];
+  if (cityVal !== undefined && !form.fields.find((f) => f.name === cityKey)?.options) {
+    if (!isKnownCity(country, cityVal)) issues.push({ path: `fields.${cityKey}`, message: "Choose a city from the list" });
+    else {
+      const prov = cityProvinceFill(country, cityVal);
+      if (prov && out.province !== undefined && out.province !== prov) issues.push({ path: "fields.province", message: `Province must be ${prov} for ${cityVal}` });
+    }
   }
   const hasLat = pin.lat !== undefined && pin.lat !== null;
   const hasLng = pin.lng !== undefined && pin.lng !== null;
