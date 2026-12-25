@@ -36,6 +36,8 @@ export function toolList(impls: RouteImpl[], principal: Principal | null) {
       description: `${i.def.method} ${i.def.path} (scope: ${i.def.scope})`,
       inputSchema: jsonSchema(i.def.input, "input") as { type: "object" } & JsonSchema,
       outputSchema: jsonSchema(i.def.output, "output") as { type: "object" } & JsonSchema,
+      // ChatGPT treats a tool without readOnlyHint as a write and asks the user to confirm every call.
+      annotations: { title: i.name, readOnlyHint: i.def.method === "GET" },
     }));
 }
 

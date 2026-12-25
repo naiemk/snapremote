@@ -767,6 +767,7 @@
   "bo.alerts.status.resolved": "Löst",
   "bo.alerts.rule.order_stuck": "Order försenad efter leveransfönstret",
   "bo.alerts.rule.refund_stuck": "Återbetalning fastnat",
+  "bo.alerts.rule.country_disabled": "Land avstängt",
   "bo.alerts.rule.care_refund_failed": "Återbetalning i ärende misslyckades",
   "bo.alerts.rule.payment_orphan": "Betalning utan aktiv order",
   "bo.alerts.rule.payment_underpaid": "Betalning lägre än ordersumman",

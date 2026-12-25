@@ -767,6 +767,7 @@
   "bo.alerts.status.resolved": "Resolved",
   "bo.alerts.rule.order_stuck": "Order stuck past its delivery window",
   "bo.alerts.rule.refund_stuck": "Refund stuck",
+  "bo.alerts.rule.country_disabled": "Country disabled",
   "bo.alerts.rule.care_refund_failed": "Care refund failed",
   "bo.alerts.rule.payment_orphan": "Payment captured without a live order",
   "bo.alerts.rule.payment_underpaid": "Payment less than the order total",

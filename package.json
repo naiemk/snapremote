@@ -11,7 +11,8 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "i18n:check": "pnpm --filter @snapremote/i18n i18n:check"
+    "i18n:check": "pnpm --filter @snapremote/i18n i18n:check",
+    "gen:mcp-tools": "pnpm --filter @snapremote/api exec tsx ../../scripts/gen-mcp-tools.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
