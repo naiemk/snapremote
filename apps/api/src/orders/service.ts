@@ -4,6 +4,7 @@ import {
   addresses,
   cartDeliveries,
   cartItems,
+  countries,
   carts,
   checkoutQuotes,
   deliveries,
@@ -633,6 +634,9 @@ export async function reconcileCancelRefunds(db: Db, rails: Rails, opts: { older
 export async function payOrder(db: Db, rails: Rails, uid: string, id: string, rail?: RailName): Promise<PaymentStart> {
   const o = await ownOrder(db, uid, id);
   if (o.state !== "draft" && o.state !== "awaiting_payment") throw new ApiError(409, "order_not_payable", `Order is ${o.state}`);
+  // A disabled country takes no new payments (an unpaid order must not slip through the kill switch).
+  const [off] = await db.select({ c: deliveries.countryCode }).from(deliveries).innerJoin(countries, eq(countries.code, deliveries.countryCode)).where(and(eq(deliveries.orderId, o.id), eq(countries.enabled, false))).limit(1);
+  if (off) throw new ApiError(409, "country_disabled", `Orders to ${off.c} are paused`);
   return startPayment(db, rails, o, rail);
 }
 

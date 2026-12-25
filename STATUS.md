@@ -27,6 +27,7 @@ Deployed 2026-12-19 after #65; e2e 37 passed, 4 skipped, 0 failed. After #53: sa
 1. Compliance: done (#59-#64). fa/sv/tr compliance strings need a native-speaker check.
 2. Story gaps: cat-04, cart-03, cart-05, rcp-03, rcp-04, ful-06, ful-07, pay-03, pay-06, id-03, id-04, ntf-03, ds-02, fnd-04, mcp-02, mcp-03, pkg-04.
 3. M2 follow-ups (list below).
+   - Follow-up: `disable_country` blocks payOrder but not wallet/other capture paths or paid-order fulfilment; review whether capture should also check `countries.enabled`.
 4. PayPal sandbox once credentials are in the server .env.
 5. Test gaps: IRR (zero-decimal) display, address-changed badge and pin picker UI, subscription roll-forward and cart-ownership guard, a CI check that catches deleted shop routes.
 6. Hardening (see milestone table).

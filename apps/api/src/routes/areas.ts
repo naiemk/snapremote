@@ -11,7 +11,7 @@ import {
   updateServiceAreaRoute,
   type ServiceAreaDto,
 } from "@snapremote/schemas";
-import { addresses, countries, deliveryDays, deliveryWindows, serviceAreas } from "@snapremote/db";
+import { addresses, alerts, countries, deliveryDays, deliveryWindows, serviceAreas } from "@snapremote/db";
 import { asc, eq } from "drizzle-orm";
 import { geoSearcher } from "../geo-search.js";
 import { ApiError } from "../errors.js";
@@ -132,14 +132,27 @@ export const areaRoutes: RouteImpl[] = [
 
   implement(disableCountryRoute, {
     tags: ["countries"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, principal }) => {
+      const [cur] = await db.select({ enabled: countries.enabled }).from(countries).where(eq(countries.code, input.code)).for("update").limit(1);
+      if (!cur) throw new ApiError(404, "not_found", "Country not found");
       const [row] = await db.update(countries).set({ enabled: false }).where(eq(countries.code, input.code)).returning();
-      if (!row) throw new ApiError(404, "not_found", "Country not found");
       await db.update(addresses).set({ confirmTokenHash: null, confirmTokenExpiresAt: null }).where(eq(addresses.countryCode, input.code));
-      return { code: row.code, enabled: row.enabled };
+      if (cur.enabled) {
+        // Tell the admins: an agent stopped a country.
+        await db.insert(alerts).values({
+          rule: "country_disabled",
+          severity: "critical",
+          dedupKey: `country_disabled:${input.code}`,
+          entityType: "country",
+          entityId: input.code,
+          title: `Country ${input.code} was disabled by an agent key`,
+          detail: { reason: input.reason, by: principal?.id ?? null },
+        }).onConflictDoNothing();
+      }
+      return { code: row!.code, enabled: row!.enabled };
     },
     audit: {
-      action: "country.set_enabled",
+      action: "country.disable",
       entityType: "country",
       entityId: (i) => i.code,
       before: async ({ db, input }) => {

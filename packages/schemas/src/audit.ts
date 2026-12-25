@@ -30,7 +30,9 @@ export const listAuditLogRoute = defineRoute({
     from: iso.optional(),
     to: iso.optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
-    offset: z.coerce.number().int().min(0).default(0),
+    offset: z.coerce.number().int().min(0).max(5000).default(0),
+    /** Keyset paging: only entries with an id below this one (use the last id of the previous page). */
+    beforeId: z.coerce.number().int().positive().optional(),
   }),
   output: z.object({ entries: z.array(auditEntrySchema) }),
   scope: "audit:read",

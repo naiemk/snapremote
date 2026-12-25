@@ -112,7 +112,7 @@ Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 ch
 ### Flip the Iran switch
 
 1. `list_countries` shows `enabled` per country (IR is the Iran kill switch).
-2. To stop Iran now: `disable_country` `{ "code": "IR", "reason": "why" }` (scope `countries:disable`). Checkout and address confirm links stop at once; it is audited and safe to repeat.
+2. To stop Iran now: `disable_country` `{ "code": "IR", "reason": "why" }` (scope `countries:disable`). Effects: address confirm links are voided, new recipients/addresses and address edits for that country are blocked, new checkouts and payment of unpaid orders to it are refused, and an admin alert (`country_disabled`) is raised. It does NOT stop paid orders: they keep being fulfilled, and subscription cycle closing for that country is blocked. Cancel or refund individual orders yourself if needed. It is audited as `country.disable` and safe to repeat.
 3. Turning a country back ON (`set_country_enabled`) is human-only (admin backoffice, Settings). Likewise the card-rail kill switch and the payments live-mode toggle (`get_live_mode` can be read; `set_live_mode` is human-only).
 4. Verify with `list_audit_log` `{ "entityType": "country", "entityId": "IR" }`.
 

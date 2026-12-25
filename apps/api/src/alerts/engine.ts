@@ -353,6 +353,8 @@ const RULE_FNS: Record<AlertRule, RuleFn> = {
   dispute_open_deadline: (db, n) => disputeOpenDeadline(db, n),
   dispute_flagged: (db) => disputeFlagged(db),
   cost_overrun: (db, _n, t) => costOverrun(db, t),
+  // Raised by disable_country, not evaluated: it is an event, resolved by a human.
+  country_disabled: async () => [],
 };
 
 /** Runs one rule inside a savepoint when the handle is a transaction, so a failing query cannot poison the others. */

@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, countries, createDb, runMigrations } from "@snapremote/db";
+import { alerts, apiTokens, auditLog, countries, createDb, runMigrations } from "@snapremote/db";
 import { and, eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -64,7 +64,7 @@ describe.skipIf(!(container ?? externalUrl))("MCP coverage: disable_country and 
     expect(again.structuredContent).toEqual({ code: "IR", enabled: false });
     const rows = await db.select().from(auditLog).where(and(eq(auditLog.entityType, "country"), eq(auditLog.entityId, "IR")));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ action: "country.set_enabled", actorType: "token", before: { enabled: true }, after: { enabled: false, reason: "emergency stop" } });
+    expect(rows[0]).toMatchObject({ action: "country.disable", actorType: "token", before: { enabled: true }, after: { enabled: false, reason: "emergency stop" } });
     const [c] = await db.select().from(countries).where(eq(countries.code, "IR"));
     expect(c!.enabled).toBe(false);
   });
@@ -94,12 +94,36 @@ describe.skipIf(!(container ?? externalUrl))("MCP coverage: disable_country and 
     expect((await rpc(plain, "list_audit_log", {})).isError).toBe(true);
   });
 
+  it("audit:read alone gets metadata only for care/cart/staff rows; before/after need the area's read scope", async () => {
+    await db.insert(auditLog).values([
+      { actorType: "staff", action: "care.reply", entityType: "care_case", entityId: "c1", before: null, after: { message: "private buyer text" } },
+      { actorType: "staff", action: "staff.create", entityType: "staff", entityId: "s1", before: null, after: { email: "x@example.com" } },
+    ]);
+    const auditor = await tokenHeaders(["audit:read"]);
+    const r = await rpc(auditor, "list_audit_log", {});
+    const rows = r.structuredContent.entries as { entityType: string; before: unknown; after: unknown }[];
+    expect(rows.some((e) => e.entityType === "care_case")).toBe(true);
+    expect(rows.every((e) => e.before === null && e.after === null)).toBe(true);
+    const withCountries = await tokenHeaders(["audit:read", "countries:read"]);
+    const c = (await rpc(withCountries, "list_audit_log", { entityType: "country" })).structuredContent.entries as { after: unknown }[];
+    expect(c.some((e) => e.after !== null)).toBe(true);
+    const page = await rpc(auditor, "list_audit_log", { limit: 1 });
+    const id = page.structuredContent.entries[0].id;
+    const next = await rpc(auditor, "list_audit_log", { limit: 1, beforeId: Number(id) });
+    expect(next.structuredContent.entries[0].id).not.toBe(id);
+  });
+
+  it("disable_country raises a critical alert for the admins", async () => {
+    const [a] = await db.select().from(alerts).where(eq(alerts.dedupKey, "country_disabled:IR"));
+    expect(a).toMatchObject({ rule: "country_disabled", severity: "critical", entityId: "IR" });
+  });
+
   it("tools/list marks read tools readOnlyHint so ChatGPT does not ask to confirm them", async () => {
     const admin = await tokenHeaders(["audit:read", "countries:disable"]);
     const tools = (
       await app.inject({ method: "POST", url: "/mcp", headers: { ...admin, accept: "application/json, text/event-stream", "content-type": "application/json" }, payload: { jsonrpc: "2.0", id: 1, method: "tools/list" } })
     ).json().result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
     expect(tools.find((t) => t.name === "list_audit_log")!.annotations.readOnlyHint).toBe(true);
-    expect(tools.find((t) => t.name === "disable_country")!.annotations.readOnlyHint).toBe(false);
+    expect(tools.find((t) => t.name === "disable_country")!.annotations).toEqual({ title: "disable_country", readOnlyHint: false });
   });
 });
