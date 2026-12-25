@@ -22,6 +22,7 @@ export type StaffRoleName = z.infer<typeof staffRoleNameSchema>;
 export const ALL_SCOPES = [
   "countries:read",
   "countries:write",
+  "countries:disable",
   "payments:admin",
   "areas:read",
   "areas:write",
@@ -277,3 +278,4 @@ export * from "./search-normalize.js";
 export * from "./vendors.js";
 export * from "./packages.js";
 export * from "./compliance.js";
+export * from "./audit.js";

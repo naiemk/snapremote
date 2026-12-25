@@ -4,6 +4,7 @@ import {
   createServiceAreaRoute,
   listCitiesRoute,
   listServiceAreasRoute,
+  disableCountryRoute,
   setCountryEnabledRoute,
   setDeliveryDaysRoute,
   setDeliveryWindowsRoute,
@@ -127,6 +128,27 @@ export const areaRoutes: RouteImpl[] = [
       return one(db, input.id);
     },
     audit: auditArea("service_area.set_delivery_windows"),
+  }),
+
+  implement(disableCountryRoute, {
+    tags: ["countries"],
+    handler: async ({ db, input }) => {
+      const [row] = await db.update(countries).set({ enabled: false }).where(eq(countries.code, input.code)).returning();
+      if (!row) throw new ApiError(404, "not_found", "Country not found");
+      await db.update(addresses).set({ confirmTokenHash: null, confirmTokenExpiresAt: null }).where(eq(addresses.countryCode, input.code));
+      return { code: row.code, enabled: row.enabled };
+    },
+    audit: {
+      action: "country.set_enabled",
+      entityType: "country",
+      entityId: (i) => i.code,
+      before: async ({ db, input }) => {
+        const [c] = await db.select({ enabled: countries.enabled }).from(countries).where(eq(countries.code, input.code)).limit(1);
+        return c ?? null;
+      },
+      skip: (before) => (before as { enabled?: boolean } | null)?.enabled === false,
+      after: (o, i) => ({ enabled: o.enabled, reason: i.reason }),
+    },
   }),
 
   implement(setCountryEnabledRoute, {

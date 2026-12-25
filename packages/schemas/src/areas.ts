@@ -88,6 +88,20 @@ export const setDeliveryWindowsRoute = defineRoute({
 });
 
 // ---- country switch (admin only: countries:write is not in the ops role) ----------------
+/** One-way emergency switch for agents: turns a country OFF (checkout stops, confirm links are voided). Naturally idempotent: disabling a disabled country is a no-op with no audit row. Turning it back on stays human (countries:write). */
+export const disableCountryRoute = defineRoute({
+  name: "disable_country",
+  method: "POST",
+  path: "/v1/admin/countries/:code/disable",
+  input: z.object({
+    code: countryCodeSchema,
+    /** Recorded in the audit log. */
+    reason: z.string().trim().min(3).max(500),
+  }),
+  output: z.object({ code: z.string(), enabled: z.boolean() }),
+  scope: "countries:disable",
+});
+
 export const setCountryEnabledRoute = defineRoute({
   name: "set_country_enabled",
   method: "PATCH",

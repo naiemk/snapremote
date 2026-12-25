@@ -1,28 +1,154 @@
-# MCP agent guide: managing the catalog
+# SnapRemote MCP agent guide
 
-SnapRemote exposes every API route as an MCP tool. This guide covers the catalog tools.
+One guide for an outside agent (ChatGPT, Claude, any MCP client) that runs the business through the API. Every API route is an MCP tool,
+generated from the same registry, so anything a human does in the backoffice is a tool unless it is listed as human-only below.
+Full tool list: [`mcp-tools.md`](./mcp-tools.md) (generated, see "Keeping the catalogue current").
 
-- MCP URL: `https://sr-api.trustless-commerce.com/mcp` (streamable HTTP)
-- Auth header: `Authorization: Bearer sr_...`
+## 1. Connect
 
-## Get a token
+- MCP URL: `https://<API_HOST>/mcp`. Today `<API_HOST>` is `sr-api.trustless-commerce.com`; the domain will change, so always take the host from the operator.
+- Transport: Streamable HTTP, stateless, POST only (JSON responses). `GET`/`DELETE /mcp` answer 405. There is no SSE endpoint.
+- Auth: `Authorization: Bearer sr_...` on every request. A missing or invalid token is `401`. The key decides which tools exist: `tools/list` shows only what the key may call.
+- Check the connection with the `whoami` tool: it returns the key's scopes.
 
-An admin mints a token with the `create_api_token` tool (or `POST /v1/admin/api-tokens`):
+### Get a key (a human does this once)
+
+A human admin mints a scoped key with the `create_api_token` tool (or `POST /v1/admin/tokens`, signed in as admin). Never reuse one key for every job: mint one per agent role.
 
 ```json
-{ "name": "catalog agent", "scopes": ["catalog:read", "catalog:write", "pricing:read", "pricing:propose"], "expiresAt": "2027-06-30T00:00:00Z" }
+{ "name": "ops agent", "scopes": ["orders:read", "orders:write", "fulfillment:read", "fulfillment:write"], "expiresAt": "2027-06-30T00:00:00Z" }
 ```
 
-An agent token never gets `pricing:publish`: publishing prices is a human action in the admin. The plain token (`sr_...`) is shown once in the response. Store it in a secret manager; it cannot be read again. Revoke it with `revoke_api_token`.
+The plain key is shown once. Store it in a secret manager, never in chat, code or a prompt log. Revoke with `revoke_api_token`.
 
-## Connect Claude Code
+| Job | Scopes |
+| --- | --- |
+| Catalog and photos | `catalog:read`, `catalog:write`, `media:write` |
+| Draft prices (a human publishes) | `pricing:read`, `pricing:propose` (+ catalog scopes) |
+| Orders and fulfilment / POD | `orders:read`, `orders:write`, `fulfillment:read`, `fulfillment:write`, `vendors:read`, `vendors:write` |
+| Substitutions, refunds, support | `care:read`, `care:write`, `customers:read`, `payments:read`, `payments:refund`, `orders:write` |
+| Stores, areas, cities | `areas:read`, `areas:write`, `countries:read` |
+| Emergency country stop | `countries:read`, `countries:disable` |
+| Finance and CFO reports | `finance:read`, `ledger:read`, `ledger:write`, `reports:read`, `payments:read` |
+| Alerts | `alerts:read`, `alerts:write` |
+| Audit log | `audit:read` |
+| Keys | `tokens:manage` |
+
+A key can never hold these scopes (human-only): `staff:manage`, `countries:write`, `payments:admin`, `pricing:publish`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
+
+### Connect Claude Code
 
 ```bash
-claude mcp add --transport http snapremote https://sr-api.trustless-commerce.com/mcp \
+claude mcp add --transport http snapremote https://<API_HOST>/mcp \
   --header "Authorization: Bearer $SNAPREMOTE_TOKEN"
 ```
 
-## Catalog tools
+## 2. ChatGPT setup
+
+Status as of December 2026 (checked against OpenAI's developer-mode docs): ChatGPT developer mode / custom connectors speak Streamable HTTP and SSE, and offer three
+authentication choices: OAuth (static client, Client ID Metadata Documents, or dynamic client registration), No authentication, or a mix of the two per tool.
+The documented connector UI has no field for a static bearer header or API key.
+
+What this means for SnapRemote:
+
+| Item | Today |
+| --- | --- |
+| Transport | Works: Streamable HTTP at `/mcp`. |
+| Tool list and schemas | Works: JSON Schema input and output for every tool. `tools/list` sets `readOnlyHint` (true for GET tools), so ChatGPT only asks the user to confirm writes. OpenAI documents no numeric tool-count limit, but ~230 tools is a lot of context: use a narrowly scoped key so the list is short. |
+| Auth with a static `sr_...` key | NOT supported by the ChatGPT connector UI as documented. The server only accepts the Bearer key. "No authentication" would be a 401. |
+| OAuth 2.1 (protected-resource metadata, authorization server, PKCE, client registration) | Missing. Not built yet. |
+| `search` / `fetch` tools (deep research, company knowledge) | Not needed for ordinary tool use ("custom servers don't need them"). Missing, so the connector cannot be used as a deep-research source. |
+
+Do this today: ChatGPT cannot connect to the production endpoint directly. Use Claude Code, the Claude API MCP connector, the OpenAI Responses API with an `mcp` tool
+(it accepts an `authorization` value and headers you control), or any MCP client that can send a Bearer header. To use the ChatGPT UI you need the gap closed:
+
+Recommended design (a separate PR, not built here):
+1. Serve `/.well-known/oauth-protected-resource` from the API (resource = `https://<API_HOST>/mcp`) and answer `401` with a `WWW-Authenticate: Bearer resource_metadata=...` header.
+2. Add an OAuth 2.1 authorization server (the Better Auth instance already runs staff sign-in, so use its OAuth provider plugin): authorization-code + PKCE, `/.well-known/oauth-authorization-server`, dynamic client registration (and CIMD), the `resource` parameter echoed into the token.
+3. The consent screen is a staff sign-in (with 2FA) where the admin picks the scopes from the table above; human-only scopes are never offered. Issued access tokens are short-lived `sr_` style tokens bound to scopes, refresh tokens revocable via `revoke_api_token`.
+4. Keep Bearer `sr_...` keys working for other clients.
+5. Add read-only `search` and `fetch` tools (return `{results:[{id,title,url}]}` and `{id,title,text,url}`, in `structuredContent` and as JSON text) over products and orders if deep research is wanted.
+
+When that exists, in ChatGPT: Settings, Connectors, Advanced, enable Developer mode (a workspace admin must allow it), Create connector, URL `https://<API_HOST>/mcp`, Authentication OAuth.
+
+## 3. Tools by area
+
+See [`mcp-tools.md`](./mcp-tools.md): every tool with its method, path and required scope, grouped by area:
+identity and keys; catalog, photos and search; pricing; countries; stores, areas and cities; orders; fulfilment and POD; payments and refunds;
+customers and recipients; support inbox; proposals; subscriptions and wallet; CFO, finance, ledger and reports; alerts; staff and audit log; compliance; content.
+The input fields of each tool are in its JSON Schema from `tools/list`. Tool names are stable `snake_case`.
+
+### Keeping the catalogue current
+
+`docs/mcp-tools.md` is generated from the route registry: `npx -y pnpm@9.15.9 gen:mcp-tools` (script: `scripts/gen-mcp-tools.ts`).
+The API test `apps/api/test/mcp-catalogue.test.ts` fails when the file is stale, so CI catches a route added without regenerating.
+
+## 4. Key flows
+
+Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 chars, the REST `Idempotency-Key` header) on money and creation tools that accept it; reuse the same key to retry safely.
+
+### Upload a product with a photo, draft a price, human publishes
+
+1. `upload_media` (base64 image, `media:write`) returns a media id. `list_media` to find existing ones.
+2. `create_product` (names per locale, unit, category from `browse_categories`), then `create_variant` per size/pack.
+3. `set_product_media` with the product id and the media id(s) in order.
+4. `list_price_lists`; `create_price_list` with `copyFromPriceListId` set to the live list; `set_prices_bulk` on the draft (dry run first, then real).
+5. STOP. A human publishes the draft in the admin (`publish_price_list` is not a tool and `pricing:publish` cannot be issued to a key). Tell the human the draft list id.
+
+### Take an order from paid to fulfilled (POD)
+
+1. `list_ops_orders` (`state`, `deliveryFrom`/`deliveryTo`, `serviceAreaId`, `issue`), `get_ops_order` for detail. `list_fulfillment_queue` shows deliveries to work.
+2. `claim_delivery`, then `suggest_vendor` and `draft_vendor_message`; `place_with_vendor`.
+3. If an item is unavailable: `record_substitution`, or `propose_resolution` for a substitution/credit/refund that a human approves (`approve_proposal` is human-only).
+4. `capture_receipt` (actual vendor cost), then `advance_delivery` through the delivery states until delivered; `attach_pod` with the proof-of-delivery photo. `issue_tracking_token` for a buyer tracking link.
+5. `add_order_note` for anything the next person must know. `ops_cancel_order` cancels an order that is not yet fulfilled. `release_delivery` hands a claimed delivery back.
+
+### Refund
+
+1. `get_ops_order`, then `list_payments`/`get_payment` for the payment id and refundable amount.
+2. `refund_payment` with `amountMinor` (integer, never above what is left) and a reason, with an `idempotencyKey`. Refunds are capped by the database and post a balanced ledger entry.
+3. For care-driven refunds and credits use `propose_resolution`; a human decides it. Check `list_proposals`.
+
+### Flip the Iran switch
+
+1. `list_countries` shows `enabled` per country (IR is the Iran kill switch).
+2. To stop Iran now: `disable_country` `{ "code": "IR", "reason": "why" }` (scope `countries:disable`). Checkout and address confirm links stop at once; it is audited and safe to repeat.
+3. Turning a country back ON (`set_country_enabled`) is human-only (admin backoffice, Settings). Likewise the card-rail kill switch and the payments live-mode toggle (`get_live_mode` can be read; `set_live_mode` is human-only).
+4. Verify with `list_audit_log` `{ "entityType": "country", "entityId": "IR" }`.
+
+### Daily finance report
+
+1. `get_cfo_daily_report` (what moved today), `get_cfo_dashboard` (position), `get_pnl_report` (period P&L), `get_daily_ops_report` (operations).
+2. `get_trial_balance` must balance; `run_reconciliation` then `get_reconciliation_run` for payment-rail differences; `list_alerts` for open alerts (acknowledge with the alerts tools).
+3. Adjustments: `propose_manual_entry`; a human approves it (`approve_manual_entry`) and closes periods (`close_period`).
+4. `export_report` for CSV-style exports.
+
+## 5. Rules
+
+- Money is integer minor units (USD cents: 12.50 is `1250`), never decimals or floats. `currency` must match the price list or payment.
+- Retry writes only with the same `idempotencyKey`; a new key is a new action.
+- Human-only (cannot be done with a key): publish prices, flip the live-mode gate, re-enable a country, card kill switch, payment rails per country, staff and roles, approve/reject proposals and manual entries, close periods, decide disputes, compliance review, privacy processing, alert rules. Prepare the work and hand the human the ids.
+- The English site must not imply Iran: do not put Iran, Persian or Iranian wording into EN content, descriptions or sample data. Sample data follows language (EN American, SV Swedish, FA Iranian).
+- No crypto: never mention crypto payments anywhere on the site; the rail stays off.
+- Customer data is private: do not paste emails, addresses or phone numbers into content, notes visible to buyers, or logs outside the task.
+- Never print or store keys in chat; if one leaks, ask a human to `revoke_api_token` it.
+
+## 6. Errors
+
+Over MCP a failed call returns `isError: true` and `structuredContent` `{ "status": 404, "code": "unknown_tool", "detail": "..." }` (also as JSON text).
+Over REST the body is `application/problem+json`: `{ "type", "title", "status", "code", "detail", "instance" }`.
+
+| Status / code | Meaning |
+| --- | --- |
+| 400 `validation_error` | Input failed schema validation; `detail` lists `path: message`. |
+| 401 `unauthorized` | Missing, wrong, expired or revoked key. |
+| 403 `forbidden` / `missing scope` | The key lacks the scope. For human-only actions: hand over to a human. |
+| 404 `unknown_tool` / `not_found` | Tool not visible to this key, or no such record. |
+| 409 | State conflict (ambiguous name, wrong state, archived list). Re-read and decide. |
+| 422 | Business rule (currency mismatch, refund above refundable). |
+| 500 `internal_error` | Server fault. Retry once with the same idempotency key, then report it. |
+
+## Catalog tool details
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |
@@ -36,13 +162,13 @@ claude mcp add --transport http snapremote https://sr-api.trustless-commerce.com
 
 Mutating calls are audited and accept an `Idempotency-Key`.
 
-## Examples
+### Catalog examples
 
-### Find by a Persian name
+#### Find by a Persian name
 
 `find_products` with `{ "q": "برنج", "country": "US" }`. The half-space (ZWNJ) is ignored, so "چرخ کرده" finds "چرخ‌کرده". Each product comes back with `variants[].price` (`null` if that variant is unpriced in the list the shop uses).
 
-### Rename and resize
+#### Rename and resize
 
 ```json
 {
@@ -57,7 +183,7 @@ Mutating calls are audited and accept an `Idempotency-Key`.
 
 Locales you leave out are kept. If two products share the name the call fails with 409; repeat with `id` or `slug`. Everything happens in one transaction with one audit row (before and after).
 
-### Prices: draft, bulk-set, human publishes
+#### Prices: draft, bulk-set, human publishes
 
 The shop reads published price lists only, and it uses ONE list per product: the best-ranked list (the country's own first, then global, newest first) that prices any active variant. There is no per-variant fallback, so a country list that lacks a variant hides it. Always start a draft as a copy of the live list.
 
@@ -81,7 +207,7 @@ Read `results` (old and new amounts, per-item `error`, `compareAtDropped` when t
 
 With `country` instead of `priceListId`, a real write goes to the newest draft list of exactly that country (404 if none: create one first); a dry run shows the published list the shop uses. Writing to a published list returns 403 unless the token has `pricing:publish`; an archived list returns 409.
 
-## Money rules
+## Catalog money rules
 
 - Amounts are integers in minor units (USD cents): 12.50 USD is `1250`. Never send decimals.
 - `currency` must equal the price list's currency, otherwise the call fails with 422.
