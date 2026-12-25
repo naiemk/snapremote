@@ -767,6 +767,7 @@
   "bo.alerts.status.resolved": "Çözüldü",
   "bo.alerts.rule.order_stuck": "Sipariş teslimat aralığını aştı",
   "bo.alerts.rule.refund_stuck": "Takılan iade",
+  "bo.alerts.rule.country_disabled": "Ülke devre dışı",
   "bo.alerts.rule.care_refund_failed": "Destek iadesi başarısız",
   "bo.alerts.rule.payment_orphan": "Aktif siparişsiz ödeme",
   "bo.alerts.rule.payment_underpaid": "Sipariş tutarından düşük ödeme",

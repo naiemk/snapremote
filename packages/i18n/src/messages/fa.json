@@ -767,6 +767,7 @@
   "bo.alerts.status.resolved": "حل‌شده",
   "bo.alerts.rule.order_stuck": "سفارش پس از بازه تحویل معطل مانده",
   "bo.alerts.rule.refund_stuck": "بازپرداخت معطل مانده",
+  "bo.alerts.rule.country_disabled": "کشور غیرفعال شد",
   "bo.alerts.rule.care_refund_failed": "بازپرداخت پشتیبانی ناموفق بود",
   "bo.alerts.rule.payment_orphan": "پرداخت بدون سفارش فعال",
   "bo.alerts.rule.payment_underpaid": "پرداخت کمتر از مبلغ سفارش",
