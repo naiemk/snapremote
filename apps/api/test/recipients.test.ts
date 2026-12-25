@@ -82,6 +82,38 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     await close?.();
   });
 
+  it("rejects a city that is not in the country's list", async () => {
+    const rid = await newRecipient(alice, "IR");
+    const mashhad = await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: { ...IR, city: "Mashhad", province: "Razavi Khorasan" }, lat: 36.3, lng: 59.6 });
+    expect([mashhad.statusCode, mashhad.json().code]).toEqual([400, "validation_error"]);
+    expect(JSON.stringify(mashhad.json())).toContain("Choose a city from the list");
+    const typed = await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: { ...IR, city: "tehran-ish" }, lat: 35.7, lng: 51.4 });
+    expect(typed.statusCode).toBe(400);
+    const wrongProvince = await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: { ...IR, province: "Fars" }, lat: 35.7, lng: 51.4 });
+    expect(wrongProvince.statusCode).toBe(400);
+    const us = await newRecipient(alice, "US");
+    const springfield = await call("POST", `/v1/recipients/${us}/addresses`, as(alice), { countryCode: "US", fields: { ...US, city: "Nowhereville" } });
+    expect(springfield.statusCode).toBe(400);
+    const ok = await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4 });
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it("geo_search is public, validates input and returns a point or null (fetch mocked)", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify([{ lat: "35.71", lon: "51.41" }]), { status: 200 })) as typeof fetch;
+    try {
+      const hit = await app.inject({ method: "GET", url: "/v1/geo/search?country=IR&city=Tehran&q=Valiasr%20street" });
+      expect([hit.statusCode, hit.json()]).toEqual([200, { point: { lat: 35.71, lng: 51.41 } }]);
+      globalThis.fetch = (async () => { throw new Error("down"); }) as typeof fetch;
+      const down = await app.inject({ method: "GET", url: "/v1/geo/search?country=IR&city=Tehran&q=Another%20street" });
+      expect([down.statusCode, down.json()]).toEqual([200, { point: null }]);
+      const bad = await app.inject({ method: "GET", url: "/v1/geo/search?country=IR&city=Tehran&q=x" });
+      expect(bad.statusCode).toBe(400);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it("validates addresses per country and normalises phones", async () => {
     const bad = await call("POST", "/v1/recipients", as(alice), { name: "X", countryCode: "US", phone: "123" });
     expect(bad.statusCode).toBe(400);

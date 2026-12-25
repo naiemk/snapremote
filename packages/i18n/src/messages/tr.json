@@ -1368,10 +1368,16 @@
   "shop.addr.save": "Adresi kaydet",
   "shop.addr.error": "Adres kaydedilemedi. Alanları kontrol edip tekrar deneyin.",
   "shop.addr.nameRequired": "Alıcı adını girin.",
-  "shop.addr.cityRequired": "Bir şehir seçin veya yazın.",
+  "shop.addr.cityRequired": "Listeden bir şehir seçin.",
   "shop.addr.delete": "Sil",
   "shop.addr.deleteConfirm": "Bu adres silinsin mi?",
   "shop.addr.use": "Buraya teslim et",
   "shop.addr.selected": "Seçili",
-  "shop.acct.tile.addresses": "Adresler"
+  "shop.acct.tile.addresses": "Adresler",
+  "shop.addr.searchHint": "Filtrelemek için yazın, sonra bir şehir seçin",
+  "shop.addr.noCity": "Eşleşen şehir yok. Listeden seçin.",
+  "shop.addr.citySelected": "Seçilen şehir",
+  "shop.addr.cityChange": "Değiştir",
+  "rcp.pin.pickCity": "Haritayı açmak için bir şehir seçin.",
+  "rcp.pin.finding": "Adres haritada aranıyor…"
 }

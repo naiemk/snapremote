@@ -184,9 +184,9 @@ export async function buildApp({
     const WINDOW_MS = 60_000;
     app.addHook("onRequest", async (req, reply) => {
       // Also anonymous "request a product" posts, so the staff queue cannot be flooded.
-      const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests"));
+      const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests")) || req.url.startsWith("/v1/geo/");
       if (!limited) return;
-      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : "product-requests";
+      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : req.url.startsWith("/v1/geo/") ? "geo" : "product-requests";
       if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, CAP, WINDOW_MS))) {
         return reply.code(429).header("retry-after", String(WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
       }

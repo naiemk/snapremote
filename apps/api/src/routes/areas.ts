@@ -1,5 +1,6 @@
 import {
   citiesFor,
+  geoSearchRoute,
   createServiceAreaRoute,
   listCitiesRoute,
   listServiceAreasRoute,
@@ -11,6 +12,7 @@ import {
 } from "@snapremote/schemas";
 import { addresses, countries, deliveryDays, deliveryWindows, serviceAreas } from "@snapremote/db";
 import { asc, eq } from "drizzle-orm";
+import { geoSearcher } from "../geo-search.js";
 import { ApiError } from "../errors.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { DbExec } from "../audit.js";
@@ -155,4 +157,5 @@ export const areaRoutes: RouteImpl[] = [
 
 export const cityRoutes: RouteImpl[] = [
   implement(listCitiesRoute, { tags: ["areas"], handler: async ({ input }) => ({ cities: citiesFor(input.countryCode) }) }),
+  implement(geoSearchRoute, { tags: ["areas"], handler: async ({ input }) => ({ point: await geoSearcher.search(input.country, input.city, input.q) }) }),
 ];

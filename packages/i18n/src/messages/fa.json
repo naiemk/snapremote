@@ -1368,10 +1368,16 @@
   "shop.addr.save": "ذخیره نشانی",
   "shop.addr.error": "نشانی ذخیره نشد. فیلدها را بررسی کنید و دوباره تلاش کنید.",
   "shop.addr.nameRequired": "نام گیرنده را وارد کنید.",
-  "shop.addr.cityRequired": "یک شهر انتخاب یا وارد کنید.",
+  "shop.addr.cityRequired": "یک شهر از فهرست انتخاب کنید.",
   "shop.addr.delete": "حذف",
   "shop.addr.deleteConfirm": "این نشانی حذف شود؟",
   "shop.addr.use": "تحویل در اینجا",
   "shop.addr.selected": "انتخاب‌شده",
-  "shop.acct.tile.addresses": "نشانی‌ها"
+  "shop.acct.tile.addresses": "نشانی‌ها",
+  "shop.addr.searchHint": "برای فیلتر کردن تایپ کنید، سپس یک شهر انتخاب کنید",
+  "shop.addr.noCity": "شهری یافت نشد. یکی را از فهرست انتخاب کنید.",
+  "shop.addr.citySelected": "شهر انتخاب‌شده",
+  "shop.addr.cityChange": "تغییر",
+  "rcp.pin.pickCity": "برای باز شدن نقشه یک شهر انتخاب کنید.",
+  "rcp.pin.finding": "در حال یافتن نشانی روی نقشه…"
 }
