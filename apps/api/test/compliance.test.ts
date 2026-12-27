@@ -12,6 +12,7 @@ import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails, configureRails, getRails } from "../src/payments/rails.js";
 import { seedBootstrapAdmin } from "../src/seed.js";
+import { assertCheckoutCompliance } from "../src/compliance/service.js";
 import { bestMatch, normalizeName, similarity } from "../src/compliance/match.js";
 const MAILBOX_TOKEN = "test-dev-mailbox-token-0123456789abcdef";
 
@@ -286,6 +287,21 @@ describe.skipIf(!available)("compliance", () => {
     expect(q2.statusCode).toBe(422);
     expect(q2.json().code ?? q2.json().error?.code).toBe("period_limit_exceeded");
     await resetSettings();
+  });
+
+  it("fails closed when caps exist only for another currency (EUR order with USD-only caps)", async () => {
+    const body = { currency: "EUR", totalMinor: 100, deliveries: [] } as unknown as Parameters<typeof assertCheckoutCompliance>[2];
+    try {
+      expect((await setSettings({ perOrderMinor: { USD: 2000 } })).statusCode).toBe(200);
+      await expect(assertCheckoutCompliance(db as never, "00000000-0000-0000-0000-000000000001", body, new Map())).rejects.toMatchObject({ status: 422, code: "limit_unconfigured" });
+      // A configured EUR cap (set by the owner) lets it through; no caps at all means uncapped as before.
+      expect((await setSettings({ perOrderMinor: { USD: 2000, EUR: 2000 } })).statusCode).toBe(200);
+      await expect(assertCheckoutCompliance(db as never, "00000000-0000-0000-0000-000000000001", body, new Map())).resolves.toBeUndefined();
+      await resetSettings();
+      await expect(assertCheckoutCompliance(db as never, "00000000-0000-0000-0000-000000000001", body, new Map())).resolves.toBeUndefined();
+    } finally {
+      await resetSettings();
+    }
   });
 
   it("blocks restricted products at checkout", async () => {

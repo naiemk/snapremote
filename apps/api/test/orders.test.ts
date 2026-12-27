@@ -699,16 +699,82 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
       for (const x of (await call("GET", "/v1/ledger/trial-balance", t)).json().totals) expect(x.balanced).toBe(true);
     });
 
+    it("a USD wallet balance cannot pay an EUR order (wallets never convert)", async () => {
+      const b = await buyerWithCart([], "IR");
+      await fill(b.h, b.cartDeliveryId, [{ variantId: irEur, qty: 1 }]);
+      const quote = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+      const o = await call("POST", "/v1/orders", b.h, { quoteId: quote.quoteId, idempotencyKey: `idem-ir-w-${++seq}-${Date.now()}` });
+      expect(o.statusCode).toBe(200);
+      const uid = o.json().order.userId ?? ((await db.execute(sql`select user_id from orders where id = ${o.json().order.id}`)).rows[0] as Json).user_id;
+      await db.execute(sql`insert into wallets (user_id, currency, balance_minor) values (${uid}, 'USD', 999999)`);
+      try {
+        const r = await call("POST", `/v1/orders/${o.json().order.id}/pay-with-wallet`, b.h, { idempotencyKey: `idem-ir-w2-${seq}-${Date.now()}` });
+        expect(r.statusCode).toBe(409);
+        expect(r.json().code ?? r.json().error?.code).toBe("insufficient_funds");
+      } finally {
+        await db.execute(sql`delete from wallets where user_id = ${uid} and currency = 'USD'`);
+      }
+    });
+
     it("a US cart stays USD", async () => {
       const b = await buyerWithCart([]);
       expect(b.addedRes.json().currency).toBe("USD");
     });
 
-    it("an item priced in another currency than the cart is refused (currency_mismatch)", async () => {
+    it("an item priced only in another currency than the cart is refused (item_unavailable)", async () => {
       const b = await buyerWithCart([], "IR");
       const r = await call("POST", `/v1/cart/deliveries/${b.cartDeliveryId}/items`, b.h, { variantId: irUsd, qty: 1 });
       expect(r.statusCode).toBe(409);
-      expect(r.json().code ?? r.json().error?.code).toBe("currency_mismatch");
+      expect(r.json().code ?? r.json().error?.code).toBe("item_unavailable");
+    });
+
+    it("items added before any country exist, then an IR address: the cart becomes EUR and the quote works", async () => {
+      const { cookie } = await signIn(`buyer${++seq}@example.com`);
+      const h = { cookie };
+      const d0 = await call("POST", "/v1/cart/deliveries", h, {});
+      expect(d0.statusCode).toBe(200);
+      expect(d0.json().currency).toBe("USD");
+      const did = d0.json().deliveries[0].id as string;
+      await fill(h, did, [{ variantId: irEur, qty: 1 }]);
+      const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: "IR", phone: "09123456789" })).json().id as string;
+      const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "IR", fields: { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" }, lat: 35.7, lng: 51.4, pinAccuracyM: 15 });
+      expect(a.statusCode).toBe(200);
+      const up = await call("PATCH", `/v1/cart/deliveries/${did}`, h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate() });
+      expect(up.statusCode).toBe(200);
+      expect(up.json().currency).toBe("EUR");
+      const q = await call("POST", "/v1/checkout/quote", h, {});
+      expect(q.statusCode).toBe(200);
+      expect(q.json().currency).toBe("EUR");
+      expect(q.json().subtotalMinor).toBe(4000);
+    });
+
+    it("IR delivery pricing is EUR (900/6000); a USD entry for IR is skipped and the quote refuses", async () => {
+      const b = await buyerWithCart([], "IR");
+      await fill(b.h, b.cartDeliveryId, [{ variantId: irEur, qty: 1 }]);
+      const q = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+      expect(q.deliveries[0]).toMatchObject({ deliveryFeeMinor: 900, freeDelivery: false });
+      const list = (await call("GET", "/v1/admin/delivery-pricing", opsAdmin)).json().pricing as Json[];
+      expect(list.find((x) => x.countryCode === "IR")).toMatchObject({ currency: "EUR", feeMinor: 900, freeAboveMinor: 6000 });
+      expect(list.find((x) => x.countryCode === "US")).toMatchObject({ currency: "USD" });
+      const bad = await call("PUT", "/v1/admin/delivery-pricing/IR", opsAdmin, { feeMinor: 700, freeAboveMinor: 6000, currency: "USD" });
+      expect(bad.statusCode).toBe(200);
+      try {
+        const q2 = await call("POST", "/v1/checkout/quote", b.h, {});
+        expect(q2.statusCode).toBe(422);
+        expect(q2.json().code ?? q2.json().error?.code).toBe("delivery_pricing_unconfigured");
+      } finally {
+        expect((await call("PUT", "/v1/admin/delivery-pricing/IR", opsAdmin, { feeMinor: 900, freeAboveMinor: 6000 })).json().currency).toBe("EUR");
+      }
+    });
+
+    it("an IR variant priced only in a global USD list is not offered to IR (no USD fallback)", async () => {
+      const v = await addProduct("global-usd-only", 1000, "IR", "USD");
+      const [pl] = await db.select().from(priceLists).where(eq(priceLists.name, "pl-global-usd-only"));
+      await db.update(priceLists).set({ countryCode: null }).where(eq(priceLists.id, pl!.id));
+      const b = await buyerWithCart([], "IR");
+      const r = await call("POST", `/v1/cart/deliveries/${b.cartDeliveryId}/items`, b.h, { variantId: v, qty: 1 });
+      expect(r.statusCode).toBe(409);
+      expect(r.json().code ?? r.json().error?.code).toBe("item_unavailable");
     });
 
     it("switching an empty cart to IR re-currencies it (a cart with content refuses the switch: existing country_mismatch rule)", async () => {

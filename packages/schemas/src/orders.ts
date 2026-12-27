@@ -451,6 +451,8 @@ export const deliveryPricingSchema = z.object({
   feeMinor: minor,
   /** A delivery whose items total at least this is free to deliver. Null = never free. */
   freeAboveMinor: minor.nullable(),
+  /** Currency of both amounts (USD for existing entries; Iran is EUR). */
+  currency: z.string().regex(/^[A-Z]{3}$/),
   isDefault: z.boolean(),
 });
 export const getDeliveryPricingRoute = defineRoute({
@@ -465,7 +467,7 @@ export const setDeliveryPricingRoute = defineRoute({
   name: "set_delivery_pricing",
   method: "PUT",
   path: "/v1/admin/delivery-pricing/:countryCode",
-  input: z.object({ countryCode: countryCodeSchema, feeMinor: minor, freeAboveMinor: minor.nullable() }),
+  input: z.object({ countryCode: countryCodeSchema, feeMinor: minor, freeAboveMinor: minor.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).optional() }),
   output: deliveryPricingSchema,
   scope: "countries:write",
 });

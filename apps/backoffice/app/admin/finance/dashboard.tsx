@@ -115,7 +115,9 @@ export async function CfoDashboard({ q, t }: { q: DashQuery; t: T }) {
         <label className="text-sm">{t("bo.fin.dash.compare")}
           <select name="compare" defaultValue={compare} className={sel}>{COMPARES.map((x) => <option key={x} value={x}>{t(`bo.fin.dash.c.${x}`)}</option>)}</select>
         </label>
-        <label className="text-sm">{t("bo.fin.dash.currency")}<input name="currency" defaultValue={currency} maxLength={3} className={`${sel} w-24 uppercase`} /></label>
+        <label className="text-sm">{t("bo.fin.dash.currency")}
+          <select name="currency" defaultValue={currency} className={sel} data-testid="dash-currency">{[...new Set(["USD", "EUR", currency])].map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        </label>
         <button type="submit" className="min-h-11 rounded bg-brand-700 px-4 text-white">{t("bo.fin.daily.apply")}</button>
       </form>
       <p className="text-xs text-ink-600" data-testid="dash-range">{d.from} - {d.to}{d.compare ? ` (${t("bo.fin.dash.vs")} ${d.compare.from} - ${d.compare.to})` : ""}</p>

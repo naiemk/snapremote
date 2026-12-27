@@ -29,9 +29,9 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
         cats.set(c.slug, r!.id);
       }
     }
-    let [pl] = await tx.select({ id: priceLists.id }).from(priceLists).where(eq(priceLists.name, "Demo USD")).limit(1);
+    let [pl] = await tx.select({ id: priceLists.id }).from(priceLists).where(eq(priceLists.name, "Iran EUR")).limit(1);
     const createdList = !pl;
-    if (!pl) [pl] = await tx.insert(priceLists).values({ name: "Demo USD", currency: "USD", status: "draft" }).returning({ id: priceLists.id });
+    if (!pl) [pl] = await tx.insert(priceLists).values({ name: "Iran EUR", currency: "EUR", countryCode: "IR", status: "draft" }).returning({ id: priceLists.id });
 
     for (const sp of IR_PRODUCTS) {
       const catId = cats.get(IR_OLD_REHOME[sp.slug] ?? sp.cat)!;
@@ -56,7 +56,7 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
         const [ev] = await tx.select({ id: productVariants.id }).from(productVariants).where(eq(productVariants.sku, v.sku)).limit(1);
         if (ev) continue;
         const [nv] = await tx.insert(productVariants).values({ productId: p!.id, sku: v.sku, name: { fa: v.fa, en: v.en }, weightG: v.weightG }).returning({ id: productVariants.id });
-        await tx.insert(prices).values({ priceListId: pl!.id, variantId: nv!.id, amountMinor: BigInt(v.cents), currency: "USD" });
+        await tx.insert(prices).values({ priceListId: pl!.id, variantId: nv!.id, amountMinor: BigInt(v.cents), currency: "EUR" });
       }
       void isNew;
     }

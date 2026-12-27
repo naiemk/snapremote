@@ -38,7 +38,7 @@ import { num } from "../routes/payments.js";
 import { rewardReferralOnDelivery } from "../referrals/service.js";
 import { transitionDelivery, syncOrderState, type Tx } from "./machine.js";
 import { expandPackage, resolveVersion } from "../packages/service.js";
-import { deliveryFee, loadPricingMap, pricingFor, priceVariants, validateDeliveryTarget } from "./pricing.js";
+import { deliveryFee, loadPricingMap, pricingOrRefuse, priceVariants, validateDeliveryTarget } from "./pricing.js";
 
 export const QUOTE_TTL_MS = 15 * 60 * 1000;
 export const hashTrackingToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -56,24 +56,15 @@ export async function openCart(db: DbExec, uid: string, create: boolean, country
       .where(eq(cartDeliveries.cartId, c.id))
       .limit(1);
     const cc = addr?.cc ?? countryCode;
-    // The cart's currency follows its country while it is still empty; a cart with content keeps its currency (the quote then refuses a mismatch).
-    const empty = await isEmptyCart(db, c.id);
-    const currency = empty ? currencyForCountry(cc) : c.currency;
-    await db.update(carts).set({ countryCode: cc, currency }).where(and(eq(carts.id, c.id), isNull(carts.countryCode)));
-    return { ...c, countryCode: cc, currency };
+    // The cart's currency always follows its country (cart items store no prices, so this is safe at any time).
+    const [won] = await db.update(carts).set({ countryCode: cc, currency: currencyForCountry(cc) }).where(and(eq(carts.id, c.id), isNull(carts.countryCode))).returning();
+    // A concurrent request set the country first: report what is stored, not what we wanted.
+    if (!won) return (await db.select().from(carts).where(eq(carts.id, c.id)).limit(1))[0] ?? c;
+    return won;
   }
   if (c || !create) return c ?? null;
   const [row] = await db.insert(carts).values({ userId: uid, currency: currencyForCountry(countryCode), countryCode }).returning();
   return row!;
-}
-
-/** True when no delivery of the cart holds an item or a package. */
-export async function isEmptyCart(db: DbExec, cartId: string): Promise<boolean> {
-  const ds = await db.select({ id: cartDeliveries.id, packagePlanId: cartDeliveries.packagePlanId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cartId));
-  if (ds.some((d) => d.packagePlanId)) return false;
-  if (!ds.length) return true;
-  const [i] = await db.select({ id: cartItems.id }).from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).limit(1);
-  return !i;
 }
 
 export async function bumpCart(db: DbExec, cartId: string): Promise<void> {
@@ -198,7 +189,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
     const sub = lines.reduce((s, l) => s + l.lineTotalMinor, 0);
     // Delivery is included with a package; the fee and free-delivery threshold only count the non-package lines.
     const plainSub = lines.filter((l) => !l.packageVersionId).reduce((a, l) => a + l.lineTotalMinor, 0);
-    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, pricingFor(pmap, target.countryCode).pricing);
+    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, pricingOrRefuse(pmap, target.countryCode, cart.currency));
     subtotal += sub;
     fees += fee.feeMinor;
     discount += pkgInfo?.discountMinor ?? 0;
