@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance } from "fastify";
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from "fastify-type-provider-zod";
+import { redactMcpUrl } from "./redact-url.js";
 
 const PROBLEM = "application/problem+json";
 
@@ -22,24 +23,24 @@ export function registerErrorHandlers(app: FastifyInstance): void {
     reply
       .code(404)
       .type(PROBLEM)
-      .send(problem(404, "not_found", "Not Found", `Route ${req.method} ${req.url} not found`, req.url));
+      .send(problem(404, "not_found", "Not Found", `Route ${req.method} ${redactMcpUrl(req.url)} not found`, redactMcpUrl(req.url)));
   });
 
   app.setErrorHandler((err: FastifyError | ApiError, req, reply) => {
     if (err instanceof ApiError) {
-      return reply.code(err.status).type(PROBLEM).send(problem(err.status, err.code, err.message, undefined, req.url));
+      return reply.code(err.status).type(PROBLEM).send(problem(err.status, err.code, err.message, undefined, redactMcpUrl(req.url)));
     }
     if (hasZodFastifySchemaValidationErrors(err)) {
       return reply
         .code(400)
         .type(PROBLEM)
-        .send({ ...problem(400, "validation_error", "Bad Request", "Request validation failed", req.url), issues: err.validation });
+        .send({ ...problem(400, "validation_error", "Bad Request", "Request validation failed", redactMcpUrl(req.url)), issues: err.validation });
     }
     const status = isResponseSerializationError(err) ? 500 : ((err as FastifyError).statusCode ?? 500);
     if (status >= 500) {
       req.log.error({ err }, "unhandled error");
-      return reply.code(500).type(PROBLEM).send(problem(500, "internal_error", "Internal Server Error", undefined, req.url));
+      return reply.code(500).type(PROBLEM).send(problem(500, "internal_error", "Internal Server Error", undefined, redactMcpUrl(req.url)));
     }
-    return reply.code(status).type(PROBLEM).send(problem(status, "bad_request", err.message, undefined, req.url));
+    return reply.code(status).type(PROBLEM).send(problem(status, "bad_request", err.message, undefined, redactMcpUrl(req.url)));
   });
 }

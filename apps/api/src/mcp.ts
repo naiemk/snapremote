@@ -3,11 +3,12 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { GUEST_ROUTES, hasScope } from "@snapremote/schemas";
 import type { Db } from "@snapremote/db";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { ApiError } from "./errors.js";
 import { invoke, type RouteImpl } from "./registry.js";
 import type { Principal } from "./auth/principal.js";
+import { TOKEN_PREFIX } from "./auth/tokens.js";
 
 type JsonSchema = Record<string, unknown>;
 
@@ -51,9 +52,22 @@ function errorResult(err: unknown) {
 
 /** POST /mcp: stateless Streamable HTTP. One Server per request; the bearer token decides the tools. */
 export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): void {
-  app.post("/mcp", { schema: { hide: true }, bodyLimit: 1024 * 1024 }, async (req, reply) => {
+  const handler = async (req: FastifyRequest, reply: FastifyReply, urlKey?: string) => {
+    if (urlKey !== undefined) {
+      // The key in the path stands in for the Authorization header, and only for MCP. A header and a URL key together is refused.
+      if (!urlKey.startsWith(TOKEN_PREFIX)) throw new ApiError(401, "unauthorized", "Invalid key");
+      if (req.headers.authorization) throw new ApiError(400, "ambiguous_credentials", "Send the key in the URL or the Authorization header, not both");
+      delete req.headers.cookie;
+      req.headers.authorization = `Bearer ${urlKey}`;
+    }
     const principal = await req.server.resolvePrincipal(req);
     if (!principal) throw new ApiError(401, "unauthorized", "Bearer token required");
+    if (urlKey !== undefined) {
+      // A URL key sits in a third-party connector's settings: it may not mint or revoke other keys.
+      if (principal.scopes.includes("tokens:manage") || principal.scopes.includes("*"))
+        throw new ApiError(403, "scope_not_allowed_in_url", "Keys with tokens:manage cannot be used in the URL; mint a key without it");
+      req.log.info({ tokenId: principal.id }, "mcp url-key auth");
+    }
 
     const server = new Server({ name: "snapremote", version: "0.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolList(impls, principal) }));
@@ -77,10 +91,14 @@ export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): v
     });
     await server.connect(transport);
     await transport.handleRequest(req.raw, reply.raw, req.body);
-  });
+  };
+  app.post("/mcp", { schema: { hide: true }, bodyLimit: 1024 * 1024 }, (req, reply) => handler(req, reply));
+  app.post<{ Params: { key: string } }>("/mcp/k/:key", { schema: { hide: true }, bodyLimit: 1024 * 1024 }, (req, reply) => handler(req, reply, req.params.key));
 
   const notAllowed = async (_req: unknown, reply: { code: (n: number) => { header: (k: string, v: string) => { send: (b: unknown) => unknown } } }) =>
     reply.code(405).header("allow", "POST").send({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed (stateless server)" }, id: null });
   app.get("/mcp", { schema: { hide: true } }, notAllowed);
   app.delete("/mcp", { schema: { hide: true } }, notAllowed);
+  app.get("/mcp/k/:key", { schema: { hide: true } }, notAllowed);
+  app.delete("/mcp/k/:key", { schema: { hide: true } }, notAllowed);
 }
