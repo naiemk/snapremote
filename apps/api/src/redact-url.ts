@@ -1,7 +1,7 @@
-/** Key-in-URL form for MCP clients that cannot send headers (ChatGPT connectors): /mcp/k/sr_... */
-const MCP_KEY_PATH = /^\/mcp\/k\/[^/?#]*/;
+/** An API key (sr_...) anywhere in a URL: the MCP key-in-path form, a doubled slash, odd case or percent-encoding included. */
+const KEY_IN_URL = /sr_[^/?#&\s]*/gi;
 
-/** Hides the key in a /mcp/k/<key> URL, for logs and error bodies. */
+/** Hides any API key in a URL, for logs and error bodies. */
 export function redactMcpUrl(url: string): string {
-  return url.replace(MCP_KEY_PATH, "/mcp/k/[redacted]");
+  return url.replace(KEY_IN_URL, "sr_[redacted]");
 }

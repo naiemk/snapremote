@@ -63,6 +63,8 @@ Rules for the URL key:
 - The server and the gateway never log it: nginx has `access_log off` for `/mcp/k/`, and the API writes `/mcp/k/[redacted]` in its logs and error bodies.
 - If it leaks, or when the person leaves, revoke it with `revoke_api_token` (or the admin console) and mint a new one. Revocation is immediate.
 - Sending a Bearer header as well as a URL key is refused (400). Session cookies are ignored on `/mcp/k/`.
+- A key that holds `tokens:manage` is refused in the URL (403 `scope_not_allowed_in_url`): mint the ChatGPT key without it. Every use is logged by key id, never by key.
+- No trailing slash: `/mcp/k/<sr_key>/` is a 404.
 
 | Item | Status |
 | --- | --- |

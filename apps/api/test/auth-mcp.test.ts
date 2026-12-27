@@ -364,10 +364,31 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
         expect((await urlRpc(victim.token)).statusCode).toBe(401);
       });
 
-      it("ignores session cookies and refuses a header plus a URL key", async () => {
+      it("refuses a header plus a URL key, and keys that can manage keys", async () => {
         const plain = await tokenWith(["catalog:read"]);
         expect((await urlRpc(plain.token, bearer(plain.token))).statusCode).toBe(400);
-        expect((await urlRpc("sr_x", { cookie: "better-auth.session_token=whatever" })).statusCode).toBe(401);
+        const admin = await tokenWith(["tokens:manage", "catalog:read"]);
+        const res = await urlRpc(admin.token);
+        expect(res.statusCode).toBe(403);
+        expect(res.json().code ?? res.body).toContain("scope_not_allowed_in_url");
+      });
+
+      it("a session cookie never stands in for a bad URL key", async () => {
+        const email = "mcp-url-cookie@example.com";
+        await post("/v1/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+        const { entry } = (await app.inject({ url: `/v1/dev/mailbox?email=${email}`, headers: { "x-dev-mailbox-token": MAILBOX_TOKEN } })).json();
+        const cookie = cookiesOf(await post("/v1/auth/sign-in/email-otp", { email, otp: entry.otp }));
+        // The cookie alone works on /mcp; on /mcp/k/ with a key that is not a token it must not.
+        expect((await app.inject({ method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream", "content-type": "application/json", cookie }, payload: { jsonrpc: "2.0", id: 1, method: "tools/list" } })).statusCode).toBe(200);
+        expect((await urlRpc("not-a-token", { cookie })).statusCode).toBe(401);
+        expect((await urlRpc("sr_bogus", { cookie })).statusCode).toBe(401);
+      });
+
+      it("never echoes a key in error bodies, whatever the path shape", async () => {
+        for (const url of ["//mcp/k/sr_secret1", "/mcp//k/sr_secret1", "/MCP/k/sr_secret1", "/mcp/k/sr_secret1/"]) {
+          const res = await app.inject({ method: "POST", url, headers: { "content-type": "application/json" }, payload: {} });
+          expect(res.body).not.toContain("sr_secret1");
+        }
       });
 
       it("only POST is allowed", async () => {

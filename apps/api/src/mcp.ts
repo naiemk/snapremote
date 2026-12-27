@@ -62,6 +62,12 @@ export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): v
     }
     const principal = await req.server.resolvePrincipal(req);
     if (!principal) throw new ApiError(401, "unauthorized", "Bearer token required");
+    if (urlKey !== undefined) {
+      // A URL key sits in a third-party connector's settings: it may not mint or revoke other keys.
+      if (principal.scopes.includes("tokens:manage") || principal.scopes.includes("*"))
+        throw new ApiError(403, "scope_not_allowed_in_url", "Keys with tokens:manage cannot be used in the URL; mint a key without it");
+      req.log.info({ tokenId: principal.id }, "mcp url-key auth");
+    }
 
     const server = new Server({ name: "snapremote", version: "0.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolList(impls, principal) }));
