@@ -34,7 +34,7 @@ The plain key is shown once. Store it in a secret manager, never in chat, code o
 | Audit log | `audit:read` |
 | Keys | `tokens:manage` |
 
-A key can never hold these scopes (human-only): `staff:manage`, `countries:write`, `payments:admin`, `pricing:publish`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
+A key can never hold these scopes (human-only): `staff:manage`, `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
 
 ### Connect Claude Code
 
@@ -95,7 +95,7 @@ Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 ch
 2. `create_product` (names per locale, unit, category from `browse_categories`), then `create_variant` per size/pack.
 3. `set_product_media` with the product id and the media id(s) in order.
 4. `list_price_lists`; `create_price_list` with `copyFromPriceListId` set to the live list; `set_prices_bulk` on the draft (dry run first, then real).
-5. STOP. A human publishes the draft in the admin (`publish_price_list` is not a tool and `pricing:publish` cannot be issued to a key). Tell the human the draft list id.
+5. Publish: if your key holds `pricing:publish` (the owner grants it per key), call `publish_price_list` with the draft list id once the owner has approved the prices; otherwise STOP and tell the human the draft list id so they publish it in the admin. Publishing makes the prices live in the shop at once.
 
 ### Photos from ChatGPT or URLs
 
@@ -164,7 +164,7 @@ Over REST the body is `application/problem+json`: `{ "type", "title", "status", 
 | --- | --- | --- |
 | `find_products` | catalog:read | Search by name (any language), slug, SKU or variant label; returns variants with the shop price. |
 | `edit_catalog_item` | catalog:write | Edit a product found by id, slug or exact name: names, descriptions, unit, variant labels, weights, SKUs, new variants. |
-| `set_prices_bulk` | pricing:propose | Set up to 500 prices on a DRAFT price list in one transaction, with a dry run. Published lists need `pricing:publish` (humans only). |
+| `set_prices_bulk` | pricing:propose | Set up to 500 prices on a DRAFT price list in one transaction, with a dry run. Published lists need `pricing:publish`. |
 | `create_price_list` | pricing:propose | Create a draft list; `copyFromPriceListId` starts it as a full copy of another list. |
 | `list_products`, `get_product` | catalog:read | Admin listing and full product detail. |
 | `list_price_lists` | catalog:read | Price lists and their ids/currencies. |
@@ -213,7 +213,7 @@ The shop reads published price lists only, and it uses ONE list per product: the
 ```
 
 Read `results` (old and new amounts, per-item `error`, `compareAtDropped` when the new price reached the "was" price and it was cleared), then send the same body with `"dryRun": false`. If any item cannot be resolved or is ambiguous, nothing is applied. `applied` counts only prices that changed.
-4. A human reviews and publishes the draft in the admin (`publish_price_list`, not an MCP tool).
+4. The owner reviews the draft; then a key holding `pricing:publish` calls `publish_price_list`, or a human publishes it in the admin.
 
 With `country` instead of `priceListId`, a real write goes to the newest draft list of exactly that country (404 if none: create one first); a dry run shows the published list the shop uses. Writing to a published list returns 403 unless the token has `pricing:publish`; an archived list returns 409.
 

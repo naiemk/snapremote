@@ -17,7 +17,7 @@ describe("MCP tool catalogue (docs/mcp-tools.md)", () => {
   });
 
   it("keeps human-only actions out of MCP", () => {
-    for (const name of ["publish_price_list", "set_country_enabled", "set_card_rail_kill_switch", "create_staff"]) {
+    for (const name of ["set_country_enabled", "set_card_rail_kill_switch", "create_staff"]) {
       expect(routeImpls.find((r) => r.name === name)?.mcp).toBe(false);
     }
   });

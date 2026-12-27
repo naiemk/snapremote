@@ -1269,8 +1269,7 @@ export const catalogRouteImpls: RouteImpl[] = [
   }),
   implement(publishPriceListRoute, {
     tags: ["catalog"],
-    // docs/06: publishing prices is a signed-in human action, never an MCP tool in M1.
-    mcp: false,
+    // Owner decision 2026-12-27: a key holding pricing:publish (issued by an admin) may publish draft lists.
     handler: async ({ db, input }) => {
       const [l] = await db
         .update(priceLists)

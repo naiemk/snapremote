@@ -355,14 +355,21 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect(await seen()).toBeGreaterThan(0);
   });
 
-  it("publish_price_list is not an MCP tool, even for a token holding pricing:publish", async () => {
-    const rpc = async (method: string, params: object) =>
-      (await app.inject({ method: "POST", url: "/mcp", headers: { ...writer, "content-type": "application/json", accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params } })).json();
-    const tools = (await rpc("tools/list", {})).result.tools.map((t: { name: string }) => t.name);
-    expect(tools).toContain("create_price_list");
-    expect(tools).not.toContain("publish_price_list");
-    const r = await rpc("tools/call", { name: "publish_price_list", arguments: { id: priceListId } });
-    expect(r.error ?? r.result?.isError).toBeTruthy();
+  it("publish_price_list is an MCP tool for a key holding pricing:publish, refused without it", async () => {
+    const rpc = async (headers: Record<string, string>, method: string, params: object) =>
+      (await app.inject({ method: "POST", url: "/mcp", headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params } })).json();
+    const tools = (await rpc(writer, "tools/list", {})).result.tools.map((t: { name: string }) => t.name);
+    expect(tools).toContain("publish_price_list");
+    const draft = await call("POST", "/v1/admin/price-lists", { name: "MCP publish test", currency: "USD" });
+    expect(draft.statusCode).toBe(200);
+    const proposer = await tokenHeaders(["pricing:read", "pricing:propose"]);
+    const denied = await rpc(proposer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
+    expect(denied.error ?? denied.result?.isError).toBeTruthy();
+    const ok = await rpc(writer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
+    expect(ok.result.isError).toBeFalsy();
+    expect(ok.result.structuredContent.status).toBe("published");
+    const again = await rpc(writer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
+    expect(again.result?.isError).toBeTruthy();
   });
 
   it("media upload accepts fields after the file", async () => {
