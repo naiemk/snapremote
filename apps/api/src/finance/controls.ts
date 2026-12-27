@@ -8,8 +8,8 @@ import { postJournal } from "../ledger/post.js";
 import { isBalanced, type PostingLine } from "../ledger/rules.js";
 
 export const MANUAL_ENTRY_THRESHOLD_KEY = "finance.manual_entry_threshold";
-/** Minor units per currency. Default 1000.00 USD. A currency with no threshold always needs a second approver. */
-export const DEFAULT_MANUAL_ENTRY_THRESHOLD: Record<string, number> = { USD: 100_000 };
+/** Minor units per currency. Default 1000.00 USD / EUR. A currency with no threshold always needs a second approver. */
+export const DEFAULT_MANUAL_ENTRY_THRESHOLD: Record<string, number> = { USD: 100_000, EUR: 100_000 };
 
 export async function manualEntryThreshold(db: DbExec, currency: string): Promise<bigint | null> {
   const [row] = await db.select().from(settings).where(eq(settings.key, MANUAL_ENTRY_THRESHOLD_KEY)).limit(1);

@@ -14,6 +14,7 @@ import {
   users,
   type Db,
 } from "@snapremote/db";
+import { currencyForCountry } from "@snapremote/money";
 import { fakeAllowedForUser } from "../payments/fake-gate.js";
 import { addDays, nextDateFor, SUBSCRIPTION_LEAD_DAYS, type OpsSubscriptionDto, type SubscriptionDto } from "@snapremote/schemas";
 import type { EmailLocale } from "@snapremote/emails";
@@ -43,7 +44,6 @@ export const CLAIM_STALE_MS = 10 * 60 * 1000;
 export const MAX_CYCLE_ATTEMPTS = 3;
 /** This many failed cycles in a row pause the subscription (pause_reason 'failures'). */
 export const MAX_FAILED_CYCLES = 3;
-const CURRENCY = "USD";
 
 // ---- dates (calendar arithmetic lives in @snapremote/schemas so the shop uses the same rules) ------------------------
 export { addDays, addMonth, nextDateFor } from "@snapremote/schemas";
@@ -347,7 +347,9 @@ async function cycleCart(db: Db, sub: Sub, cycle: Cycle): Promise<string> {
   }
   return db.transaction(async (tx) => {
     const items = await tx.select().from(subscriptionItems).where(eq(subscriptionItems.subscriptionId, sub.id));
-    const [cart] = await tx.insert(carts).values({ userId: null, anonTokenHash: `sub-cycle:${cycle.id}:${cycle.attempts}`, currency: CURRENCY }).returning();
+    // Charged in the currency of the delivery country.
+    const [addr] = await tx.select({ cc: addresses.countryCode }).from(addresses).where(eq(addresses.id, sub.addressId)).limit(1);
+    const [cart] = await tx.insert(carts).values({ userId: null, anonTokenHash: `sub-cycle:${cycle.id}:${cycle.attempts}`, currency: currencyForCountry(addr?.cc ?? null) }).returning();
     const [d] = await tx
       .insert(cartDeliveries)
       .values({ cartId: cart!.id, recipientId: sub.recipientId, addressId: sub.addressId, deliveryDate: cycle.cycleDate, windowId: sub.windowId, giftMessage: sub.giftMessage, substitutionRule: sub.substitutionRule })

@@ -36,9 +36,12 @@ export default async function Page() {
         {admin ? (
           <ActionForm action={saveLimits} submit={t("bo.compliance.save")} className="flex flex-col gap-2 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" name="requireAttestation" defaultChecked={settings.requireAttestation} />{t("bo.compliance.requireAttestation")}</label>
-            <label>{t("bo.compliance.perOrder")}<Input name="perOrder" inputMode="numeric" defaultValue={settings.perOrderMinor.USD ?? ""} /></label>
-            <label>{t("bo.compliance.perBuyer")}<Input name="perBuyer" inputMode="numeric" defaultValue={settings.perBuyerPeriodMinor.USD ?? ""} /></label>
-            <label>{t("bo.compliance.perRecipient")}<Input name="perRecipient" inputMode="numeric" defaultValue={settings.perRecipientPeriodMinor.USD ?? ""} /></label>
+            <label>{t("bo.compliance.perOrder", { currency: "USD" })}<Input name="perOrder" inputMode="numeric" defaultValue={settings.perOrderMinor.USD ?? ""} /></label>
+            <label>{t("bo.compliance.perOrder", { currency: "EUR" })}<Input name="perOrderEUR" inputMode="numeric" defaultValue={settings.perOrderMinor.EUR ?? ""} /></label>
+            <label>{t("bo.compliance.perBuyer", { currency: "USD" })}<Input name="perBuyer" inputMode="numeric" defaultValue={settings.perBuyerPeriodMinor.USD ?? ""} /></label>
+            <label>{t("bo.compliance.perBuyer", { currency: "EUR" })}<Input name="perBuyerEUR" inputMode="numeric" defaultValue={settings.perBuyerPeriodMinor.EUR ?? ""} /></label>
+            <label>{t("bo.compliance.perRecipient", { currency: "USD" })}<Input name="perRecipient" inputMode="numeric" defaultValue={settings.perRecipientPeriodMinor.USD ?? ""} /></label>
+            <label>{t("bo.compliance.perRecipient", { currency: "EUR" })}<Input name="perRecipientEUR" inputMode="numeric" defaultValue={settings.perRecipientPeriodMinor.EUR ?? ""} /></label>
             <label>{t("bo.compliance.periodDays")}<Input name="periodDays" inputMode="numeric" defaultValue={settings.periodDays} /></label>
             <label>{t("bo.compliance.reason")}<Input name="reason" required minLength={3} /></label>
           </ActionForm>

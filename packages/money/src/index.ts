@@ -17,6 +17,14 @@ const EXPONENTS: Record<string, number> = {
 /** Currencies the platform can book (the keys of the exponent table). */
 export const SUPPORTED_CURRENCIES: readonly Currency[] = Object.keys(EXPONENTS);
 
+/**
+ * The currency an order for a delivery country is priced and charged in: Iran (IR) in EUR, every other country in USD.
+ * A pure lookup on the country code: there is no FX conversion anywhere, each country has its own price list in its own currency.
+ */
+export function currencyForCountry(countryCode: string | null | undefined): Currency {
+  return countryCode === "IR" ? "EUR" : "USD";
+}
+
 export function exponent(currency: Currency): number {
   return EXPONENTS[currency] ?? 2;
 }
