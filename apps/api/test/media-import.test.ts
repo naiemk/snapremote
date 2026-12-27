@@ -149,7 +149,7 @@ describe.skipIf(!(container ?? externalUrl))("import_media, import_media_bulk", 
 
   it("advertises fileParams and rejects bare file ids over MCP", () => {
     const principal = { type: "token", id: "x", email: null, roles: [], scopes: ["media:write"] } as never;
-    const tools = toolList(routeImpls, principal) as { name: string; _meta?: Record<string, unknown>; inputSchema: { properties: Record<string, { required?: string[]; properties?: Record<string, unknown> }> } }[];
+    const tools = toolList(routeImpls, principal) as unknown as { name: string; _meta?: Record<string, unknown>; inputSchema: { properties: Record<string, { required?: string[]; properties?: Record<string, unknown> }> } }[];
     const one = tools.find((t) => t.name === "import_media")!;
     expect(one._meta).toEqual({ "openai/fileParams": ["image"] });
     expect(Object.keys(one.inputSchema.properties.image!.properties!).sort()).toEqual(["download_url", "file_id", "file_name", "mime_type"]);
