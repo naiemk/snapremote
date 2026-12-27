@@ -79,6 +79,10 @@ const isBlockedV6 = (ip: string): boolean => {
   // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::/96): judge the embedded IPv4.
   if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0 && (f === 0xffff || f === 0)) return isBlockedV4(v4FromGroups(g6, g7));
   if (a === 0x64 && b === 0xff9b && c === 0 && d === 0 && e === 0 && f === 0) return isBlockedV4(v4FromGroups(g6, g7));
+  if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0xffff && f === 0) return true; // ::ffff:0:0:0/96 (SIIT translated)
+  if (a === 0x64 && b === 0xff9b && c === 1) return true; // 64:ff9b:1::/48 local-use NAT64
+  if ((a & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
+  if (a === 0x2001 && b === 0) return true; // 2001::/32 Teredo
   if (a === 0x2002) return isBlockedV4(v4FromGroups(b, c)); // 6to4 embeds an IPv4
   if ((a & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
   if ((a & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
@@ -105,6 +109,8 @@ export interface SafeFetchOptions {
   allowHttp?: boolean;
   /** Exact addresses exempt from the block list. Tests only: set through setSafeFetchTestOverrides, never from env. */
   allowIps?: string[];
+  /** Tests only: accept any port (production allows 443, and 80 when plain http is allowed). */
+  allowAnyPort?: boolean;
 }
 
 let testOverrides: SafeFetchOptions | undefined;
@@ -118,14 +124,18 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 const fail = (status: number, code: string, message: string) => new ApiError(status, code, message);
 
+/** One message for "does not resolve" and "private address", so the answer does not map the internal network. */
+const unreachable = (host: string) => fail(400, "url_not_allowed", `Could not reach ${host}`);
+
 interface Hop {
   url: URL;
   ip: string;
 }
 
-async function vet(raw: URL, o: Required<Pick<SafeFetchOptions, "resolve" | "allowHttp" | "allowIps">>): Promise<Hop> {
+async function vet(raw: URL, o: Required<Pick<SafeFetchOptions, "resolve" | "allowHttp" | "allowIps" | "allowAnyPort">>): Promise<Hop> {
   const httpOk = raw.protocol === "http:" && o.allowHttp;
   if (raw.protocol !== "https:" && !httpOk) throw fail(400, "url_not_allowed", "Only https URLs are accepted");
+  if (!o.allowAnyPort && raw.port !== "" && !(raw.port === "443" && raw.protocol === "https:") && !(raw.port === "80" && httpOk)) throw fail(400, "url_not_allowed", "Only the standard web port is accepted");
   if (raw.username || raw.password) throw fail(400, "url_not_allowed", "URLs with credentials are not accepted");
   const host = raw.hostname.replace(/^\[|\]$/g, "");
   let addrs: string[];
@@ -134,12 +144,12 @@ async function vet(raw: URL, o: Required<Pick<SafeFetchOptions, "resolve" | "all
     try {
       addrs = await o.resolve(host);
     } catch {
-      throw fail(400, "fetch_failed", `Could not resolve ${host}`);
+      throw unreachable(host);
     }
   }
-  if (addrs.length === 0) throw fail(400, "fetch_failed", `Could not resolve ${host}`);
+  if (addrs.length === 0) throw unreachable(host);
   // Every address must be public: a mixed answer is a rebinding attempt.
-  if (addrs.some((a) => !o.allowIps.includes(a) && isBlockedIp(a))) throw fail(400, "url_not_allowed", `${host} points to a private or reserved address`);
+  if (addrs.some((a) => !o.allowIps.includes(a) && isBlockedIp(a))) throw unreachable(host);
   return { url: raw, ip: addrs[0]! };
 }
 
@@ -162,8 +172,9 @@ function getOnce(hop: Hop, signal: AbortSignal, maxBytes: number): Promise<{ sta
       } as https.RequestOptions,
       (res) => {
         const status = res.statusCode ?? 0;
-        if (REDIRECTS.has(status)) {
-          res.resume();
+        if (REDIRECTS.has(status) || status < 200 || status >= 300) {
+          // Never read an error or redirect body: destroy the socket.
+          res.destroy();
           resolve({ status, location: res.headers.location, body: Buffer.alloc(0) });
           return;
         }
@@ -198,7 +209,7 @@ export async function safeFetchImage(rawUrl: string, opts: SafeFetchOptions = {}
   const o = { ...opts, ...testOverrides };
   const maxBytes = o.maxBytes ?? MAX_UPLOAD_BYTES;
   const maxRedirects = o.maxRedirects ?? 3;
-  const vo = { resolve: o.resolve ?? defaultResolve, allowHttp: o.allowHttp ?? process.env.DEV_MODE === "1", allowIps: o.allowIps ?? [] };
+  const vo = { resolve: o.resolve ?? defaultResolve, allowHttp: o.allowHttp ?? process.env.DEV_MODE === "1", allowIps: o.allowIps ?? [], allowAnyPort: o.allowAnyPort ?? false };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), o.timeoutMs ?? 15_000);
   try {

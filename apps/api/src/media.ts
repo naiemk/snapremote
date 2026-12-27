@@ -31,8 +31,26 @@ export interface ProcessedImage {
 
 export const renditionPath = (id: string, size: MediaSize) => `${id}/${size}.webp`;
 
+// One process-wide limit on concurrent decodes, whatever the number of requests in flight.
+const MAX_CONCURRENT_PROCESSING = 2;
+let active = 0;
+const waiters: (() => void)[] = [];
+async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active >= MAX_CONCURRENT_PROCESSING) await new Promise<void>((r) => waiters.push(r));
+  else active++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiters.shift();
+    if (next) next(); // hand the slot over
+    else active--;
+  }
+}
+
 /** Validates the bytes really are an image, then writes webp renditions (320/640/1280, never enlarged). */
-export async function processImage(id: string, data: Buffer): Promise<ProcessedImage> {
+export const processImage = (id: string, data: Buffer): Promise<ProcessedImage> => withSlot(() => processImageNow(id, data));
+
+async function processImageNow(id: string, data: Buffer): Promise<ProcessedImage> {
   if (data.length === 0) throw new ApiError(400, "invalid_image", "Empty file");
   if (data.length > MAX_UPLOAD_BYTES) throw new ApiError(413, "file_too_large", "Images are limited to 10 MB");
   // Decode once (EXIF-rotated); each rendition resizes its own clone of this pipeline.

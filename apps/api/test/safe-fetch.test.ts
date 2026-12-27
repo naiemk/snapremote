@@ -9,7 +9,7 @@ describe("isBlockedIp", () => {
     "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.168.1.1", "224.0.0.1", "239.255.255.255", "255.255.255.255",
     "::", "::1", "fc00::1", "fd12:3456::1", "fe80::1", "febf::1", "ff02::1",
     "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::ffff:169.254.169.254", "::ffff:7f00:1", "::ffff:a9fe:a9fe", "::ffff:c0a8:101", "::ffff:100.64.0.1",
-    "0:0:0:0:0:ffff:192.168.0.1", "64:ff9b::7f00:1", "::127.0.0.1", "2002:7f00:1::1", "not-an-ip",
+    "0:0:0:0:0:ffff:192.168.0.1", "::ffff:0:8.8.8.8", "64:ff9b:1::1", "fec0::1", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b::7f00:1", "::127.0.0.1", "2002:7f00:1::1", "not-an-ip",
   ])("blocks %s", (ip) => expect(isBlockedIp(ip)).toBe(true));
 
   it.each(["8.8.8.8", "1.1.1.1", "172.15.0.1", "172.32.0.1", "100.63.255.255", "100.128.0.1", "169.253.0.1", "93.184.216.34", "2606:4700:4700::1111", "::ffff:8.8.8.8", "2001:4860:4860::8888"])(
@@ -45,7 +45,7 @@ describe("safeFetchImage", () => {
   afterAll(() => void server.close());
 
   const resolve = async (h: string) => (h === "meta.test" ? ["169.254.169.254"] : h === "octal.test" ? ["127.0.0.1"] : ["127.0.0.1"]);
-  const opts = { allowHttp: true, allowIps: ["127.0.0.1"], resolve };
+  const opts = { allowHttp: true, allowAnyPort: true, allowIps: ["127.0.0.1"], resolve };
 
   it("fetches through the pinned address, keeping the Host header, sending no credentials", async () => {
     expect((await safeFetchImage(`${base}/ok`, opts)).equals(PNG)).toBe(true);
@@ -83,5 +83,19 @@ describe("safeFetchImage", () => {
 
   it("reports an unreachable or erroring host by name only", async () => {
     await expect(safeFetchImage(`${base}/nope?sig=secret`, opts)).rejects.toSatisfy((e: Error) => /answered 404/.test(e.message) && !e.message.includes("secret"));
+  });
+
+  it("allows only the standard ports", async () => {
+    const pub = { resolve: async () => ["8.8.8.8"] };
+    await expect(safeFetchImage("https://example.com:8443/x", pub)).rejects.toMatchObject({ code: "url_not_allowed" });
+    await expect(safeFetchImage("https://example.com:80/x", pub)).rejects.toMatchObject({ code: "url_not_allowed" });
+    await expect(safeFetchImage("http://example.com:8080/x", { ...pub, allowHttp: true })).rejects.toMatchObject({ code: "url_not_allowed" });
+  });
+
+  it("answers the same for an unresolvable host and a private address", async () => {
+    const a = await safeFetchImage("https://gone.test/x", { resolve: async () => { throw new Error("ENOTFOUND"); } }).catch((e: Error) => e);
+    const b = await safeFetchImage("https://gone.test/x", { resolve: async () => ["10.0.0.1"] }).catch((e: Error) => e);
+    expect(a).toMatchObject({ code: "url_not_allowed" });
+    expect((a as Error).message).toBe((b as Error).message);
   });
 });

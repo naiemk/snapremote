@@ -42,6 +42,7 @@ import {
 } from "@snapremote/schemas";
 import {
   categories,
+  idempotencyKeys,
   media,
   priceLists,
   prices,
@@ -50,6 +51,7 @@ import {
   productVariants,
   products,
 } from "@snapremote/db";
+import { createHash } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -392,16 +394,24 @@ export const uploadMediaImpl = implement(uploadMediaRoute, {
 // ---- import media from ChatGPT attachments or https URLs ---------------------------------------------------
 const MAX_PRODUCT_IMAGES = 20;
 const IMPORT_CONCURRENCY = 4;
+const IMPORT_FETCH_TIMEOUT_MS = 15_000;
+let bulkDeadlineMs = 120_000;
+/** Test hook: shortens the overall deadline of the bulk prepare step. */
+export const setBulkImportDeadlineMs = (ms: number | undefined): void => void (bulkDeadlineMs = ms ?? 120_000);
 type ImportPrepared = { id: string; img: ProcessedImage };
 type ImportTarget = { productId?: string | undefined; sku?: string | undefined; position?: number | undefined; alt: LocText };
+type FetchResult = { ok: true; p: ImportPrepared } | { ok: false; error: { code: string; message: string }; api?: ApiError };
+type Replay = { replay: unknown };
 
-/** Downloads and decodes one image (no DB held open). Failures become a code/message pair, never a throw. */
-async function fetchAndProcess(url: string): Promise<{ ok: true; p: ImportPrepared } | { ok: false; error: { code: string; message: string } }> {
+/** Downloads and decodes one image (no DB held open). Failures become a result, never a throw. */
+async function fetchAndProcess(url: string, deadline?: number): Promise<FetchResult> {
   const id = crypto.randomUUID();
+  const remaining = deadline === undefined ? IMPORT_FETCH_TIMEOUT_MS : Math.min(IMPORT_FETCH_TIMEOUT_MS, deadline - Date.now());
+  if (remaining <= 0) return { ok: false, error: { code: "fetch_timeout", message: "The import ran out of time before this image was downloaded" } };
   try {
-    return { ok: true, p: { id, img: await processImage(id, await safeFetchImage(url)) } };
+    return { ok: true, p: { id, img: await processImage(id, await safeFetchImage(url, { timeoutMs: remaining })) } };
   } catch (err) {
-    if (err instanceof ApiError) return { ok: false, error: { code: err.code, message: err.message } };
+    if (err instanceof ApiError) return { ok: false, error: { code: err.code, message: err.message }, api: err };
     console.error("[media-import] unexpected failure", err instanceof Error ? err.message : "unknown");
     return { ok: false, error: { code: "internal_error", message: "Could not import the image" } };
   }
@@ -421,6 +431,42 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number
   return out;
 }
 
+// Idempotency: (scope, actor, key) -> stored result, in the shared idempotency_keys table (same idea as closePeriod's key column).
+const IDEM_TTL_MS = 24 * 3600 * 1000;
+const replayed = new WeakSet<object>();
+const idemHash = (input: unknown) => createHash("sha256").update(JSON.stringify({ ...(input as object), idempotencyKey: undefined })).digest("hex");
+const idemActor = (principal: { id: string } | null) => principal?.id ?? "anon";
+
+async function loadStored(db: DbExec, scope: string, principal: { id: string } | null, input: { idempotencyKey?: string | undefined }): Promise<object | undefined> {
+  if (!input.idempotencyKey) return undefined;
+  const [row] = await db
+    .select()
+    .from(idempotencyKeys)
+    .where(and(eq(idempotencyKeys.scope, scope), eq(idempotencyKeys.principalId, idemActor(principal)), eq(idempotencyKeys.key, input.idempotencyKey)))
+    .limit(1);
+  if (!row || row.expiresAt.getTime() < Date.now() || row.response === null) return undefined;
+  if (row.requestHash !== idemHash(input)) throw new ApiError(409, "idempotency_conflict", "This idempotencyKey was already used with different input");
+  const out = row.response as object;
+  replayed.add(out);
+  return out;
+}
+
+/** Inside the transaction: serialises same-key requests, then returns the stored result if a concurrent one finished first. */
+async function lockAndLoadStored(db: DbExec, scope: string, principal: { id: string } | null, input: { idempotencyKey?: string | undefined }) {
+  if (!input.idempotencyKey) return undefined;
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`${scope}:${idemActor(principal)}:${input.idempotencyKey}`}))`);
+  await db.delete(idempotencyKeys).where(and(eq(idempotencyKeys.scope, scope), eq(idempotencyKeys.principalId, idemActor(principal)), eq(idempotencyKeys.key, input.idempotencyKey), sql`${idempotencyKeys.expiresAt} < now()`));
+  return loadStored(db, scope, principal, input);
+}
+
+async function storeResult(db: DbExec, scope: string, principal: { id: string } | null, input: { idempotencyKey?: string | undefined }, out: unknown) {
+  if (!input.idempotencyKey) return;
+  await db
+    .insert(idempotencyKeys)
+    .values({ scope, principalId: idemActor(principal), key: input.idempotencyKey, requestHash: idemHash(input), statusCode: 200, response: out, expiresAt: new Date(Date.now() + IDEM_TTL_MS) })
+    .onConflictDoNothing();
+}
+
 async function resolveImportProduct(db: DbExec, t: ImportTarget): Promise<string | null> {
   if (t.productId) {
     const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, t.productId)).limit(1);
@@ -435,19 +481,23 @@ async function resolveImportProduct(db: DbExec, t: ImportTarget): Promise<string
   return null;
 }
 
-/** Inserts one processed image and (optionally) attaches it to a product; replace detaches the product's photos first. */
-async function attachImported(
-  db: DbExec,
-  principal: { type: string; id: string } | null,
-  prep: ImportPrepared,
-  t: ImportTarget,
-  productId: string | null,
-  replace: boolean,
-) {
+/** Serialises photo changes of one product (held until the transaction ends), so the 20-photo cap cannot be raced. */
+const lockProduct = (db: DbExec, productId: string) => db.select({ id: products.id }).from(products).where(eq(products.id, productId)).for("update");
+
+/** Detaches all of a product's photos, returning the ids that were detached. */
+async function detachProductMedia(db: DbExec, productId: string): Promise<string[]> {
+  await lockProduct(db, productId);
+  const ids = (await db.select({ id: media.id }).from(media).where(eq(media.productId, productId))).map((r) => r.id);
+  if (ids.length) await db.update(media).set({ productId: null, sort: 0 }).where(inArray(media.id, ids));
+  return ids;
+}
+
+/** Inserts one processed image and (optionally) attaches it to a product. */
+async function attachImported(db: DbExec, principal: { type: string; id: string } | null, prep: ImportPrepared, t: ImportTarget, productId: string | null) {
   let sort = 0;
   let order: string[] = [];
   if (productId) {
-    if (replace) await db.update(media).set({ productId: null, sort: 0 }).where(eq(media.productId, productId));
+    await lockProduct(db, productId);
     const existing = await db.select({ id: media.id }).from(media).where(eq(media.productId, productId)).orderBy(asc(media.sort), asc(media.createdAt));
     if (existing.length >= MAX_PRODUCT_IMAGES) throw new ApiError(409, "too_many_images", `A product holds at most ${MAX_PRODUCT_IMAGES} photos`);
     order = existing.map((e) => e.id);
@@ -480,52 +530,81 @@ async function attachImported(
 
 export const importMediaImpl = implement(importMediaRoute, {
   tags: ["media"],
-  prepare: async (input) => {
+  prepare: async (input, env) => {
+    const stored = await loadStored(env.db, "import_media", env.principal, input);
+    if (stored) return { replay: stored } satisfies Replay;
     const r = await fetchAndProcess((input.image?.download_url ?? input.url)!);
-    if (!r.ok) throw new ApiError(r.error.code === "file_too_large" ? 413 : r.error.code === "internal_error" ? 500 : 400, r.error.code, r.error.message);
+    if (!r.ok) throw r.api ?? new ApiError(500, r.error.code, r.error.message);
     return r.p;
   },
-  discard: async (prepared) => removeImageFiles((prepared as ImportPrepared).id),
-  handler: async ({ db, input, principal, prepared }) => {
-    const productId = await resolveImportProduct(db, input);
-    return attachImported(db, principal, prepared as ImportPrepared, input, productId, false);
+  discard: async (prepared) => {
+    if (!("replay" in (prepared as object))) await removeImageFiles((prepared as ImportPrepared).id);
   },
-  audit: { action: "media.import", entityType: "media", entityId: (_i, o) => o.id },
+  handler: async ({ db, input, principal, prepared }) => {
+    const stored = await lockAndLoadStored(db, "import_media", principal, input);
+    if (stored || "replay" in (prepared as object)) {
+      if (!("replay" in (prepared as object))) await removeImageFiles((prepared as ImportPrepared).id);
+      return (stored ?? (prepared as Replay).replay) as never;
+    }
+    const productId = await resolveImportProduct(db, input);
+    const out = await attachImported(db, principal, prepared as ImportPrepared, input, productId);
+    await storeResult(db, "import_media", principal, input, out);
+    return out;
+  },
+  audit: { action: "media.import", entityType: "media", entityId: (_i, o) => o.id, skip: (_b, o) => replayed.has(o as object) },
 });
 
 type BulkResult = { index: number; ok: boolean; media?: ReturnType<typeof mediaDto>; productId?: string | null; error?: { code: string; message: string } };
+type BulkProduct = { productId: string; replaced: boolean; detachedMediaIds: string[] };
+type BulkOut = { results: BulkResult[]; products: BulkProduct[] };
+type BulkPrepared = FetchResult[] | Replay;
 
 export const importMediaBulkImpl = implement(importMediaBulkRoute, {
   tags: ["media"],
-  prepare: async (input) => {
+  prepare: async (input, env): Promise<BulkPrepared> => {
+    const stored = await loadStored(env.db, "import_media_bulk", env.principal, input);
+    if (stored) return { replay: stored };
     const files = input.images ?? [];
-    return mapLimit(input.items, IMPORT_CONCURRENCY, async (item) => {
+    const deadline = Date.now() + bulkDeadlineMs;
+    return mapLimit(input.items, IMPORT_CONCURRENCY, async (item): Promise<FetchResult> => {
       const url = item.url ?? (item.imageIndex !== undefined ? files[item.imageIndex]?.download_url : undefined);
-      if (!url) return { ok: false as const, error: { code: "invalid_item", message: `imageIndex ${item.imageIndex} has no attached file` } };
-      return fetchAndProcess(url);
+      if (!url) return { ok: false, error: { code: "invalid_item", message: `imageIndex ${item.imageIndex} has no attached file` } };
+      return fetchAndProcess(url, deadline);
     });
   },
   discard: async (prepared) => {
-    for (const r of prepared as Awaited<ReturnType<typeof fetchAndProcess>>[]) if (r.ok) await removeImageFiles(r.p.id);
+    if (!Array.isArray(prepared)) return;
+    for (const r of prepared as FetchResult[]) if (r.ok) await removeImageFiles(r.p.id);
   },
   handler: async ({ db, input, principal, prepared }) => {
-    const fetched = prepared as Awaited<ReturnType<typeof fetchAndProcess>>[];
-    // A product is replaced when any of its items asks for it; its photos are detached once, before its first import.
-    const replacing = new Set<string>();
+    const stored = await lockAndLoadStored(db, "import_media_bulk", principal, input);
+    const files = prepared as BulkPrepared;
+    if (stored || !Array.isArray(files)) {
+      if (Array.isArray(files)) for (const r of files) if (r.ok) await removeImageFiles(r.p.id);
+      return (stored ?? (files as Replay).replay) as never;
+    }
+    const fetched = files;
     const results: BulkResult[] = [];
     // Resolve every product first so replace applies to the whole product, whatever the item order.
     const targets = new Map<number, string | null | ApiError>();
+    const itemsOf = new Map<string, number[]>();
+    const replacing = new Set<string>();
     for (const [i, item] of input.items.entries()) {
       try {
         const pid = await resolveImportProduct(db, item);
         targets.set(i, pid);
-        if (pid && item.mode === "replace") replacing.add(pid);
+        if (pid) {
+          itemsOf.set(pid, [...(itemsOf.get(pid) ?? []), i]);
+          if (item.mode === "replace") replacing.add(pid);
+        }
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
         targets.set(i, err);
       }
     }
-    const replaced = new Set<string>();
+    // A product's photos are replaced only when every one of its items downloaded; otherwise they are left alone.
+    const canReplace = new Set([...replacing].filter((pid) => itemsOf.get(pid)!.every((i) => fetched[i]!.ok)));
+    const productsOut = new Map<string, BulkProduct>([...replacing].map((pid) => [pid, { productId: pid, replaced: false, detachedMediaIds: [] }]));
     for (const [i, item] of input.items.entries()) {
       const f = fetched[i]!;
       const t = targets.get(i)!;
@@ -538,10 +617,18 @@ export const importMediaBulkImpl = implement(importMediaBulkRoute, {
         results.push({ index: i, ok: false, error: { code: t.code, message: t.message } });
         continue;
       }
+      if (t && replacing.has(t) && !canReplace.has(t)) {
+        await removeImageFiles(f.p.id);
+        results.push({ index: i, ok: false, error: { code: "replace_skipped", message: "Skipped: another image for this product failed, so its existing photos were kept" } });
+        continue;
+      }
       try {
-        const doReplace = !!t && replacing.has(t) && !replaced.has(t);
-        const m = await attachImported(db, principal, f.p, item, t, doReplace);
-        if (doReplace && t) replaced.add(t);
+        const rec = t ? productsOut.get(t) : undefined;
+        if (rec && !rec.replaced) {
+          rec.detachedMediaIds = await detachProductMedia(db, t!);
+          rec.replaced = true;
+        }
+        const m = await attachImported(db, principal, f.p, item, t);
         results.push({ index: i, ok: true, media: m, productId: m.productId });
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
@@ -549,13 +636,20 @@ export const importMediaBulkImpl = implement(importMediaBulkRoute, {
         results.push({ index: i, ok: false, error: { code: err.code, message: err.message } });
       }
     }
-    return { results };
+    const out: BulkOut = { results, products: [...productsOut.values()] };
+    await storeResult(db, "import_media_bulk", principal, input, out);
+    return out;
   },
   audit: {
     action: "media.import_bulk",
     entityType: "media",
     entityId: () => null,
-    after: (o) => ({ imported: o.results.filter((r) => r.ok).map((r) => r.media!.id), failed: o.results.filter((r) => !r.ok).map((r) => ({ index: r.index, code: r.error?.code })) }),
+    skip: (_b, o) => replayed.has(o as object),
+    after: (o) => ({
+      imported: o.results.filter((r) => r.ok).map((r) => r.media!.id),
+      failed: o.results.filter((r) => !r.ok).map((r) => ({ index: r.index, code: r.error?.code })),
+      detached: o.products.filter((p) => p.replaced).map((p) => ({ productId: p.productId, mediaIds: p.detachedMediaIds })),
+    }),
   },
 });
 

@@ -64,7 +64,7 @@ export interface RouteImpl<I = unknown, O = unknown> {
   mcp: boolean;
   handler: (ctx: RouteCtx<I>) => Promise<O>;
   /** CPU/IO-heavy work run after validation but before any DB transaction opens. */
-  prepare?: (input: I) => Promise<unknown>;
+  prepare?: (input: I, env: { db: Db; principal: Principal | null }) => Promise<unknown>;
   /** Called with the prepared value when the handler or the transaction fails, to undo prepare's side effects. */
   discard?: (prepared: unknown) => Promise<void>;
   audit?: AuditSpec<I, O>;
@@ -79,7 +79,7 @@ export function implement<R extends RouteDef>(
     tags: string[];
     mcp?: boolean;
     bodyLimit?: number;
-    prepare?: (input: z.infer<R["input"]>) => Promise<unknown>;
+    prepare?: (input: z.infer<R["input"]>, env: { db: Db; principal: Principal | null }) => Promise<unknown>;
     discard?: (prepared: unknown) => Promise<void>;
     /** A non-GET route that does not change state (e.g. a lookup that carries a secret in the body). */
     readOnly?: boolean;
@@ -102,7 +102,7 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
     throw new ApiError(400, "validation_error", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
   }
   const input = parsed.data;
-  const prepared = impl.prepare ? await impl.prepare(input) : undefined;
+  const prepared = impl.prepare ? await impl.prepare(input, env) : undefined;
   const after: (() => Promise<void>)[] = [];
   const afterCommit = (fn: () => Promise<void>) => void after.push(fn);
   let output: unknown;

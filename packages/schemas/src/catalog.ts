@@ -567,6 +567,8 @@ export const importMediaBulkRoute = defineRoute({
         error: z.object({ code: z.string(), message: z.string() }).optional(),
       }),
     ),
+    /** One entry per product that asked for replace: whether its photos were replaced, and the media ids detached (kept untouched when any of its images failed). */
+    products: z.array(z.object({ productId: uuid, replaced: z.boolean(), detachedMediaIds: z.array(uuid) })),
   }),
   scope: "media:write",
   mcpMeta: { "openai/fileParams": ["images"] },

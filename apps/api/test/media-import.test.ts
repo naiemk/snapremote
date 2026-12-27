@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { apiTokens, auditLog, createDb, runMigrations } from "@snapremote/db";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import http from "node:http";
 import { mkdtempSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { assertFileParamsAreObjects, toolList } from "../src/mcp.js";
+import { setBulkImportDeadlineMs } from "../src/routes/catalog.js";
 import { routeImpls } from "../src/routes/index.js";
 import { setSafeFetchTestOverrides } from "../src/safe-fetch.js";
 
@@ -68,7 +69,7 @@ describe.skipIf(!(container ?? externalUrl))("import_media, import_media_bulk", 
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    setSafeFetchTestOverrides({ allowHttp: true, allowIps: ["127.0.0.1"] });
+    setSafeFetchTestOverrides({ allowHttp: true, allowAnyPort: true, allowIps: ["127.0.0.1"] });
     for (const [slug, sku] of [["pa", "IMP-A"], ["pb", "IMP-B"]] as const) {
       const r = await call("/v1/admin/products", { slug, unit: "pcs", translations: [{ locale: "en", name: slug }], countries: ["US"], variants: [{ sku, name: { en: "x" } }] });
       expect(r.statusCode).toBe(200);
@@ -104,7 +105,9 @@ describe.skipIf(!(container ?? externalUrl))("import_media, import_media_bulk", 
     expect((await call("/v1/admin/media/import", { url: `${base}/img1.png`, image: { download_url: `${base}/img1.png`, file_id: "f" } })).statusCode).toBe(400);
     expect((await call("/v1/admin/media/import", { alt: {} })).statusCode).toBe(400);
     expect((await call("/v1/admin/media/import", { url: `${base}/img1.png`, sku: "NOPE" })).statusCode).toBe(404);
-    expect((await call("/v1/admin/media/import", { url: "https://127.0.0.1/x" })).statusCode).toBe(400);
+    const priv = await call("/v1/admin/media/import", { url: "https://10.0.0.1/x" });
+    expect(priv.statusCode).toBe(400);
+    expect(priv.json().code).toBe("url_not_allowed");
   });
 
   it("bulk: partial failure, append vs replace, 20-image cap", async () => {
@@ -145,6 +148,53 @@ describe.skipIf(!(container ?? externalUrl))("import_media, import_media_bulk", 
     expect((await photos(prod.pb!)).length).toBe(20);
     expect((await call("/v1/admin/media/import-bulk", { items: [] })).statusCode).toBe(400);
     expect((await call("/v1/admin/media/import-bulk", { items: [{ url: `${base}/img1.png` }] }, readerOnly)).statusCode).toBe(403);
+  });
+
+  it("bulk replace keeps photos when any item fails, reports detached ids, audits them", async () => {
+    const before = (await photos(prod.pa!)).map((p) => p.id);
+    expect(before.length).toBeGreaterThan(0);
+    const bad = await call("/v1/admin/media/import-bulk", {
+      items: [
+        { url: `${base}/img60.png`, productId: prod.pa, mode: "replace" },
+        { url: `${base}/text`, productId: prod.pa },
+      ],
+    });
+    expect(bad.json().results.map((r: { ok: boolean; error?: { code: string } }) => r.error?.code)).toEqual(["replace_skipped", "invalid_image"]);
+    expect(bad.json().products).toEqual([{ productId: prod.pa, replaced: false, detachedMediaIds: [] }]);
+    expect((await photos(prod.pa!)).map((p) => p.id)).toEqual(before);
+
+    const good = await call("/v1/admin/media/import-bulk", { items: [{ url: `${base}/img61.png`, productId: prod.pa, mode: "replace" }] });
+    expect(good.json().products[0].replaced).toBe(true);
+    expect([...good.json().products[0].detachedMediaIds].sort()).toEqual([...before].sort());
+    const [aud] = await db.select().from(auditLog).where(eq(auditLog.action, "media.import_bulk")).orderBy(desc(auditLog.createdAt)).limit(1);
+    expect((aud!.after as { detached: { mediaIds: string[] }[] }).detached[0]!.mediaIds.sort()).toEqual([...before].sort());
+  });
+
+  it("is idempotent per actor and key, and rejects a key reused with other input", async () => {
+    const n = (await photos(prod.pa!)).length;
+    const body = { url: `${base}/img70.png`, productId: prod.pa, idempotencyKey: "idem-key-0001" };
+    const a = await call("/v1/admin/media/import", body);
+    const b = await call("/v1/admin/media/import", body);
+    expect(b.statusCode).toBe(200);
+    expect(b.json().id).toBe(a.json().id);
+    expect((await photos(prod.pa!)).length).toBe(n + 1);
+    expect((await call("/v1/admin/media/import", { ...body, url: `${base}/img71.png` })).statusCode).toBe(409);
+    const bulk = { items: [{ url: `${base}/img72.png`, productId: prod.pa }], idempotencyKey: "idem-key-0002" };
+    const c = await call("/v1/admin/media/import-bulk", bulk);
+    const d = await call("/v1/admin/media/import-bulk", bulk);
+    expect(d.json().results[0].media.id).toBe(c.json().results[0].media.id);
+    expect((await photos(prod.pa!)).length).toBe(n + 2);
+  });
+
+  it("keeps upstream status codes and times out the bulk prepare step", async () => {
+    expect((await call("/v1/admin/media/import", { url: `${base}/missing.png` })).statusCode).toBe(502);
+    setBulkImportDeadlineMs(0);
+    try {
+      const r = await call("/v1/admin/media/import-bulk", { items: [{ url: `${base}/img80.png` }, { url: `${base}/img81.png` }] });
+      expect(r.json().results.map((x: { error: { code: string } }) => x.error.code)).toEqual(["fetch_timeout", "fetch_timeout"]);
+    } finally {
+      setBulkImportDeadlineMs(undefined);
+    }
   });
 
   it("advertises fileParams and rejects bare file ids over MCP", () => {
