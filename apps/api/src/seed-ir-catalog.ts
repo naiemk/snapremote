@@ -12,7 +12,8 @@ export { IR_CATEGORIES, IR_OLD_REHOME, IR_PRODUCTS };
 
 /**
  * Iran grocery catalog: 14 global categories, ~117 Persian products with illustrations.
- * Idempotent and additive: safe on a live DB. Existing products keep their prices; the four
+ * Idempotent and additive. Existing products keep their prices; the "Iran EUR" list is published only on a
+ * fresh DB (no price list at all); otherwise it stays a draft, since publishing prices is a human decision. The four
  * old IR demo products are re-homed into the new categories instead of being duplicated.
  */
 export async function seedIranCatalog(db: Db): Promise<{ products: number; images: number }> {
@@ -30,7 +31,8 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
       }
     }
     let [pl] = await tx.select({ id: priceLists.id }).from(priceLists).where(eq(priceLists.name, "Iran EUR")).limit(1);
-    const createdList = !pl;
+    // Publish only on a fresh DB: on an existing one the owner reviews and publishes the list.
+    const freshDb = !pl && (await tx.select({ id: priceLists.id }).from(priceLists).limit(1)).length === 0;
     if (!pl) [pl] = await tx.insert(priceLists).values({ name: "Iran EUR", currency: "EUR", countryCode: "IR", status: "draft" }).returning({ id: priceLists.id });
 
     for (const sp of IR_PRODUCTS) {
@@ -60,7 +62,7 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
       }
       void isNew;
     }
-    if (createdList) await tx.update(priceLists).set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` }).where(eq(priceLists.id, pl!.id));
+    if (freshDb) await tx.update(priceLists).set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` }).where(eq(priceLists.id, pl!.id));
   });
 
   // Images are written outside the transaction (files + rows). A product gets a generated image when it has none, or when

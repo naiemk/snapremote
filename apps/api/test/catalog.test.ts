@@ -201,12 +201,13 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
   });
 
   it("country-specific price list wins; unapproved translations stay hidden", async () => {
-    const se = await call("POST", "/v1/admin/price-lists", { name: "SEK", currency: "SEK", countryCode: "SE" });
+    const se = await call("POST", "/v1/admin/price-lists", { name: "Sweden USD", currency: "USD", countryCode: "SE" });
     await call("PATCH", `/v1/admin/products/${productId}`, { countries: ["US", "SE"] });
     await call("PUT", `/v1/admin/variants/${variantId}/prices/${se.json().id}`, { amountMinor: 9900 });
     await call("POST", `/v1/admin/price-lists/${se.json().id}/publish`);
-    expect((await pub("country=SE&locale=sv")).json().products[0].priceFrom).toEqual({ amountMinor: 9900, currency: "SEK" });
-    expect((await pub("country=US")).json().products[0].priceFrom.currency).toBe("USD");
+    expect((await pub("country=SE&locale=sv")).json().products[0].priceFrom).toEqual({ amountMinor: 9900, currency: "USD" });
+    // The global list still prices the US.
+    expect((await pub("country=US")).json().products[0].priceFrom.amountMinor).not.toBe(9900);
 
     const draft = await call("POST", "/v1/admin/products", { slug: "machine", translations: [{ locale: "en", name: "Machine", approved: false }], countries: ["US"], variants: [{ sku: "M-1" }] });
     const v = draft.json().variants[0].id;

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { ART_VERSION } from "@snapremote/catalog-art";
-import { categories, createDb, media, prices, productCountries, productVariants, products, runMigrations } from "@snapremote/db";
+import { categories, createDb, media, priceLists, prices, productCountries, productVariants, products, runMigrations } from "@snapremote/db";
 import { count, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -43,6 +43,10 @@ describe.skipIf(!available)("iran catalog seed", () => {
   it("seeds once, adds images, and is a no-op the second time", async () => {
     await seedDemoCatalog(db);
     const first = await seedIranCatalog(db);
+    // Not a fresh DB (the demo list exists), so the IR list stays a draft for the owner to publish.
+    const [irList] = await db.select().from(priceLists).where(eq(priceLists.name, "Iran EUR"));
+    expect(irList!.status).toBe("draft");
+    await db.update(priceLists).set({ status: "published", publishedAt: new Date() }).where(eq(priceLists.id, irList!.id));
     expect(first.products).toBe(IR_PRODUCTS.length - 4);
     expect(first.images).toBe(IR_PRODUCTS.length);
     const slugs = ["bread", "staples", "legumes", "meat", "dairy", "fruit", "vegetables", "canned", "beverages", "nuts", "spices", "household", "personal-care", "senior-care"];
