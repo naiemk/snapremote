@@ -13,7 +13,7 @@ export async function createPriceList(_: ActionResult, fd: FormData) {
     revalidatePath("/admin/pricing")
   })
 }
-/** pricing:publish is human-only: the API refuses tokens regardless of this UI. */
+/** Publishes a draft list. Needs pricing:publish (staff, or an agent key the admin granted it). */
 export async function publishPriceList(_: ActionResult, fd: FormData) {
   return run(async () => {
     await apiJson("POST", `/v1/admin/price-lists/${enc(fd, "id")}/publish`)

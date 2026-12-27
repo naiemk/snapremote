@@ -76,8 +76,8 @@ export const ALL_SCOPES = [
 export type Scope = (typeof ALL_SCOPES)[number];
 export const scopeSchema = z.enum(ALL_SCOPES);
 
-/** Scopes that API tokens can never hold: human-only administration. */
-export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "payments:admin", "pricing:publish", "care:refund", "alerts:admin", "proposals:decide", "ledger:approve", "ledger:close", "disputes:decide", "compliance:review", "compliance:admin", "privacy:process"];
+/** Scopes that API tokens can never hold: human-only administration. pricing:publish is NOT here: the owner may issue it to a trusted agent key (2026-12-27). */
+export const HUMAN_ONLY_SCOPES: readonly Scope[] = ["staff:manage", "countries:write", "payments:admin", "care:refund", "alerts:admin", "proposals:decide", "ledger:approve", "ledger:close", "disputes:decide", "compliance:review", "compliance:admin", "privacy:process"];
 
 /** Role -> permission map. Code, not data: change it in review. */
 export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
