@@ -36,5 +36,5 @@ Status, PR stack and follow-ups: `STATUS.md`.
 - Never commit secrets or `.env` files.
 
 ## Dev box
-Hosts `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io`; deploy files in `deploy/vps/`.
+Hosts `https://khonevadeh.com` (shop), `https://{admin,ops,api}.khonevadeh.com`; e2e hosts `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io`; deploy files in `deploy/vps/`.
 E2E against it: `E2E_DOMAIN=snapremote.57-131-150-182.sslip.io` in `apps/e2e`.

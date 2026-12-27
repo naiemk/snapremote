@@ -15,7 +15,7 @@
 Migrations on main: 0000..0028 (latest 0028_checkout). Next free number: 0029. When rebasing a migration, run `npx drizzle-kit generate` in packages/db afterwards: it must say "No schema changes".
 
 ## Dev box
-Live hosts (2026-12-24): snapremote.trustless-commerce.com (shop), sr-admin., sr-ops., sr-api.trustless-commerce.com; sslip hosts still served. Deploy: `ssh ovh-vps '~/services/snapremote/deploy.sh'`.
+Live hosts (2026-12-27): khonevadeh.com (shop), admin., ops., api.khonevadeh.com. Old trustless-commerce shop/admin/ops hosts 301 to them; sr-api.trustless-commerce.com still proxies; sslip hosts still served (e2e). PayPal webhook must move to https://api.khonevadeh.com/v1/webhooks/paypal (user, in the PayPal dashboard). Deploy: `ssh ovh-vps '~/services/snapremote/deploy.sh'`.
 - Catalog agent token `catalog-agent` (prefix sr_hKoxqAb1; catalog:read/write, pricing:read/propose) in `~/services/snapremote/catalog-agent-token.txt` (mode 600) on the VPS. Agents edit draft price lists only; pricing:publish is human-only.
 - Pricing: "Demo USD" published (global). "Iran USD (owner prices, EUR x 1.17)" is a DRAFT (country IR, full copy of Demo USD + owner prices) awaiting human publish in admin → Pricing. Unpriced: bread, salt, honey, jam, economy rice, kashk.
 Deployed 2026-12-19 after #65; e2e 37 passed, 4 skipped, 0 failed. After #53: same (staff sign in once via auth.setup.ts). Earlier: after #44, 35 passed, 3 skipped (E2E_REQUIRE=1). After #25 it was 28/28 (E2E_REQUIRE=1) incl. buyer checkout, ops fulfilment + POD, partial refund + ledger, onboarding/policies in 4 languages, recipient address confirm. Hosts: shop|admin|ops|api.snapremote.57-131-150-182.sslip.io.
