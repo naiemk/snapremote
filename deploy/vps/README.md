@@ -25,9 +25,10 @@ Lives in `~/services/snapremote` on the VPS. Images come from GHCR (`:main`, bui
 - `sites.conf`: copied to `~/services/gateway/apps/snapremote/sites.conf`; then `~/services/gateway/setup-tls.sh`
   reissues the SAN cert and reloads the gateway.
 
-Hosts: `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io`, and under the shared Trustless Commerce domain
-`https://snapremote.trustless-commerce.com`, `https://sr-{admin,ops,api}.trustless-commerce.com` (one-level names, so Cloudflare's
-universal cert covers them). The public hosts are set in the server `.env`: `PUBLIC_BASE_URL` (api), `PUBLIC_API_URL`, `TRUSTED_ORIGINS`, `SHOP_BASE_URL`,
+Hosts (2026-12-27): shop `https://khonevadeh.com`, `https://{admin,ops,api}.khonevadeh.com` (DNS at GoDaddy: A `@` and A `*` to the VPS).
+`www.` and any other `*.khonevadeh.com` 301 to the root (other subdomains get a cert warning over https: the SAN cert has no wildcard).
+The old `snapremote.`/`sr-admin.`/`sr-ops.trustless-commerce.com` hosts 301 to the new ones; `sr-api.trustless-commerce.com` still proxies
+(old media URLs, PayPal webhook until it is moved). `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io` stay as the e2e hosts. The public hosts are set in the server `.env`: `PUBLIC_BASE_URL` (api), `PUBLIC_API_URL`, `TRUSTED_ORIGINS`, `SHOP_BASE_URL`,
 `CARE_EVIDENCE_HOSTS` (older api hosts whose media URLs stay valid as care evidence).
 E2E against it: `E2E_DOMAIN=snapremote.57-131-150-182.sslip.io pnpm --dir apps/e2e exec playwright test`.
 

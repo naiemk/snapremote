@@ -6,7 +6,7 @@ Full tool list: [`mcp-tools.md`](./mcp-tools.md) (generated, see "Keeping the ca
 
 ## 1. Connect
 
-- MCP URL: `https://<API_HOST>/mcp`. Today `<API_HOST>` is `sr-api.trustless-commerce.com`; the domain will change, so always take the host from the operator.
+- MCP URL: `https://<API_HOST>/mcp`. Today `<API_HOST>` is `api.khonevadeh.com` (the old `sr-api.trustless-commerce.com` still works); take the host from the operator.
 - Transport: Streamable HTTP, stateless, POST only (JSON responses). `GET`/`DELETE /mcp` answer 405. There is no SSE endpoint.
 - Auth: `Authorization: Bearer sr_...` on every request, or (for clients that cannot send headers, such as ChatGPT) the key in the path: `POST /mcp/k/sr_...` (section 2). A missing or invalid key is `401`. The key decides which tools exist: `tools/list` shows only what the key may call.
 - Check the connection with the `whoami` tool: it returns the key's scopes.

@@ -15,7 +15,7 @@
 Migrations on main: 0000..0028 (latest 0028_checkout). Next free number: 0029. When rebasing a migration, run `npx drizzle-kit generate` in packages/db afterwards: it must say "No schema changes".
 
 ## Dev box
-Live hosts (2026-12-24): snapremote.trustless-commerce.com (shop), sr-admin., sr-ops., sr-api.trustless-commerce.com; sslip hosts still served. Deploy: `ssh ovh-vps '~/services/snapremote/deploy.sh'`.
+Live hosts (2026-12-27): khonevadeh.com (shop), admin., ops., api.khonevadeh.com. Old trustless-commerce shop/admin/ops hosts 301 to them; sr-api.trustless-commerce.com still proxies; sslip hosts still served (e2e). PayPal webhook must move to https://api.khonevadeh.com/v1/webhooks/paypal (user, in the PayPal dashboard). Deploy: `ssh ovh-vps '~/services/snapremote/deploy.sh'`.
 - Catalog agent token `catalog-agent` (prefix sr_hKoxqAb1; catalog:read/write, pricing:read/propose) in `~/services/snapremote/catalog-agent-token.txt` (mode 600) on the VPS. Agents edit draft price lists only; pricing:publish is human-only.
 - ChatGPT colleague key `chatgpt-colleague` (prefix sr_SperB0JS, id 1cef6509…, expires 2027-03-27): all 27 agent job scopes, no tokens:manage, no human-only scopes. In `~/services/snapremote/chatgpt-agent-key.txt` (mode 600), with the ready ChatGPT URL `https://sr-api.trustless-commerce.com/mcp/k/<key>` (#95). Must be re-entered in ChatGPT after the domain move. A first mint (prefix sr_tkOHHrny) was revoked unused.
 - Pricing: "Demo USD" published (global). "Iran USD (owner prices, EUR x 1.17)" is a DRAFT (country IR, full copy of Demo USD + owner prices) awaiting human publish in admin → Pricing. Unpriced: bread, salt, honey, jam, economy rice, kashk.
