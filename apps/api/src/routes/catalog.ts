@@ -434,7 +434,13 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number
 // Idempotency: (scope, actor, key) -> stored result, in the shared idempotency_keys table (same idea as closePeriod's key column).
 const IDEM_TTL_MS = 24 * 3600 * 1000;
 const replayed = new WeakSet<object>();
-const idemHash = (input: unknown) => createHash("sha256").update(JSON.stringify({ ...(input as object), idempotencyKey: undefined })).digest("hex");
+// ChatGPT hands out a fresh signed download_url on each call, so files are hashed by file_id only; a retry then replays.
+const fileKey = (f: unknown) => (f && typeof f === "object" && "file_id" in f ? { file_id: (f as { file_id: unknown }).file_id } : f);
+const idemHash = (input: unknown) => {
+  const i = input as { image?: unknown; images?: unknown[] };
+  const norm = { ...(input as object), idempotencyKey: undefined, image: i.image === undefined ? undefined : fileKey(i.image), images: i.images?.map(fileKey) };
+  return createHash("sha256").update(JSON.stringify(norm)).digest("hex");
+};
 const idemActor = (principal: { id: string } | null) => principal?.id ?? "anon";
 
 async function loadStored(db: DbExec, scope: string, principal: { id: string } | null, input: { idempotencyKey?: string | undefined }): Promise<object | undefined> {
@@ -602,6 +608,8 @@ export const importMediaBulkImpl = implement(importMediaBulkRoute, {
         targets.set(i, err);
       }
     }
+    // Lock every target product up front in id order, so two concurrent bulk calls cannot deadlock.
+    for (const pid of [...itemsOf.keys()].sort()) await lockProduct(db, pid);
     // A product's photos are replaced only when every one of its items downloaded; otherwise they are left alone.
     const canReplace = new Set([...replacing].filter((pid) => itemsOf.get(pid)!.every((i) => fetched[i]!.ok)));
     const productsOut = new Map<string, BulkProduct>([...replacing].map((pid) => [pid, { productId: pid, replaced: false, detachedMediaIds: [] }]));

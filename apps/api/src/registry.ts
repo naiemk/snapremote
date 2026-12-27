@@ -64,6 +64,7 @@ export interface RouteImpl<I = unknown, O = unknown> {
   mcp: boolean;
   handler: (ctx: RouteCtx<I>) => Promise<O>;
   /** CPU/IO-heavy work run after validation but before any DB transaction opens. */
+  /** Runs outside the transaction on the root db: it may read (e.g. an idempotency lookup) but must never write. */
   prepare?: (input: I, env: { db: Db; principal: Principal | null }) => Promise<unknown>;
   /** Called with the prepared value when the handler or the transaction fails, to undo prepare's side effects. */
   discard?: (prepared: unknown) => Promise<void>;
