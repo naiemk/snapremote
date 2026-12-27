@@ -495,6 +495,82 @@ export const uploadMediaRoute = defineRoute({
   output: mediaImageSchema.extend({ productId: uuid.nullable() }),
   scope: "media:write",
 });
+// ---- media import (agents: ChatGPT file attachments or https URLs) --------------------------------------
+/** The object ChatGPT passes for an attached file (see `_meta["openai/fileParams"]`). */
+export const chatgptFileSchema = z.object({
+  download_url: z.string().min(1).max(4096),
+  file_id: z.string().min(1).max(200),
+  mime_type: z.string().max(100).optional(),
+  file_name: z.string().max(300).optional(),
+});
+export const MAX_IMPORT_BULK = 50;
+const importMediaTarget = {
+  /** Localized alt text for the photo. */
+  alt: localizedTextSchema.default({}),
+  /** Attach to this product (append at the end unless `position`); give productId or sku, not both. */
+  productId: uuid.optional(),
+  /** Attach to the product that owns this variant SKU. */
+  sku: z.string().min(1).max(64).optional(),
+  /** 0-based slot in the product's photos; default is the end. */
+  position: z.number().int().min(0).max(19).optional(),
+};
+const oneProductRef = (v: { productId?: unknown; sku?: unknown }) => !(v.productId && v.sku);
+const mediaWithProduct = mediaImageSchema.extend({ productId: uuid.nullable() });
+export const importMediaRoute = defineRoute({
+  name: "import_media",
+  method: "POST",
+  path: "/v1/admin/media/import",
+  input: z
+    .object({
+      /** A file the user attached in ChatGPT. */
+      image: chatgptFileSchema.optional(),
+      /** Or an https URL of an image (max 10 MB). */
+      url: z.string().min(1).max(4096).optional(),
+      ...importMediaTarget,
+      idempotencyKey: z.string().min(8).max(128).optional(),
+    })
+    .refine((v) => !!v.image !== !!v.url, { message: "give exactly one of image or url" })
+    .refine(oneProductRef, { message: "give productId or sku, not both" }),
+  output: mediaWithProduct,
+  scope: "media:write",
+  mcpMeta: { "openai/fileParams": ["image"] },
+});
+export const importMediaItemSchema = z
+  .object({
+    /** Index into the top-level `images` array (files attached in ChatGPT). */
+    imageIndex: z.number().int().min(0).max(MAX_IMPORT_BULK - 1).optional(),
+    /** Or an https URL of an image. */
+    url: z.string().min(1).max(4096).optional(),
+    ...importMediaTarget,
+    /** append (default) adds after the product's photos; replace detaches the product's current photos first, then uses the imported ones in item order. If any item of a product says replace, that product is replaced. */
+    mode: z.enum(["append", "replace"]).default("append"),
+  })
+  .refine((v) => (v.imageIndex !== undefined) !== !!v.url, { message: "give exactly one of imageIndex or url" })
+  .refine(oneProductRef, { message: "give productId or sku, not both" });
+export const importMediaBulkRoute = defineRoute({
+  name: "import_media_bulk",
+  method: "POST",
+  path: "/v1/admin/media/import-bulk",
+  input: z.object({
+    /** Files the user attached in ChatGPT; items point at them with imageIndex. */
+    images: z.array(chatgptFileSchema).max(MAX_IMPORT_BULK).optional(),
+    items: z.array(importMediaItemSchema).min(1).max(MAX_IMPORT_BULK),
+    idempotencyKey: z.string().min(8).max(128).optional(),
+  }),
+  output: z.object({
+    results: z.array(
+      z.object({
+        index: z.number().int(),
+        ok: z.boolean(),
+        media: mediaWithProduct.optional(),
+        productId: uuid.nullable().optional(),
+        error: z.object({ code: z.string(), message: z.string() }).optional(),
+      }),
+    ),
+  }),
+  scope: "media:write",
+  mcpMeta: { "openai/fileParams": ["images"] },
+});
 export const listMediaRoute = defineRoute({
   name: "list_media",
   method: "GET",

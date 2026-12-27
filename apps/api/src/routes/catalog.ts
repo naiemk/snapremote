@@ -9,6 +9,8 @@ import {
   deleteMediaRoute,
   editCatalogItemRoute,
   findProductsRoute,
+  importMediaBulkRoute,
+  importMediaRoute,
   getAdminProductRoute,
   listAdminProductsRoute,
   listCategoriesRoute,
@@ -53,6 +55,7 @@ import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { processImage, removeImageFiles, type ProcessedImage } from "../media.js";
 import { assertScope, implement, type RouteImpl } from "../registry.js";
+import { safeFetchImage } from "../safe-fetch.js";
 
 type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
 type LocText = Partial<Record<Locale, string>>;
@@ -384,6 +387,176 @@ export const uploadMediaImpl = implement(uploadMediaRoute, {
     return mediaDto(row!);
   },
   audit: { action: "media.upload", entityType: "media", entityId: (_i, o) => o.id },
+});
+
+// ---- import media from ChatGPT attachments or https URLs ---------------------------------------------------
+const MAX_PRODUCT_IMAGES = 20;
+const IMPORT_CONCURRENCY = 4;
+type ImportPrepared = { id: string; img: ProcessedImage };
+type ImportTarget = { productId?: string | undefined; sku?: string | undefined; position?: number | undefined; alt: LocText };
+
+/** Downloads and decodes one image (no DB held open). Failures become a code/message pair, never a throw. */
+async function fetchAndProcess(url: string): Promise<{ ok: true; p: ImportPrepared } | { ok: false; error: { code: string; message: string } }> {
+  const id = crypto.randomUUID();
+  try {
+    return { ok: true, p: { id, img: await processImage(id, await safeFetchImage(url)) } };
+  } catch (err) {
+    if (err instanceof ApiError) return { ok: false, error: { code: err.code, message: err.message } };
+    console.error("[media-import] unexpected failure", err instanceof Error ? err.message : "unknown");
+    return { ok: false, error: { code: "internal_error", message: "Could not import the image" } };
+  }
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]!, i);
+      }
+    }),
+  );
+  return out;
+}
+
+async function resolveImportProduct(db: DbExec, t: ImportTarget): Promise<string | null> {
+  if (t.productId) {
+    const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, t.productId)).limit(1);
+    if (!p) throw new ApiError(404, "not_found", "Product not found");
+    return p.id;
+  }
+  if (t.sku) {
+    const [v] = await db.select({ p: productVariants.productId }).from(productVariants).where(eq(productVariants.sku, t.sku)).limit(1);
+    if (!v) throw new ApiError(404, "not_found", `No variant with SKU ${t.sku}`);
+    return v.p;
+  }
+  return null;
+}
+
+/** Inserts one processed image and (optionally) attaches it to a product; replace detaches the product's photos first. */
+async function attachImported(
+  db: DbExec,
+  principal: { type: string; id: string } | null,
+  prep: ImportPrepared,
+  t: ImportTarget,
+  productId: string | null,
+  replace: boolean,
+) {
+  let sort = 0;
+  let order: string[] = [];
+  if (productId) {
+    if (replace) await db.update(media).set({ productId: null, sort: 0 }).where(eq(media.productId, productId));
+    const existing = await db.select({ id: media.id }).from(media).where(eq(media.productId, productId)).orderBy(asc(media.sort), asc(media.createdAt));
+    if (existing.length >= MAX_PRODUCT_IMAGES) throw new ApiError(409, "too_many_images", `A product holds at most ${MAX_PRODUCT_IMAGES} photos`);
+    order = existing.map((e) => e.id);
+    sort = t.position === undefined ? order.length : Math.min(t.position, order.length);
+  }
+  const [row] = await db
+    .insert(media)
+    .values({
+      id: prep.id,
+      path: `${prep.id}/1280.webp`,
+      mime: prep.img.mime,
+      width: prep.img.width,
+      height: prep.img.height,
+      variants: prep.img.variants,
+      alt: t.alt,
+      productId,
+      sort,
+      createdBy: principal?.type === "staff" ? principal.id : null,
+    })
+    .returning();
+  if (productId) {
+    order.splice(sort, 0, prep.id);
+    // Renumber only when the new photo is not last (append is just max+1).
+    if (sort < order.length - 1) for (const [i, id] of order.entries()) await db.update(media).set({ sort: i }).where(eq(media.id, id));
+    await touchProduct(db, productId);
+  }
+  const [fresh] = await db.select().from(media).where(eq(media.id, row!.id)).limit(1);
+  return mediaDto(fresh!);
+}
+
+export const importMediaImpl = implement(importMediaRoute, {
+  tags: ["media"],
+  prepare: async (input) => {
+    const r = await fetchAndProcess((input.image?.download_url ?? input.url)!);
+    if (!r.ok) throw new ApiError(r.error.code === "file_too_large" ? 413 : r.error.code === "internal_error" ? 500 : 400, r.error.code, r.error.message);
+    return r.p;
+  },
+  discard: async (prepared) => removeImageFiles((prepared as ImportPrepared).id),
+  handler: async ({ db, input, principal, prepared }) => {
+    const productId = await resolveImportProduct(db, input);
+    return attachImported(db, principal, prepared as ImportPrepared, input, productId, false);
+  },
+  audit: { action: "media.import", entityType: "media", entityId: (_i, o) => o.id },
+});
+
+type BulkResult = { index: number; ok: boolean; media?: ReturnType<typeof mediaDto>; productId?: string | null; error?: { code: string; message: string } };
+
+export const importMediaBulkImpl = implement(importMediaBulkRoute, {
+  tags: ["media"],
+  prepare: async (input) => {
+    const files = input.images ?? [];
+    return mapLimit(input.items, IMPORT_CONCURRENCY, async (item) => {
+      const url = item.url ?? (item.imageIndex !== undefined ? files[item.imageIndex]?.download_url : undefined);
+      if (!url) return { ok: false as const, error: { code: "invalid_item", message: `imageIndex ${item.imageIndex} has no attached file` } };
+      return fetchAndProcess(url);
+    });
+  },
+  discard: async (prepared) => {
+    for (const r of prepared as Awaited<ReturnType<typeof fetchAndProcess>>[]) if (r.ok) await removeImageFiles(r.p.id);
+  },
+  handler: async ({ db, input, principal, prepared }) => {
+    const fetched = prepared as Awaited<ReturnType<typeof fetchAndProcess>>[];
+    // A product is replaced when any of its items asks for it; its photos are detached once, before its first import.
+    const replacing = new Set<string>();
+    const results: BulkResult[] = [];
+    // Resolve every product first so replace applies to the whole product, whatever the item order.
+    const targets = new Map<number, string | null | ApiError>();
+    for (const [i, item] of input.items.entries()) {
+      try {
+        const pid = await resolveImportProduct(db, item);
+        targets.set(i, pid);
+        if (pid && item.mode === "replace") replacing.add(pid);
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        targets.set(i, err);
+      }
+    }
+    const replaced = new Set<string>();
+    for (const [i, item] of input.items.entries()) {
+      const f = fetched[i]!;
+      const t = targets.get(i)!;
+      if (!f.ok) {
+        results.push({ index: i, ok: false, error: f.error });
+        continue;
+      }
+      if (t instanceof ApiError) {
+        await removeImageFiles(f.p.id);
+        results.push({ index: i, ok: false, error: { code: t.code, message: t.message } });
+        continue;
+      }
+      try {
+        const doReplace = !!t && replacing.has(t) && !replaced.has(t);
+        const m = await attachImported(db, principal, f.p, item, t, doReplace);
+        if (doReplace && t) replaced.add(t);
+        results.push({ index: i, ok: true, media: m, productId: m.productId });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        await removeImageFiles(f.p.id);
+        results.push({ index: i, ok: false, error: { code: err.code, message: err.message } });
+      }
+    }
+    return { results };
+  },
+  audit: {
+    action: "media.import_bulk",
+    entityType: "media",
+    entityId: () => null,
+    after: (o) => ({ imported: o.results.filter((r) => r.ok).map((r) => r.media!.id), failed: o.results.filter((r) => !r.ok).map((r) => ({ index: r.index, code: r.error?.code })) }),
+  },
 });
 
 // ---- agent tools: find / edit by name, bulk prices -----------------------------------------------------
@@ -1009,6 +1182,8 @@ export const catalogRouteImpls: RouteImpl[] = [
 
   // ---- media
   uploadMediaImpl,
+  importMediaImpl,
+  importMediaBulkImpl,
   implement(listMediaRoute, {
     tags: ["media"],
     handler: async ({ db, input }) => {

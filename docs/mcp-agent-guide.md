@@ -60,7 +60,7 @@ Connect ChatGPT:
 
 Rules for the URL key:
 - The URL is the password. Do not paste it in chats, tickets, screenshots or shared ChatGPT projects. Anyone with the URL has the key's powers.
-- The server and the gateway never log it: nginx has `access_log off` for `/mcp/k/`, and the API writes `/mcp/k/[redacted]` in its logs and error bodies.
+- The server and the gateway never log it: nginx logs `/mcp/k/` with the path redacted (`/mcp/k/[redacted]`, see `sr_mcp_redacted` in `deploy/vps/sites.conf`), and the API writes `/mcp/k/[redacted]` in its logs and error bodies.
 - If it leaks, or when the person leaves, revoke it with `revoke_api_token` (or the admin console) and mint a new one. Revocation is immediate.
 - Sending a Bearer header as well as a URL key is refused (400). Session cookies are ignored on `/mcp/k/`.
 - A key that holds `tokens:manage` is refused in the URL (403 `scope_not_allowed_in_url`): mint the ChatGPT key without it. Every use is logged by key id, never by key.
@@ -91,11 +91,19 @@ Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 ch
 
 ### Upload a product with a photo, draft a price, human publishes
 
-1. `upload_media` (base64 image, `media:write`) returns a media id. `list_media` to find existing ones.
+1. Photos: `import_media` (one) or `import_media_bulk` (see "Photos from ChatGPT" below) fetch the image and can attach it to a product in the same call. `upload_media` (base64, `media:write`) still works for tiny images. `list_media` finds existing ones.
 2. `create_product` (names per locale, unit, category from `browse_categories`), then `create_variant` per size/pack.
 3. `set_product_media` with the product id and the media id(s) in order.
 4. `list_price_lists`; `create_price_list` with `copyFromPriceListId` set to the live list; `set_prices_bulk` on the draft (dry run first, then real).
 5. STOP. A human publishes the draft in the admin (`publish_price_list` is not a tool and `pricing:publish` cannot be issued to a key). Tell the human the draft list id.
+
+### Photos from ChatGPT or URLs
+
+- Attach the photos in the ChatGPT chat and ask, for example, "set these as the photos of SKU OIL-500 and OLIVE-1L". ChatGPT passes each attachment as a file object (`download_url`, `file_id`) because the tools declare `_meta["openai/fileParams"]`. Or give https image URLs instead of attachments.
+- `import_media`: one image (`image` file object or `url`), optional `productId` or `sku` to attach (appended after the existing photos, at most 20 per product; `position` inserts at a slot), `alt` per locale.
+- `import_media_bulk`: up to 50 items per call. Attached files go in the top-level `images` array and each item points at one with `imageIndex`; or an item carries its own `url`. Items are independent: the answer has one `{index, ok, media | error}` per item, so a bad item never fails the rest. `mode` per item: `append` (default) or `replace` (the product's current photos are detached, not deleted, and the imported ones take over in item order).
+- Only https URLs that resolve to public addresses are fetched (no internal networks, max 3 redirects, 15 s, 10 MB, must decode as JPEG/PNG/WebP/GIF/AVIF). If ChatGPT sends only a file id, the tool answers `file_reference_unusable`: attach the file again or give a URL.
+- Afterwards: `update_media` for alt text, `delete_media` to remove one, `set_product_media` to reorder or detach (pass the media ids in the wanted order).
 
 ### Take an order from paid to fulfilled (POD)
 
