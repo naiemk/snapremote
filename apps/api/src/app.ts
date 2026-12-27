@@ -18,6 +18,7 @@ import { DevEmailSender, DevMailbox, type EmailSender } from "./auth/email.js";
 import { resolvePrincipal } from "./auth/principal.js";
 import { ApiError, registerErrorHandlers } from "./errors.js";
 import { registerMcp } from "./mcp.js";
+import { redactMcpUrl } from "./redact-url.js";
 import { registerMediaHttp } from "./media-http.js";
 import { registerTiles } from "./tiles.js";
 import { enabledCountries } from "./routes/recipients.js";
@@ -102,7 +103,7 @@ export async function buildApp({
   if (fakeRails === "off" && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider needs FAKE_RAILS=allowlist or all");
   rails.configurePolicy(fakeRails, fakeRailEmails).configureTopupMax(walletTopupMaxMinor);
   configureRails(rails);
-  const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel }, genReqId: (req) => safeRequestId(req.headers["x-request-id"]) });
+  const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel, serializers: { req: (req) => ({ method: req.method, url: redactMcpUrl(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }) } }, genReqId: (req) => safeRequestId(req.headers["x-request-id"]) });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandlers(app);

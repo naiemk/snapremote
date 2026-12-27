@@ -8,7 +8,7 @@ Full tool list: [`mcp-tools.md`](./mcp-tools.md) (generated, see "Keeping the ca
 
 - MCP URL: `https://<API_HOST>/mcp`. Today `<API_HOST>` is `sr-api.trustless-commerce.com`; the domain will change, so always take the host from the operator.
 - Transport: Streamable HTTP, stateless, POST only (JSON responses). `GET`/`DELETE /mcp` answer 405. There is no SSE endpoint.
-- Auth: `Authorization: Bearer sr_...` on every request. A missing or invalid token is `401`. The key decides which tools exist: `tools/list` shows only what the key may call.
+- Auth: `Authorization: Bearer sr_...` on every request, or (for clients that cannot send headers, such as ChatGPT) the key in the path: `POST /mcp/k/sr_...` (section 2). A missing or invalid key is `401`. The key decides which tools exist: `tools/list` shows only what the key may call.
 - Check the connection with the `whoami` tool: it returns the key's scopes.
 
 ### Get a key (a human does this once)
@@ -49,27 +49,27 @@ Status as of December 2026 (checked against OpenAI's developer-mode docs): ChatG
 authentication choices: OAuth (static client, Client ID Metadata Documents, or dynamic client registration), No authentication, or a mix of the two per tool.
 The documented connector UI has no field for a static bearer header or API key.
 
-What this means for SnapRemote:
+SnapRemote closes that gap with a key in the URL: `https://<API_HOST>/mcp/k/<sr_key>`. ChatGPT connects with "No authentication", and the key in the path
+does what the Bearer header does: same scopes, same expiry, same revocation. Other clients keep using `POST /mcp` with `Authorization: Bearer sr_...`.
 
-| Item | Today |
+Connect ChatGPT:
+1. An admin mints a key for the job with `create_api_token` (or the admin console): give it only the scopes the job needs (section 1) and an expiry.
+2. In ChatGPT: Settings, Connectors (Apps), Advanced, turn on Developer mode (on a workspace plan an admin must allow it), then Create connector.
+3. Name it "SnapRemote", URL `https://<API_HOST>/mcp/k/<sr_key>`, Authentication "No authentication". Tick that you trust the connector, then Create.
+4. In a chat, turn the connector on from the tools menu. Ask "who am I?" first: the `whoami` tool shows the key's name and scopes.
+
+Rules for the URL key:
+- The URL is the password. Do not paste it in chats, tickets, screenshots or shared ChatGPT projects. Anyone with the URL has the key's powers.
+- The server and the gateway never log it: nginx has `access_log off` for `/mcp/k/`, and the API writes `/mcp/k/[redacted]` in its logs and error bodies.
+- If it leaks, or when the person leaves, revoke it with `revoke_api_token` (or the admin console) and mint a new one. Revocation is immediate.
+- Sending a Bearer header as well as a URL key is refused (400). Session cookies are ignored on `/mcp/k/`.
+
+| Item | Status |
 | --- | --- |
-| Transport | Works: Streamable HTTP at `/mcp`. |
-| Tool list and schemas | Works: JSON Schema input and output for every tool. `tools/list` sets `readOnlyHint` (true for GET tools), so ChatGPT only asks the user to confirm writes. OpenAI documents no numeric tool-count limit, but ~230 tools is a lot of context: use a narrowly scoped key so the list is short. |
-| Auth with a static `sr_...` key | NOT supported by the ChatGPT connector UI as documented. The server only accepts the Bearer key. "No authentication" would be a 401. |
-| OAuth 2.1 (protected-resource metadata, authorization server, PKCE, client registration) | Missing. Not built yet. |
-| `search` / `fetch` tools (deep research, company knowledge) | Not needed for ordinary tool use ("custom servers don't need them"). Missing, so the connector cannot be used as a deep-research source. |
-
-Do this today: ChatGPT cannot connect to the production endpoint directly. Use Claude Code, the Claude API MCP connector, the OpenAI Responses API with an `mcp` tool
-(it accepts an `authorization` value and headers you control), or any MCP client that can send a Bearer header. To use the ChatGPT UI you need the gap closed:
-
-Recommended design (a separate PR, not built here):
-1. Serve `/.well-known/oauth-protected-resource` from the API (resource = `https://<API_HOST>/mcp`) and answer `401` with a `WWW-Authenticate: Bearer resource_metadata=...` header.
-2. Add an OAuth 2.1 authorization server (the Better Auth instance already runs staff sign-in, so use its OAuth provider plugin): authorization-code + PKCE, `/.well-known/oauth-authorization-server`, dynamic client registration (and CIMD), the `resource` parameter echoed into the token.
-3. The consent screen is a staff sign-in (with 2FA) where the admin picks the scopes from the table above; human-only scopes are never offered. Issued access tokens are short-lived `sr_` style tokens bound to scopes, refresh tokens revocable via `revoke_api_token`.
-4. Keep Bearer `sr_...` keys working for other clients.
-5. Add read-only `search` and `fetch` tools (return `{results:[{id,title,url}]}` and `{id,title,text,url}`, in `structuredContent` and as JSON text) over products and orders if deep research is wanted.
-
-When that exists, in ChatGPT: Settings, Connectors, Advanced, enable Developer mode (a workspace admin must allow it), Create connector, URL `https://<API_HOST>/mcp`, Authentication OAuth.
+| Transport | Works: Streamable HTTP, stateless, JSON responses. |
+| Tool list and schemas | Works: JSON Schema for every tool. `readOnlyHint` is true for GET tools, so ChatGPT asks the user to confirm writes. About 230 tools is a lot of context: a narrowly scoped key keeps the list short. |
+| Auth | Key in the URL ("No authentication" in ChatGPT). No OAuth yet: not needed for this setup. |
+| `search` / `fetch` tools (deep research) | Not built. Ordinary tool use does not need them. |
 
 ## 3. Tools by area
 

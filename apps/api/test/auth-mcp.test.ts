@@ -335,6 +335,47 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
       expect((await rpc(undefined, "tools/list")).statusCode).toBe(401);
     });
 
+    describe("key in the URL (/mcp/k/:key)", () => {
+      const urlRpc = (key: string, extra: Record<string, string> = {}, method = "tools/list") =>
+        app.inject({
+          method: "POST",
+          url: `/mcp/k/${encodeURIComponent(key)}`,
+          headers: { accept: "application/json, text/event-stream", "content-type": "application/json", ...extra },
+          payload: { jsonrpc: "2.0", id: 1, method },
+        });
+
+      it("authenticates like a bearer token, with the same scope filter", async () => {
+        const plain = await tokenWith(["catalog:read"]);
+        const res = await urlRpc(plain.token);
+        expect(res.statusCode).toBe(200);
+        const names = (res.json().result.tools as { name: string }[]).map((t) => t.name);
+        expect(names).toContain("list_products");
+        expect(names).not.toContain("create_product");
+      });
+
+      it("refuses bad, revoked and non-token keys, and never echoes the key", async () => {
+        const bad = await urlRpc("sr_not-a-real-key");
+        expect(bad.statusCode).toBe(401);
+        expect(bad.body).not.toContain("sr_not-a-real-key");
+        expect((await urlRpc("hello")).statusCode).toBe(401);
+        const admin = await tokenWith(["tokens:manage"]);
+        const victim = await tokenWith(["catalog:read"]);
+        expect((await app.inject({ method: "DELETE", url: `/v1/admin/tokens/${victim.id}`, headers: bearer(admin.token) })).statusCode).toBe(200);
+        expect((await urlRpc(victim.token)).statusCode).toBe(401);
+      });
+
+      it("ignores session cookies and refuses a header plus a URL key", async () => {
+        const plain = await tokenWith(["catalog:read"]);
+        expect((await urlRpc(plain.token, bearer(plain.token))).statusCode).toBe(400);
+        expect((await urlRpc("sr_x", { cookie: "better-auth.session_token=whatever" })).statusCode).toBe(401);
+      });
+
+      it("only POST is allowed", async () => {
+        const plain = await tokenWith(["catalog:read"]);
+        expect((await app.inject({ method: "GET", url: `/mcp/k/${plain.token}` })).statusCode).toBe(405);
+      });
+    });
+
     it("tools/list is generated from the registry and filtered by scope", async () => {
       const plain = await tokenWith(["catalog:read"]);
       const names = ((await rpc(plain.token, "tools/list")).json().result.tools as { name: string }[]).map((t) => t.name).sort();
