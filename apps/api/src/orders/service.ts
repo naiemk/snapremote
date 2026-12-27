@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { currencyForCountry } from "@snapremote/money";
 import { assertAccountLive } from "../account/guard.js";
 import {
   addresses,
@@ -37,12 +38,11 @@ import { num } from "../routes/payments.js";
 import { rewardReferralOnDelivery } from "../referrals/service.js";
 import { transitionDelivery, syncOrderState, type Tx } from "./machine.js";
 import { expandPackage, resolveVersion } from "../packages/service.js";
-import { deliveryFee, loadPricingMap, pricingFor, priceVariants, validateDeliveryTarget } from "./pricing.js";
+import { deliveryFee, loadPricingMap, pricingOrRefuse, priceVariants, validateDeliveryTarget } from "./pricing.js";
 
 export const QUOTE_TTL_MS = 15 * 60 * 1000;
 export const hashTrackingToken = (t: string) => createHash("sha256").update(t).digest("hex");
 export const newTrackingToken = () => randomBytes(24).toString("base64url");
-const CURRENCY = "USD";
 
 // ---- cart ----------------------------------------------------------------------------------------------------
 export async function openCart(db: DbExec, uid: string, create: boolean, countryCode: string | null = null) {
@@ -56,11 +56,14 @@ export async function openCart(db: DbExec, uid: string, create: boolean, country
       .where(eq(cartDeliveries.cartId, c.id))
       .limit(1);
     const cc = addr?.cc ?? countryCode;
-    await db.update(carts).set({ countryCode: cc }).where(and(eq(carts.id, c.id), isNull(carts.countryCode)));
-    return { ...c, countryCode: cc };
+    // The cart's currency always follows its country (cart items store no prices, so this is safe at any time).
+    const [won] = await db.update(carts).set({ countryCode: cc, currency: currencyForCountry(cc) }).where(and(eq(carts.id, c.id), isNull(carts.countryCode))).returning();
+    // A concurrent request set the country first: report what is stored, not what we wanted.
+    if (!won) return (await db.select().from(carts).where(eq(carts.id, c.id)).limit(1))[0] ?? c;
+    return won;
   }
   if (c || !create) return c ?? null;
-  const [row] = await db.insert(carts).values({ userId: uid, currency: CURRENCY, countryCode }).returning();
+  const [row] = await db.insert(carts).values({ userId: uid, currency: currencyForCountry(countryCode), countryCode }).returning();
   return row!;
 }
 
@@ -70,7 +73,7 @@ export async function bumpCart(db: DbExec, cartId: string): Promise<void> {
 
 export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
   const cart = await openCart(db, uid, false);
-  if (!cart) return { id: null, version: 0, currency: CURRENCY, countryCode: null, deliveries: [], subtotalMinor: 0 };
+  if (!cart) return { id: null, version: 0, currency: currencyForCountry(null), countryCode: null, deliveries: [], subtotalMinor: 0 };
   const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
   const items = ds.length ? await db.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).orderBy(asc(cartItems.id)) : [];
   const addrs = ds.some((d) => d.addressId) ? await db.select().from(addresses).where(inArray(addresses.id, ds.flatMap((d) => (d.addressId ? [d.addressId] : [])))) : [];
@@ -128,8 +131,11 @@ async function cartPackageBlock(db: DbExec, planId: string, country: string | nu
 // ---- quote ---------------------------------------------------------------------------------------------------
 export type QuoteBody = Omit<QuoteDto, "quoteId" | "expiresAt">;
 
-export const QUOTE_TERMS = [
-  "You are charged in US dollars (USD). The total shown is the total you pay; there are no hidden fees.",
+const CURRENCY_NAMES: Record<string, string> = { USD: "US dollars (USD)", EUR: "euros (EUR)" };
+
+/** The honesty terms shown with a quote; the charge currency is the cart currency. */
+export const quoteTerms = (currency: string): string[] => [
+  `You are charged in ${CURRENCY_NAMES[currency] ?? currency}. The total shown is the total you pay; there are no hidden fees.`,
   "Your payment is taken through the payment method you choose at the next step, and is only captured when you confirm.",
   "The delivery date is our target, not a guarantee. We will tell you if it changes.",
   "If an item is unavailable we substitute only as you chose for that delivery. We never charge more for a substitute without your consent.",
@@ -183,7 +189,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
     const sub = lines.reduce((s, l) => s + l.lineTotalMinor, 0);
     // Delivery is included with a package; the fee and free-delivery threshold only count the non-package lines.
     const plainSub = lines.filter((l) => !l.packageVersionId).reduce((a, l) => a + l.lineTotalMinor, 0);
-    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, pricingFor(pmap, target.countryCode).pricing);
+    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, pricingOrRefuse(pmap, target.countryCode, cart.currency));
     subtotal += sub;
     fees += fee.feeMinor;
     discount += pkgInfo?.discountMinor ?? 0;
@@ -212,7 +218,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       totalMinor: subtotal + fees - discount,
       priceListVersions: [...lists].map(([priceListId, version]) => ({ priceListId, version })),
       fxRateId: null,
-      terms: QUOTE_TERMS,
+      terms: quoteTerms(cart.currency),
     },
   };
   await assertCheckoutCompliance(db, uid, result.body, new Map(ds.map((d) => [d.id, d.recipientId])));

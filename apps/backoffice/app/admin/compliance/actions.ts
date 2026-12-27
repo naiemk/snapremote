@@ -2,11 +2,13 @@
 import { revalidatePath } from "next/cache"
 import { apiJson, ApiError } from "../../../lib/session"
 import { run } from "../../../lib/action"
-import { mergeUsdLimit, parseSanctionsEntries, type ComplianceSettings } from "@snapremote/schemas"
+import { mergeCurrencyLimit, parseSanctionsEntries, type ComplianceSettings } from "@snapremote/schemas"
 import type { ActionResult } from "../../../components/action-form"
 
 const key = (fd: FormData) => ({ "idempotency-key": String(fd.get("idempotencyKey") ?? "") })
-const usd = (fd: FormData, name: string, prev: Record<string, number> = {}): Record<string, number> => mergeUsdLimit(prev, String(fd.get(name) ?? ""), name)
+/** Reads the USD and EUR fields of one limit (EUR field is `<name>EUR`) and merges them into the stored per-currency map. */
+const limit = (fd: FormData, name: string, prev: Record<string, number> = {}): Record<string, number> =>
+  mergeCurrencyLimit(mergeCurrencyLimit(prev, "USD", String(fd.get(name) ?? ""), name), "EUR", String(fd.get(`${name}EUR`) ?? ""), `${name}EUR`)
 
 export async function resolveHit(_: ActionResult, fd: FormData) {
   return run(async () => {
@@ -47,9 +49,9 @@ export async function saveLimits(_: ActionResult, fd: FormData) {
     await apiJson("PUT", "/v1/admin/compliance/settings", {
       requireAttestation: fd.get("requireAttestation") === "on",
       requiredPolicyKinds: cur.requiredPolicyKinds,
-      perOrderMinor: usd(fd, "perOrder", cur.perOrderMinor),
-      perBuyerPeriodMinor: usd(fd, "perBuyer", cur.perBuyerPeriodMinor),
-      perRecipientPeriodMinor: usd(fd, "perRecipient", cur.perRecipientPeriodMinor),
+      perOrderMinor: limit(fd, "perOrder", cur.perOrderMinor),
+      perBuyerPeriodMinor: limit(fd, "perBuyer", cur.perBuyerPeriodMinor),
+      perRecipientPeriodMinor: limit(fd, "perRecipient", cur.perRecipientPeriodMinor),
       periodDays: Number(fd.get("periodDays") ?? 30),
       reason: String(fd.get("reason") ?? "").trim(),
     })

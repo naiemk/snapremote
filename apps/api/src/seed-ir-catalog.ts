@@ -12,7 +12,8 @@ export { IR_CATEGORIES, IR_OLD_REHOME, IR_PRODUCTS };
 
 /**
  * Iran grocery catalog: 14 global categories, ~117 Persian products with illustrations.
- * Idempotent and additive: safe on a live DB. Existing products keep their prices; the four
+ * Idempotent and additive. Existing products keep their prices; the "Iran EUR" list is published only on a
+ * fresh DB (no price list at all); otherwise it stays a draft, since publishing prices is a human decision. The four
  * old IR demo products are re-homed into the new categories instead of being duplicated.
  */
 export async function seedIranCatalog(db: Db): Promise<{ products: number; images: number }> {
@@ -29,9 +30,10 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
         cats.set(c.slug, r!.id);
       }
     }
-    let [pl] = await tx.select({ id: priceLists.id }).from(priceLists).where(eq(priceLists.name, "Demo USD")).limit(1);
-    const createdList = !pl;
-    if (!pl) [pl] = await tx.insert(priceLists).values({ name: "Demo USD", currency: "USD", status: "draft" }).returning({ id: priceLists.id });
+    let [pl] = await tx.select({ id: priceLists.id }).from(priceLists).where(eq(priceLists.name, "Iran EUR")).limit(1);
+    // Publish only on a fresh DB: on an existing one the owner reviews and publishes the list.
+    const freshDb = !pl && (await tx.select({ id: priceLists.id }).from(priceLists).limit(1)).length === 0;
+    if (!pl) [pl] = await tx.insert(priceLists).values({ name: "Iran EUR", currency: "EUR", countryCode: "IR", status: "draft" }).returning({ id: priceLists.id });
 
     for (const sp of IR_PRODUCTS) {
       const catId = cats.get(IR_OLD_REHOME[sp.slug] ?? sp.cat)!;
@@ -56,11 +58,11 @@ export async function seedIranCatalog(db: Db): Promise<{ products: number; image
         const [ev] = await tx.select({ id: productVariants.id }).from(productVariants).where(eq(productVariants.sku, v.sku)).limit(1);
         if (ev) continue;
         const [nv] = await tx.insert(productVariants).values({ productId: p!.id, sku: v.sku, name: { fa: v.fa, en: v.en }, weightG: v.weightG }).returning({ id: productVariants.id });
-        await tx.insert(prices).values({ priceListId: pl!.id, variantId: nv!.id, amountMinor: BigInt(v.cents), currency: "USD" });
+        await tx.insert(prices).values({ priceListId: pl!.id, variantId: nv!.id, amountMinor: BigInt(v.cents), currency: "EUR" });
       }
       void isNew;
     }
-    if (createdList) await tx.update(priceLists).set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` }).where(eq(priceLists.id, pl!.id));
+    if (freshDb) await tx.update(priceLists).set({ status: "published", publishedAt: new Date(), version: sql`${priceLists.version} + 1` }).where(eq(priceLists.id, pl!.id));
   });
 
   // Images are written outside the transaction (files + rows). A product gets a generated image when it has none, or when

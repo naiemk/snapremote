@@ -31,7 +31,7 @@ export default async function Onboarding() {
       )}
       <section className="space-y-1">
         <h2 className="font-semibold">{t("shop.onboarding.pay.title")}</h2>
-        <p className="text-sm text-ink-600">{t("shop.onboarding.pay.body", { currency: "USD" })}</p>
+        <p className="text-sm text-ink-600">{t("shop.onboarding.pay.body")}</p>
       </section>
       <section className="space-y-1">
         <h2 className="font-semibold">{t("shop.onboarding.refunds.title")}</h2>

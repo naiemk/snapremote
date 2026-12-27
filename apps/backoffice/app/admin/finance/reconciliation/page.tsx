@@ -13,12 +13,14 @@ export const dynamic = "force-dynamic"
 type Check = { check: (typeof RECONCILIATION_CHECKS)[number]; currency: string; expectedMinor: number; actualMinor: number; diffMinor: number; ok: boolean; status?: "ok" | "mismatch" | "skipped"; detail: Record<string, unknown> }
 type Run = { id: string; status: "ok" | "mismatch"; trigger: "cron" | "manual"; mismatches: number; createdAt: string; checks?: Check[] }
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ run?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ run?: string; currency?: string }> }) {
   const staff = await requireScope("ledger:read")
   const { t, when } = await getT()
   const q = await searchParams
   const list = await apiJson<{ runs: Run[] }>("GET", "/v1/ledger/reconciliation/runs?limit=30")
   const detail = q.run && /^[0-9a-f-]{36}$/.test(q.run) ? await apiJson<Run>("GET", `/v1/ledger/reconciliation/runs/${q.run}`) : null
+  const curs = detail ? [...new Set((detail.checks ?? []).map((c) => c.currency))].sort() : []
+  const cur = q.currency && curs.includes(q.currency) ? q.currency : null
   return (
     <div className="space-y-4">
       <Link href="/admin/finance" className="text-sm text-brand-700 underline">{t("bo.fin.back")}</Link>
@@ -60,6 +62,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
         <Card data-testid="recon-detail">
           <CardHeader><CardTitle>{t("bo.fin.recon.detail")}: {when(detail.createdAt)}</CardTitle></CardHeader>
           <CardContent className="overflow-x-auto">
+            <form method="get" className="mb-2 flex items-end gap-2" data-testid="recon-currency-filter">
+              <input type="hidden" name="run" value={detail.id} />
+              <label className="text-sm">{t("bo.fin.recon.currency")}
+                <select name="currency" defaultValue={cur ?? ""} className="block min-h-11 rounded border px-2">
+                  <option value="">*</option>
+                  {curs.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+              <button type="submit" className="min-h-11 rounded bg-brand-700 px-4 text-white">{t("bo.fin.daily.apply")}</button>
+            </form>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -71,7 +83,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(detail.checks ?? []).map((c) => (
+                {(detail.checks ?? []).filter((c) => !cur || c.currency === cur).map((c) => (
                   <TableRow key={`${c.check}:${c.currency}`} data-testid="recon-check" data-ok={c.ok} data-status={c.status ?? (c.ok ? "ok" : "mismatch")}>
                     <TableCell>{t(`bo.fin.recon.check.${c.check}`)}</TableCell>
                     <TableCell>{c.currency} <Badge data-testid="recon-check-status">{t(`bo.fin.recon.status.${c.status ?? (c.ok ? "ok" : "mismatch")}`)}</Badge></TableCell>

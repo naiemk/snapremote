@@ -10,17 +10,21 @@ const minor = z.number().int().nonnegative().safe();
 const perCurrency = z.record(z.string().regex(/^[A-Z]{3}$/), minor);
 
 /**
- * The limits form edits USD only: other currencies already in `prev` are kept, a blank USD field clears USD alone, and anything else must be
- * a whole number of cents (throws otherwise; `label` names the field in the message).
+ * Limits are kept per currency (USD and EUR are edited in the limits form; a currency with no entry is uncapped). Updates one currency of `prev`:
+ * the others are kept, a blank value clears that currency alone, and anything else must be a whole number of minor units (throws otherwise;
+ * `label` names the field in the message). No FX: a cap is never converted between currencies.
  */
-export function mergeUsdLimit(prev: Record<string, number> | undefined, raw: string | null | undefined, label = "limit"): Record<string, number> {
-  const rest = Object.fromEntries(Object.entries(prev ?? {}).filter(([cur]) => cur !== "USD"));
+export function mergeCurrencyLimit(prev: Record<string, number> | undefined, currency: string, raw: string | null | undefined, label = "limit"): Record<string, number> {
+  const rest = Object.fromEntries(Object.entries(prev ?? {}).filter(([cur]) => cur !== currency));
   const text = (raw ?? "").trim();
   if (!text) return rest;
   const n = Number(text);
   if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${label}: whole number of cents`);
-  return { ...rest, USD: n };
+  return { ...rest, [currency]: n };
 }
+
+/** USD-only form of {@link mergeCurrencyLimit}. */
+export const mergeUsdLimit = (prev: Record<string, number> | undefined, raw: string | null | undefined, label = "limit"): Record<string, number> => mergeCurrencyLimit(prev, "USD", raw, label);
 
 // ---- sanctions screening (cmp-01) -----------------------------------------------------------------------------
 export const SCREENING_STATUSES = ["open", "cleared", "confirmed"] as const;

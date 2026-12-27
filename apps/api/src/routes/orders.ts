@@ -1,3 +1,4 @@
+import { currencyForCountry } from "@snapremote/money";
 import {
   addOrderNoteRoute,
   cancelOrderRoute,
@@ -294,8 +295,10 @@ export const orderRoutes: RouteImpl[] = [
       const rows = await db.select({ code: countries.code }).from(countries).orderBy(countries.code);
       return {
         pricing: rows.map((c) => {
-          const p = pricingFor(map, c.code);
-          return { countryCode: c.code as z.infer<typeof getDeliveryPricingRoute.output>["pricing"][number]["countryCode"], feeMinor: p.pricing.feeMinor, freeAboveMinor: p.pricing.freeAboveMinor, isDefault: p.isDefault };
+          const cur = currencyForCountry(c.code);
+          const p = pricingFor(map, c.code, cur);
+          // No entry in the country's currency: shown as the (unconfigured) default so the admin can set it.
+          return { countryCode: c.code as z.infer<typeof getDeliveryPricingRoute.output>["pricing"][number]["countryCode"], feeMinor: p?.pricing.feeMinor ?? 0, freeAboveMinor: p ? p.pricing.freeAboveMinor : null, currency: cur, isDefault: p?.isDefault ?? true };
         }),
       };
     },
@@ -303,17 +306,18 @@ export const orderRoutes: RouteImpl[] = [
   implement(setDeliveryPricingRoute, {
     tags: ["admin"],
     handler: async ({ db, input }) => {
+      const currency = input.currency ?? currencyForCountry(input.countryCode);
       // Read-modify-write of one JSON row: lock it so concurrent edits for different countries do not lose each other.
       await (db as unknown as Db).transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${DELIVERY_PRICING_KEY}))`);
         const map = await loadPricingMap(tx, { lock: true });
-        const next: Record<string, DeliveryPricing> = { default: DEFAULT_DELIVERY_PRICING, ...map, [input.countryCode]: { feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor } };
+        const next: Record<string, DeliveryPricing> = { default: DEFAULT_DELIVERY_PRICING, ...map, [input.countryCode]: { feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor, currency } };
         await tx
           .insert(settings)
           .values({ key: DELIVERY_PRICING_KEY, value: next })
           .onConflictDoUpdate({ target: settings.key, set: { value: next, updatedAt: new Date() } });
       });
-      return { countryCode: input.countryCode, feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor, isDefault: false };
+      return { countryCode: input.countryCode, feeMinor: input.feeMinor, freeAboveMinor: input.freeAboveMinor, currency, isDefault: false };
     },
     audit: { action: "delivery_pricing.set", entityType: "delivery_pricing", entityId: (i) => i.countryCode },
   }),

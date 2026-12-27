@@ -84,6 +84,11 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
   }
   const s = await loadComplianceSettings(db);
   const cur = body.currency;
+  // Fail closed: caps exist for some currency but not this one (e.g. USD caps set, EUR order) -> refuse until the owner sets them.
+  const capMaps = [s.perOrderMinor, s.perBuyerPeriodMinor, s.perRecipientPeriodMinor];
+  if (capMaps.some((m) => Object.keys(m).length > 0 && m[cur] === undefined)) {
+    throw new ApiError(422, "limit_unconfigured", `No compliance limits are configured for ${cur}`);
+  }
   const perOrder = s.perOrderMinor[cur];
   if (perOrder !== undefined && body.totalMinor > perOrder) throw new ApiError(422, "order_limit_exceeded", "This order is above the maximum order amount");
   const since = new Date(Date.now() - s.periodDays * 86_400_000);

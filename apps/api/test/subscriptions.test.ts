@@ -4,6 +4,7 @@ import {
   productVariants, products, runMigrations, sanctionsEntries, screeningChecks,
   policyVersions,
 } from "@snapremote/db";
+import { currencyForCountry } from "@snapremote/money";
 import { eq, sql } from "drizzle-orm";
 
 import pg from "pg";
@@ -79,8 +80,9 @@ describe.skipIf(!available)("subscriptions: recurring orders through checkout", 
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const currency = currencyForCountry(countryCode);
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency, countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency });
     return v!.id;
   }
   async function mkArea(country: string, slug: string) {

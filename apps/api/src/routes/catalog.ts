@@ -1,3 +1,4 @@
+import { currencyForCountry } from "@snapremote/money";
 import {
   archiveProductRoute,
   archiveVariantRoute,
@@ -240,12 +241,15 @@ const mediaDto = (r: Row<typeof media>) => ({ ...mediaImage(r), productId: r.pro
 // ---- public query helpers ----------------------------------------------------------------------
 type Money = { amountMinor: number; currency: string };
 
-/** Published price lists usable for a country: the country's own lists first, then global ones; newest version first. */
+/**
+ * Published price lists usable for a country: the country's own lists first, then global ones; newest version first.
+ * Only lists in the country's currency count (IR = EUR), so an IR shopper never falls back to the global USD list.
+ */
 export async function pricingLists(db: DbExec, country: string) {
   const ls = await db
     .select()
     .from(priceLists)
-    .where(and(eq(priceLists.status, "published"), or(eq(priceLists.countryCode, country), isNull(priceLists.countryCode))));
+    .where(and(eq(priceLists.status, "published"), eq(priceLists.currency, currencyForCountry(country)), or(eq(priceLists.countryCode, country), isNull(priceLists.countryCode))));
   return ls.sort((a, b) => Number(b.countryCode === country) - Number(a.countryCode === country) || b.version - a.version
       || (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0)
       || a.id.localeCompare(b.id));

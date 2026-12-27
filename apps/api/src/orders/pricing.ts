@@ -12,8 +12,10 @@ export interface DeliveryPricing {
   feeMinor: number;
   /** A delivery whose items total at least this ships free. Null = never free. */
   freeAboveMinor: number | null;
+  /** Currency of feeMinor / freeAboveMinor. Entries stored before currencies existed have none: they are USD. */
+  currency?: string;
 }
-export const DEFAULT_DELIVERY_PRICING: DeliveryPricing = { feeMinor: 900, freeAboveMinor: 6000 };
+export const DEFAULT_DELIVERY_PRICING: DeliveryPricing = { feeMinor: 900, freeAboveMinor: 6000, currency: "USD" };
 export const DELIVERY_PRICING_KEY = "delivery_pricing";
 type PricingMap = Record<string, DeliveryPricing>;
 
@@ -23,11 +25,25 @@ export async function loadPricingMap(db: DbExec, opts: { lock?: boolean } = {}):
   return (row?.value ?? {}) as PricingMap;
 }
 
-export const pricingFor = (map: PricingMap, country: string): { pricing: DeliveryPricing; isDefault: boolean } => {
+export const pricingCurrency = (p: DeliveryPricing): string => p.currency ?? "USD";
+
+/**
+ * The delivery pricing of a country in the cart's currency. An entry in another currency is skipped (never reinterpreted: no FX);
+ * with no usable entry the result is null and the quote refuses (delivery_pricing_unconfigured).
+ */
+export const pricingFor = (map: PricingMap, country: string, currency = "USD"): { pricing: DeliveryPricing; isDefault: boolean } | null => {
   const own = map[country];
-  if (own) return { pricing: own, isDefault: false };
-  return { pricing: map.default ?? DEFAULT_DELIVERY_PRICING, isDefault: true };
+  if (own && pricingCurrency(own) === currency) return { pricing: own, isDefault: false };
+  const def = map.default ?? DEFAULT_DELIVERY_PRICING;
+  if (pricingCurrency(def) === currency) return { pricing: def, isDefault: true };
+  return null;
 };
+
+export function pricingOrRefuse(map: PricingMap, country: string, currency: string): DeliveryPricing {
+  const r = pricingFor(map, country, currency);
+  if (!r) throw new ApiError(422, "delivery_pricing_unconfigured", `No delivery pricing is configured for ${country} in ${currency}`);
+  return r.pricing;
+}
 
 /** Integer cents only. The boundary is inclusive: exactly the threshold is free. */
 export function deliveryFee(subtotalMinor: number, p: DeliveryPricing): { feeMinor: number; free: boolean; amountToFreeMinor: number | null } {

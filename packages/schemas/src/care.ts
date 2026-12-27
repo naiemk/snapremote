@@ -17,7 +17,7 @@ export const CARE_RESOLUTIONS = ["refund", "no_action", "other"] as const;
 export const careResolutionSchema = z.enum(CARE_RESOLUTIONS);
 
 /** Non-admin cap on the cumulative support credits per order, in MAJOR units per currency (about 100 USD). Admin is uncapped. */
-export const CARE_REFUND_CAP_MAJOR: Readonly<Record<string, number>> = { USD: 100, CAD: 130, SEK: 1000, AED: 365, TRY: 3500, IRR: 100_000_000 };
+export const CARE_REFUND_CAP_MAJOR: Readonly<Record<string, number>> = { USD: 100, EUR: 100, CAD: 130, SEK: 1000, AED: 365, TRY: 3500, IRR: 100_000_000 };
 
 /** Evidence is a list of https photo URLs (uploaded through the media service). */
 const attachmentsSchema = z.array(z.string().url().max(500).regex(/^https:\/\//, "Evidence must be an https URL")).max(5);

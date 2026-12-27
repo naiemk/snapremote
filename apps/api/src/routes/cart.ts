@@ -10,6 +10,7 @@ import {
 } from "@snapremote/schemas";
 import { addresses, cartDeliveries, cartItems, carts, recipients } from "@snapremote/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { currencyForCountry } from "@snapremote/money";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -148,7 +149,9 @@ export const cartRoutes: RouteImpl[] = [
       const country = (await countryOf(db, uid, d.addressId)) ?? cart.countryCode;
       if (country) {
         const priced = await priceVariants(db, country, [input.variantId]);
-        if (!priced.has(input.variantId)) throw new ApiError(409, "item_unavailable", "This item is not available for that delivery");
+        const p = priced.get(input.variantId);
+        if (!p) throw new ApiError(409, "item_unavailable", "This item is not available for that delivery");
+        if (p.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", `This item is priced in ${p.currency} but your basket is in ${cart.currency}`);
       }
       const [existing] = await db.select().from(cartItems).where(and(eq(cartItems.cartDeliveryId, d.id), eq(cartItems.variantId, input.variantId))).limit(1);
       if (existing) {
@@ -236,7 +239,13 @@ async function checkTarget(db: DbExec, uid: string, cart: typeof carts.$inferSel
  */
 async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, country: string, strict = false): Promise<typeof carts.$inferSelect> {
   cart = await lockCart(db, cart.id);
-  if (cart.countryCode === country) return cart;
+  if (cart.countryCode === country) {
+    // Same country: the currency must still follow it (e.g. a basket whose country was set before currencies followed it).
+    const currency = currencyForCountry(country);
+    if (cart.currency === currency) return cart;
+    await db.update(carts).set({ currency }).where(eq(carts.id, cart.id));
+    return { ...cart, currency };
+  }
   const ds = await db.select({ id: cartDeliveries.id, addressId: cartDeliveries.addressId, packagePlanId: cartDeliveries.packagePlanId }).from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id));
   const hasAddress = ds.some((d) => d.addressId);
   const items = ds.length ? await db.select({ id: cartItems.id }).from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).limit(1) : [];
@@ -255,17 +264,24 @@ async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, coun
     const gone = await db.delete(cartDeliveries).where(and(inArray(cartDeliveries.id, ds.map((d) => d.id)), isNull(cartDeliveries.packagePlanId), sql`not exists (select 1 from ${cartItems} where ${cartItems.cartDeliveryId} = ${cartDeliveries.id})`)).returning({ id: cartDeliveries.id });
     if (gone.length !== ds.length) throw new ApiError(409, "country_mismatch", `Your basket changed while switching country. Try again`);
   }
-  await db.update(carts).set({ countryCode: country }).where(eq(carts.id, cart.id));
-  return { ...cart, countryCode: country };
+  // The basket is empty here, so its currency follows the new country (IR charges in EUR, everything else in USD).
+  const currency = currencyForCountry(country);
+  await db.update(carts).set({ countryCode: country, currency }).where(eq(carts.id, cart.id));
+  return { ...cart, countryCode: country, currency };
 }
 
 async function matchCountry(db: DbExec, cart: typeof carts.$inferSelect, country: string): Promise<void> {
   if (cart.countryCode && cart.countryCode !== country) {
     throw new ApiError(409, "country_mismatch", `This address is in ${country} but your basket is for ${cart.countryCode}. Choose an address there, or switch country and start a new basket`);
   }
-  if (cart.countryCode) return;
+  if (cart.countryCode) {
+    const currency = currencyForCountry(country);
+    if (cart.currency !== currency) await db.update(carts).set({ currency }).where(eq(carts.id, cart.id));
+    return;
+  }
   // Atomic set-if-null, then re-check: a concurrent request may have set another country first.
-  const [won] = await db.update(carts).set({ countryCode: country }).where(and(eq(carts.id, cart.id), isNull(carts.countryCode))).returning({ id: carts.id });
+  // The currency always follows the country (cart items store no prices).
+  const [won] = await db.update(carts).set({ countryCode: country, currency: currencyForCountry(country) }).where(and(eq(carts.id, cart.id), isNull(carts.countryCode))).returning({ id: carts.id });
   if (won) return;
   const [now] = await db.select({ c: carts.countryCode }).from(carts).where(eq(carts.id, cart.id)).limit(1);
   if (now?.c && now.c !== country) throw new ApiError(409, "country_mismatch", `This address is in ${country} but your basket is for ${now.c}. Choose an address there, or switch country and start a new basket`);
