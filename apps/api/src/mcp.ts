@@ -39,7 +39,20 @@ export function toolList(impls: RouteImpl[], principal: Principal | null) {
       outputSchema: jsonSchema(i.def.output, "output") as { type: "object" } & JsonSchema,
       // ChatGPT treats a tool without readOnlyHint as a write and asks the user to confirm every call.
       annotations: { title: i.name, readOnlyHint: i.def.method === "GET" },
+      ...(i.def.mcpMeta ? { _meta: { ...i.def.mcpMeta } } : {}),
     }));
+}
+
+/** ChatGPT sometimes sends a declared file param as a bare file id: that cannot be downloaded, so say how to recover. */
+export function assertFileParamsAreObjects(impl: RouteImpl, args: unknown): void {
+  const params = impl.def.mcpMeta?.["openai/fileParams"];
+  if (!Array.isArray(params) || !args || typeof args !== "object") return;
+  for (const name of params as string[]) {
+    const v = (args as Record<string, unknown>)[name];
+    if (typeof v === "string" || (Array.isArray(v) && v.some((x) => typeof x === "string"))) {
+      throw new ApiError(400, "file_reference_unusable", "The file reference cannot be downloaded: attach the file again or give a URL");
+    }
+  }
 }
 
 function errorResult(err: unknown) {
@@ -75,6 +88,7 @@ export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): v
       const impl = impls.find((i) => i.name === call.params.name && toolVisible(i, principal));
       if (!impl) return errorResult(new ApiError(404, "unknown_tool", `Unknown tool: ${call.params.name}`));
       try {
+        assertFileParamsAreObjects(impl, call.params.arguments);
         const out = impl.def.output.parse(await invoke(impl, { db, principal }, call.params.arguments)) as Record<string, unknown>;
         return { content: [{ type: "text" as const, text: JSON.stringify(out) }], structuredContent: out };
       } catch (err) {

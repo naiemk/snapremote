@@ -13,6 +13,8 @@ export interface RouteDef<I extends z.ZodType = z.ZodType, O extends z.ZodType =
   readonly scope: string;
   /** Stable tool/operation name (snake_case). Derived from method + path when omitted. */
   readonly name?: string;
+  /** Extra `_meta` for the MCP tool descriptor, e.g. {"openai/fileParams": ["image"]} so ChatGPT passes attached files as file objects. */
+  readonly mcpMeta?: Readonly<Record<string, unknown>>;
 }
 
 /** Derives a tool name: GET /v1/admin/tokens/:id -> get_admin_tokens_by_id. */
