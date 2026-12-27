@@ -164,7 +164,7 @@ Over REST the body is `application/problem+json`: `{ "type", "title", "status", 
 | --- | --- | --- |
 | `find_products` | catalog:read | Search by name (any language), slug, SKU or variant label; returns variants with the shop price. |
 | `edit_catalog_item` | catalog:write | Edit a product found by id, slug or exact name: names, descriptions, unit, variant labels, weights, SKUs, new variants. |
-| `set_prices_bulk` | pricing:propose | Set up to 500 prices on a DRAFT price list in one transaction, with a dry run. Published lists need `pricing:publish`. |
+| `set_prices_bulk` | pricing:propose | Set up to 500 prices on a DRAFT price list in one transaction, with a dry run. Published lists cannot be edited by a key: edit a draft and publish it. |
 | `create_price_list` | pricing:propose | Create a draft list; `copyFromPriceListId` starts it as a full copy of another list. |
 | `list_products`, `get_product` | catalog:read | Admin listing and full product detail. |
 | `list_price_lists` | catalog:read | Price lists and their ids/currencies. |
@@ -215,7 +215,7 @@ The shop reads published price lists only, and it uses ONE list per product: the
 Read `results` (old and new amounts, per-item `error`, `compareAtDropped` when the new price reached the "was" price and it was cleared), then send the same body with `"dryRun": false`. If any item cannot be resolved or is ambiguous, nothing is applied. `applied` counts only prices that changed.
 4. The owner reviews the draft; then a key holding `pricing:publish` calls `publish_price_list`, or a human publishes it in the admin.
 
-With `country` instead of `priceListId`, a real write goes to the newest draft list of exactly that country (404 if none: create one first); a dry run shows the published list the shop uses. Writing to a published list returns 403 unless the token has `pricing:publish`; an archived list returns 409.
+With `country` instead of `priceListId`, a real write goes to the newest draft list of exactly that country (404 if none: create one first); a dry run shows the published list the shop uses. Writing to a published list always returns 403 for a key (only a signed-in human with `pricing:publish` may edit live prices): edit a draft, then publish it; an archived list returns 409.
 
 ## Catalog money rules
 

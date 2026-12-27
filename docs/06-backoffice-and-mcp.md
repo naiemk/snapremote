@@ -125,7 +125,7 @@ Staff and roles, API tokens (MCP), notification templates (EN/FA, SMS length cou
   - **Read** tools: free (rate-limited).
   - **Draft** tools: the default for writes. They create drafts or proposals in the **review queue** and never go live without a human.
   - **Direct** writes: only for explicitly granted low-risk scopes (e.g. `fulfillment:write` for adding notes or marking a delivery placed with a vendor ref).
-  - **Money-affecting** (publish prices, refunds, credits, cancel paid orders, float top-ups, dispute submission): **never directly over MCP in M1**. In M2, allowed only as "proposal → human approval".
+  - **Money-affecting** (publish prices, refunds, credits, cancel paid orders, float top-ups, dispute submission): **never directly over MCP in M1**. In M2, allowed only as "proposal → human approval". Exception (owner, 2026-12-27): a key the admin grants `pricing:publish` may publish a reviewed draft price list (`publish_price_list`); it still cannot edit a published list.
 - **Every call** is logged to the audit log with the token, tool, args (PII redacted), result and diff. **Dry-run:** every write tool accepts `dryRun: true` and returns the planned diff.
 - **Write budgets:** a per-token cap per hour (e.g. 500 draft writes), with an alert when exceeded.
 

@@ -1,10 +1,24 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { apiTokens, auditLog, createDb, runMigrations } from "@snapremote/db";
 import { eq, sql } from "drizzle-orm";
+import { createHmac } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { generateToken } from "../src/auth/tokens.js";
+import { seedBootstrapAdmin } from "../src/seed.js";
+
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function totp(secretB32: string): string {
+  let bits = "";
+  for (const ch of secretB32.replace(/=+$/, "").toUpperCase()) bits += B32.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const h = createHmac("sha1", key).update(counter).digest();
+  const o = h[h.length - 1]! & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
 
 let container: StartedPostgreSqlContainer | undefined;
 const externalUrl = process.env.TEST_DATABASE_URL;
@@ -56,7 +70,19 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     app = await buildApp({ db, logLevel: "silent", devMode: true, rateLimit: false });
     setup = await tokenHeaders(["catalog:read", "catalog:write", "pricing:propose", "pricing:publish"]);
     agent = await tokenHeaders(["catalog:read", "catalog:write", "pricing:propose"]);
-    publisher = setup;
+    // Editing a published list needs pricing:publish AND a signed-in staff session (keys edit drafts only).
+    const origin = { origin: "http://localhost:3000" };
+    const cookiesOf = (res: { cookies: { name: string; value: string }[] }) => res.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const auth = (url: string, payload: object, cookie?: string) => app.inject({ method: "POST", url, payload, headers: { ...origin, ...(cookie ? { cookie } : {}) } });
+    const email = `pub-${Date.now()}@example.com`, password = "correct-horse-battery";
+    expect(await seedBootstrapAdmin(db, email, password)).toBe("created");
+    const c1 = cookiesOf(await auth("/v1/auth/sign-in/email", { email, password }));
+    const secret = new URL((await auth("/v1/auth/two-factor/enable", { password }, c1)).json().totpURI).searchParams.get("secret")!;
+    expect((await auth("/v1/auth/two-factor/verify-totp", { code: totp(secret) }, c1)).statusCode).toBe(200);
+    const c2 = cookiesOf(await auth("/v1/auth/sign-in/email", { email, password }));
+    const done = await auth("/v1/auth/two-factor/verify-totp", { code: totp(secret) }, c2);
+    expect(done.statusCode).toBe(200);
+    publisher = { ...origin, cookie: cookiesOf(done) };
     writeOnly = await tokenHeaders(["catalog:read", "catalog:write"]);
     reader = await tokenHeaders(["catalog:read"]);
 
@@ -194,6 +220,8 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
       expect(r.statusCode).toBe(403);
       expect(await oldPrices()).toEqual([3100, 6000]);
       expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, writeOnly)).statusCode).toBe(403);
+      // a key holding pricing:publish can publish drafts but still cannot edit a live list
+      expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, setup)).statusCode).toBe(403);
       // dry run on the published list is allowed
       expect((await bulk({ priceListId: listId, dryRun: true, items: [{ sku: "RICE-5", amountMinor: 3999, currency: "USD" }] })).statusCode).toBe(200);
       // country without a draft: 404 telling to create one

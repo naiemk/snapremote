@@ -902,8 +902,12 @@ export const catalogRouteImpls: RouteImpl[] = [
     handler: async ({ db, input, principal }) => {
       const list = await resolvePriceList(db, input);
       if (list.status === "archived") throw new ApiError(409, "price_list_not_draft", "Price list is archived");
-      // Published lists are what the shop reads right now: changing them needs the human-only publish scope.
-      if (list.status !== "draft" && !input.dryRun) assertScope(principal, "pricing:publish");
+      // Published lists are what the shop reads right now: changing them needs pricing:publish AND a signed-in human.
+      // Agent keys may hold pricing:publish only to publish a reviewed draft (owner decision 2026-12-27), never to edit live prices.
+      if (list.status !== "draft" && !input.dryRun) {
+        assertScope(principal, "pricing:publish");
+        if (principal?.type !== "staff") throw new ApiError(403, "forbidden", "Agent keys edit draft price lists only; create a draft, then publish it");
+      }
       const bad = input.items.findIndex((i) => i.currency !== list.currency);
       if (bad >= 0) throw new ApiError(422, "currency_mismatch", `Item ${bad} is in ${input.items[bad]!.currency} but the price list is ${list.currency}`);
       const resolved = await resolveBulkItems(db, input.items);

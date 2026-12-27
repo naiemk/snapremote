@@ -368,6 +368,11 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     const ok = await rpc(writer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
     expect(ok.result.isError).toBeFalsy();
     expect(ok.result.structuredContent.status).toBe("published");
+    const audit = await db.select().from(auditLog).where(eq(auditLog.entityId, draft.json().id));
+    expect(audit.filter((a) => a.action === "price_list.publish")).toMatchObject([{ actorType: "token" }]);
+    // the key may publish a draft but not edit the now-live list
+    const live = await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "USD" }] });
+    expect(live.statusCode).toBe(403);
     const again = await rpc(writer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
     expect(again.result?.isError).toBeTruthy();
   });
