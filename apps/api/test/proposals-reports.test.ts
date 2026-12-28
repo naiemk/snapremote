@@ -92,8 +92,8 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -274,7 +274,7 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     const key = idem();
     const r1 = await propose(agent, { orderId: p.order.id, amountMinor: 2500 }, key);
     expect(r1.statusCode).toBe(200);
-    expect(r1.json()).toMatchObject({ status: "pending", kind: "refund", payload: { amountMinor: 2500, currency: "USD" } });
+    expect(r1.json()).toMatchObject({ status: "pending", kind: "refund", payload: { amountMinor: 2500, currency: "EUR" } });
     expect((await propose(agent, { orderId: p.order.id, amountMinor: 2500 }, key)).json().id).toBe(r1.json().id);
     expect((await propose(agent, { orderId: p.order.id, amountMinor: 999 }, key)).statusCode).toBe(409);
     expect(await refundRows(p.order.id)).toHaveLength(0); // proposing never moves money
@@ -303,7 +303,7 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     expect(await refundRows(p.order.id)).toHaveLength(1);
     // non-admin staff are held to the care refund cap
     const opsStaff = await staffSession(`opsstaff-${RUN}@example.com`, ["ops"]);
-    const cap = Number(careRefundCapMinor("USD"));
+    const cap = Number(careRefundCapMinor("EUR"));
     const capped = (await propose(agent, { orderId: p.order.id, amountMinor: cap + 1 })).json();
     const c403 = await call("POST", `/v1/ops/proposals/${capped.id}/approve`, opsStaff, { idempotencyKey: idem() });
     expect(c403.statusCode).toBe(403);
@@ -371,7 +371,7 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
   });
 
   it("cumulative cap: two proposals under the cap but over it together; second approve by ops is rejected", async () => {
-    const cap = Number(careRefundCapMinor("USD"));
+    const cap = Number(careRefundCapMinor("EUR"));
     const p = await paidOrder([{ variantId: cheap, qty: Math.ceil((cap * 1.5) / 2500) }]); // payment comfortably above 2 x 0.6 cap
     const agent = await tokenHeaders(["orders:read", "orders:write"]);
     const opsStaff = await staffSession(`opscap-${RUN}@example.com`, ["ops"]);
@@ -413,14 +413,14 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     const paidToday = (day.today.ordersByState as Json[]).find((s) => s.state === "paid")?.count ?? 0;
     expect(paidToday).toBe(paid!.n);
     const [rf] = (await db.execute(sql`select count(*)::int as n, coalesce(sum(amount_minor),0)::text as s from refunds where state <> 'failed' and created_at >= date_trunc('day', now() at time zone 'UTC')`)).rows as { n: number; s: string }[];
-    const usd = (day.today.refunds as Json[]).find((r) => r.currency === "USD");
+    const usd = (day.today.refunds as Json[]).find((r) => r.currency === "EUR");
     expect(usd.count).toBe(rf!.n);
     expect(usd.amountMinor).toBe(Number(rf!.s));
     expect((await call("GET", "/v1/reports/daily-ops", fin)).statusCode).toBe(403);
 
     const pnl = await call("GET", `/v1/reports/pnl?from=${today()}&to=${today()}`, fin);
     expect(pnl.statusCode).toBe(200);
-    const u = (pnl.json().currencies as Json[]).find((c) => c.currency === "USD");
+    const u = (pnl.json().currencies as Json[]).find((c) => c.currency === "EUR");
     expect(u).toBeDefined();
     for (const k of ["revenueMinor", "refundsMinor", "netRevenueMinor", "closingDeferredRevenueMinor"]) expect(Number.isInteger(u[k])).toBe(true);
     expect(u.netRevenueMinor).toBe(u.revenueMinor - u.refundsMinor);
@@ -431,7 +431,7 @@ describe.skipIf(!available)("proposals, masking, reports", () => {
     expect(m.statusCode).toBe(200);
     expect(m.json().total[0].value).toBeGreaterThanOrEqual(1);
     const mr = await call("GET", `/v1/reports/metrics/refunds_total_minor?from=${today()}&to=${today()}`, rep);
-    expect(mr.json().total.find((t: Json) => t.currency === "USD").value).toBe(Number(rf!.s));
+    expect(mr.json().total.find((t: Json) => t.currency === "EUR").value).toBe(Number(rf!.s));
     expect((await call("GET", `/v1/reports/metrics/drop_table?from=${today()}&to=${today()}`, rep)).statusCode).toBe(400);
   });
 });

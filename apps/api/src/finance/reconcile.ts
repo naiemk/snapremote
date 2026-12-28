@@ -87,7 +87,7 @@ export async function computeChecks(db: DbExec, src: ProcessorBalanceSource, tri
     e.byRail[p.rail] = (e.byRail[p.rail] ?? 0) + n(p.balanceMinor);
     procByCur.set(p.currency, e);
   }
-  const currencies = [...new Set(["USD", ...ledger.keys(), ...walletSums.keys(), ...procByCur.keys()])].sort();
+  const currencies = [...new Set(["EUR", "USD", ...ledger.keys(), ...walletSums.keys(), ...procByCur.keys()])].sort();
   const out: ReconciliationCheck[] = [];
   for (const cur of currencies) {
     const m = ledger.get(cur);

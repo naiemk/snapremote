@@ -1099,7 +1099,7 @@
   "bo.pkg.size": "اندازه",
   "bo.pkg.tier": "سطح",
   "bo.pkg.cadence": "دوره",
-  "bo.pkg.prices": "قیمت‌ها، هر خط یکی: کشور ارز واحد‌کوچک (مثلا US USD 6500)",
+  "bo.pkg.prices": "قیمت‌ها، هر خط یکی: کشور ارز واحد‌کوچک (مثلا US EUR 6500)",
   "bo.pkg.status": "وضعیت",
   "bo.pkg.publish": "انتشار",
   "bo.pkg.unpublish": "لغو انتشار",

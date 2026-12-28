@@ -88,8 +88,8 @@ describe.skipIf(!available)("vendors, placement, receipts, COGS, overrun alert",
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 

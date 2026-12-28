@@ -89,8 +89,8 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode: "US", available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode: "US", version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode: "US", version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -98,7 +98,7 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
   async function mkPlan(slug: string, priceMinor: number, items: { variantId: string; qty: number; kind?: string }[], opts: { publishVersion?: boolean; tier?: string } = {}) {
     const plan = await call("POST", "/v1/admin/packages", opsAdmin, {
       slug, name: { en: `Plan ${slug}`, sv: `Paket ${slug}` }, size: "couple", tier: opts.tier ?? "standard", cadence: "weekly",
-      prices: [{ countryCode: "US", currency: "USD", priceMinor }],
+      prices: [{ countryCode: "US", currency: "EUR", priceMinor }],
     });
     expect(plan.statusCode, JSON.stringify(plan.json())).toBe(200);
     const planId = plan.json().id as string;
@@ -159,7 +159,7 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
   });
 
   it("publish validation: a price above the contents' retail value is rejected, and the planner reports margin", async () => {
-    const plan = await call("POST", "/v1/admin/packages", opsAdmin, { slug: "too-dear", name: { en: "Too dear" }, size: "single", tier: "basic", cadence: "weekly", prices: [{ countryCode: "US", currency: "USD", priceMinor: 9000 }] });
+    const plan = await call("POST", "/v1/admin/packages", opsAdmin, { slug: "too-dear", name: { en: "Too dear" }, size: "single", tier: "basic", cadence: "weekly", prices: [{ countryCode: "US", currency: "EUR", priceMinor: 9000 }] });
     const pid = plan.json().id as string;
     const v = await call("POST", `/v1/admin/packages/${pid}/versions`, opsAdmin, { weekStart: day(8), items: [{ variantId: a, qty: 1, unitCostIrr: 30_000_000 }] });
     const vid = v.json().id as string;
@@ -167,16 +167,16 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     expect(pub.statusCode).toBe(409);
     expect(pub.json().code).toBe("package_price_invalid");
     // fix the price: publishes
-    expect((await call("PATCH", `/v1/admin/packages/${pid}`, opsAdmin, { prices: [{ countryCode: "US", currency: "USD", priceMinor: 1200 }] })).statusCode).toBe(200);
+    expect((await call("PATCH", `/v1/admin/packages/${pid}`, opsAdmin, { prices: [{ countryCode: "US", currency: "EUR", priceMinor: 1200 }] })).statusCode).toBe(200);
     expect((await call("POST", `/v1/admin/package-versions/${vid}/publish`, opsAdmin, {})).statusCode).toBe(200);
     expect((await call("POST", `/v1/admin/packages/${pid}/publish`, opsAdmin, {})).statusCode).toBe(200);
     // a published week cannot be edited, and a price above retail cannot be set afterwards
     expect((await call("PUT", `/v1/admin/package-versions/${vid}`, opsAdmin, { items: [{ variantId: a, qty: 1 }] })).statusCode).toBe(409);
-    expect((await call("PATCH", `/v1/admin/packages/${pid}`, opsAdmin, { prices: [{ countryCode: "US", currency: "USD", priceMinor: 1600 }] })).statusCode).toBe(409);
+    expect((await call("PATCH", `/v1/admin/packages/${pid}`, opsAdmin, { prices: [{ countryCode: "US", currency: "EUR", priceMinor: 1600 }] })).statusCode).toBe(409);
     // margin: no FX configured -> nulls; with FX -> numbers
     const m0 = (await call("GET", `/v1/admin/package-versions/${vid}/margin?country=US`, opsAdmin)).json();
     expect(m0).toMatchObject({ costIrr: 30_000_000, fxIrrPerMajor: null, marginBps: null, retailMinor: 1500 });
-    await db.execute(sql`insert into settings (key, value) values ('fx_irr_per_major', '{"USD": 60000000}'::jsonb) on conflict (key) do update set value = excluded.value`);
+    await db.execute(sql`insert into settings (key, value) values ('fx_irr_per_major', '{"EUR": 60000000}'::jsonb) on conflict (key) do update set value = excluded.value`);
     const m1 = (await call("GET", `/v1/admin/package-versions/${vid}/margin?country=US`, opsAdmin)).json();
     expect(m1).toMatchObject({ costMinor: 50, marginMinor: 1150, belowFloor: false });
     // plan publish needs a price
@@ -200,7 +200,7 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     expect(before).not.toContain("browse-me"); // plan still a draft
     expect((await call("POST", `/v1/admin/packages/${planId}/publish`, opsAdmin, {})).statusCode).toBe(200);
     const sv = (await call("GET", "/v1/packages/browse-me?country=US&locale=sv&date=" + day(10), {})).json();
-    expect(sv).toMatchObject({ name: "Paket browse-me", price: { amountMinor: 3200, currency: "USD" } });
+    expect(sv).toMatchObject({ name: "Paket browse-me", price: { amountMinor: 3200, currency: "EUR" } });
     expect(sv.contents).toMatchObject({ retailMinor: 4000, savingMinor: 800, whatChanges: "New: tomatoes" }); // sv falls back to en
     expect(sv.contents.items).toHaveLength(2);
     expect((await call("GET", "/v1/packages/browse-me?country=SE&locale=en", {})).statusCode).toBe(404);

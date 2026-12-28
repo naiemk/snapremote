@@ -113,7 +113,7 @@ export const cfoDashboardRoute = defineRoute({
     from: day.optional(),
     to: day.optional(),
     compare: z.enum(CFO_COMPARES).default("previous"),
-    currency: currencySchema.default("USD"),
+    currency: currencySchema.default("EUR"),
   }),
   output: z.object({
     period: z.enum(CFO_PERIODS),

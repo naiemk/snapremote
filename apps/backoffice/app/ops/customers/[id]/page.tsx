@@ -36,7 +36,7 @@ export default async function Customer({ params, searchParams }: { params: Promi
         ))}
         {stat(t("bo.care.stat.openIssues"), c.stats.openIssues)}
       </div>
-      <WalletCard t={t} when={when} userId={id} wallets={w.wallets} transactions={w.transactions} page={wp} pageSize={WALLET_PAGE} canIssue={can(staff, "care:refund")} isAdmin={staff.roles.includes("admin")} orders={c.orders} issues={c.issues} currencies={currencies.length ? currencies : ["USD"]} />
+      <WalletCard t={t} when={when} userId={id} wallets={w.wallets} transactions={w.transactions} page={wp} pageSize={WALLET_PAGE} canIssue={can(staff, "care:refund")} isAdmin={staff.roles.includes("admin")} orders={c.orders} issues={c.issues} currencies={currencies.length ? currencies : ["EUR"]} />
       <section>
         <h2 className="mb-1 font-medium">{t("bo.care.ordersList")}</h2>
         <ul className="grid gap-2 sm:grid-cols-2">

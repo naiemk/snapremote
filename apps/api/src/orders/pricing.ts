@@ -15,7 +15,7 @@ export interface DeliveryPricing {
   /** Currency of feeMinor / freeAboveMinor. Entries stored before currencies existed have none: they are USD. */
   currency?: string;
 }
-export const DEFAULT_DELIVERY_PRICING: DeliveryPricing = { feeMinor: 900, freeAboveMinor: 6000, currency: "USD" };
+export const DEFAULT_DELIVERY_PRICING: DeliveryPricing = { feeMinor: 900, freeAboveMinor: 6000, currency: "EUR" };
 export const DELIVERY_PRICING_KEY = "delivery_pricing";
 type PricingMap = Record<string, DeliveryPricing>;
 
@@ -31,7 +31,7 @@ export const pricingCurrency = (p: DeliveryPricing): string => p.currency ?? "US
  * The delivery pricing of a country in the cart's currency. An entry in another currency is skipped (never reinterpreted: no FX);
  * with no usable entry the result is null and the quote refuses (delivery_pricing_unconfigured).
  */
-export const pricingFor = (map: PricingMap, country: string, currency = "USD"): { pricing: DeliveryPricing; isDefault: boolean } | null => {
+export const pricingFor = (map: PricingMap, country: string, currency = "EUR"): { pricing: DeliveryPricing; isDefault: boolean } | null => {
   const own = map[country];
   if (own && pricingCurrency(own) === currency) return { pricing: own, isDefault: false };
   const def = map.default ?? DEFAULT_DELIVERY_PRICING;

@@ -211,6 +211,13 @@
       "when": 1797948501631,
       "tag": "0029_ir_eur",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797949501631,
+      "tag": "0030_eur_all",
+      "breakpoints": true
     }
   ]
 }

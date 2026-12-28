@@ -101,11 +101,11 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect((await call("POST", "/v1/admin/categories", { slug: "pantry", name: { en: "dup" } })).statusCode).toBe(409);
     const upd = await call("PATCH", `/v1/admin/categories/${categoryId}`, { sort: 3 });
     expect(upd.json().sort).toBe(3);
-    const pl = await call("POST", "/v1/admin/price-lists", { name: "USD global", currency: "USD" });
+    const pl = await call("POST", "/v1/admin/price-lists", { name: "USD global", currency: "EUR" });
     expect(pl.statusCode).toBe(200);
     priceListId = pl.json().id;
     expect(pl.json().status).toBe("draft");
-    expect((await call("POST", "/v1/admin/price-lists", { name: "x", currency: "USD" }, opsLike)).statusCode).toBe(403);
+    expect((await call("POST", "/v1/admin/price-lists", { name: "x", currency: "EUR" }, opsLike)).statusCode).toBe(403);
     expect((await call("GET", "/v1/admin/price-lists")).json().priceLists.length).toBeGreaterThan(0);
   });
 
@@ -132,7 +132,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect((await call("POST", "/v1/admin/products", { slug: "olive-oil" })).statusCode).toBe(409);
 
     const priced = await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 899 });
-    expect(priced.json().prices).toEqual([{ priceListId, amountMinor: 899, compareAtMinor: null, currency: "USD" }]);
+    expect(priced.json().prices).toEqual([{ priceListId, amountMinor: 899, compareAtMinor: null, currency: "EUR" }]);
     expect((await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 1 }, opsLike)).statusCode).toBe(403);
     expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`, undefined, opsLike)).statusCode).toBe(403);
     expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`, undefined, opsLike)).statusCode).toBe(403);
@@ -144,7 +144,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`, undefined, proposerKey)).statusCode).toBe(403);
     const livePrice = await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 899 });
     expect(livePrice.statusCode).toBe(200);
-    expect(livePrice.json().prices).toEqual([{ priceListId, amountMinor: 899, compareAtMinor: null, currency: "USD" }]);
+    expect(livePrice.json().prices).toEqual([{ priceListId, amountMinor: 899, compareAtMinor: null, currency: "EUR" }]);
     expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`)).statusCode).toBe(409);
 
     const audits = await db.select().from(auditLog).where(eq(auditLog.entityId, productId));
@@ -177,7 +177,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
 
     const us = (await pub("country=US&locale=en")).json();
     expect(us.total).toBe(1);
-    expect(us.products[0]).toMatchObject({ slug: "olive-oil", name: "Olive oil", locale: "en", priceFrom: { amountMinor: 899, currency: "USD" }, category: { slug: "pantry", name: "Pantry" } });
+    expect(us.products[0]).toMatchObject({ slug: "olive-oil", name: "Olive oil", locale: "en", priceFrom: { amountMinor: 899, currency: "EUR" }, category: { slug: "pantry", name: "Pantry" } });
     expect((await pub("country=SE&locale=sv")).json().products[0].name).toBe("Olivolja");
     // no tr translation: falls back to English
     expect((await pub("country=SE&locale=tr")).json().products[0]).toMatchObject({ name: "Olive oil", locale: "en" });
@@ -205,17 +205,17 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
   });
 
   it("country-specific price list wins; unapproved translations stay hidden", async () => {
-    const se = await call("POST", "/v1/admin/price-lists", { name: "Sweden USD", currency: "USD", countryCode: "SE" });
+    const se = await call("POST", "/v1/admin/price-lists", { name: "Sweden USD", currency: "EUR", countryCode: "SE" });
     await call("PATCH", `/v1/admin/products/${productId}`, { countries: ["US", "SE"] });
     await call("PUT", `/v1/admin/variants/${variantId}/prices/${se.json().id}`, { amountMinor: 9900 });
     await call("POST", `/v1/admin/price-lists/${se.json().id}/publish`);
-    expect((await pub("country=SE&locale=sv")).json().products[0].priceFrom).toEqual({ amountMinor: 9900, currency: "USD" });
+    expect((await pub("country=SE&locale=sv")).json().products[0].priceFrom).toEqual({ amountMinor: 9900, currency: "EUR" });
     // The global list still prices the US.
     expect((await pub("country=US")).json().products[0].priceFrom.amountMinor).not.toBe(9900);
 
     const draft = await call("POST", "/v1/admin/products", { slug: "machine", translations: [{ locale: "en", name: "Machine", approved: false }], countries: ["US"], variants: [{ sku: "M-1" }] });
     const v = draft.json().variants[0].id;
-    const dl = (await call("POST", "/v1/admin/price-lists", { name: "scratch", currency: "USD" })).json().id;
+    const dl = (await call("POST", "/v1/admin/price-lists", { name: "scratch", currency: "EUR" })).json().id;
     await call("PUT", `/v1/admin/variants/${v}/prices/${dl}`, { amountMinor: 100 });
     expect((await call("POST", `/v1/admin/products/${draft.json().id}/publish`)).statusCode).toBe(422);
   });
@@ -304,8 +304,8 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
   it("prices every variant of a product from one price list", async () => {
     const p = (await call("POST", "/v1/admin/products", { slug: "one-list", translations: [{ locale: "en", name: "One list" }], countries: ["US"], variants: [{ sku: "OL-1" }, { sku: "OL-2" }] })).json();
     const [v1, v2] = p.variants.map((v: { id: string }) => v.id);
-    const lo = (await call("POST", "/v1/admin/price-lists", { name: "OL-lo", currency: "USD", countryCode: "US" })).json().id;
-    const hi = (await call("POST", "/v1/admin/price-lists", { name: "OL-hi", currency: "USD" })).json().id;
+    const lo = (await call("POST", "/v1/admin/price-lists", { name: "OL-lo", currency: "EUR", countryCode: "US" })).json().id;
+    const hi = (await call("POST", "/v1/admin/price-lists", { name: "OL-hi", currency: "EUR" })).json().id;
     await call("PUT", `/v1/admin/variants/${v1}/prices/${lo}`, { amountMinor: 500 });
     await call("PUT", `/v1/admin/variants/${v2}/prices/${hi}`, { amountMinor: 100 });
     await call("PUT", `/v1/admin/variants/${v1}/prices/${hi}`, { amountMinor: 900 });
@@ -323,7 +323,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     const a = await mk("deal-a", "DL-A");
     const b = await mk("deal-b", "DL-B");
     const c = await mk("deal-c", "DL-C");
-    const list = (await call("POST", "/v1/admin/price-lists", { name: "DL", currency: "USD", countryCode: "US" })).json().id;
+    const list = (await call("POST", "/v1/admin/price-lists", { name: "DL", currency: "EUR", countryCode: "US" })).json().id;
     expect((await call("PUT", `/v1/admin/variants/${a.variants[0].id}/prices/${list}`, { amountMinor: 800, compareAtMinor: 800 })).statusCode).toBe(400);
     await call("PUT", `/v1/admin/variants/${a.variants[0].id}/prices/${list}`, { amountMinor: 800, compareAtMinor: 1000 });
     await call("PUT", `/v1/admin/variants/${b.variants[0].id}/prices/${list}`, { amountMinor: 500, compareAtMinor: 1000 });
@@ -364,7 +364,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
       (await app.inject({ method: "POST", url: "/mcp", headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params } })).json();
     const tools = (await rpc(writer, "tools/list", {})).result.tools.map((t: { name: string }) => t.name);
     expect(tools).toContain("publish_price_list");
-    const draft = await call("POST", "/v1/admin/price-lists", { name: "MCP publish test", currency: "USD" });
+    const draft = await call("POST", "/v1/admin/price-lists", { name: "MCP publish test", currency: "EUR" });
     expect(draft.statusCode).toBe(200);
     const proposer = await tokenHeaders(["pricing:read", "pricing:propose"]);
     const denied = await rpc(proposer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
@@ -375,8 +375,8 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     const audit = await db.select().from(auditLog).where(eq(auditLog.entityId, draft.json().id));
     expect(audit.filter((a) => a.action === "price_list.publish")).toMatchObject([{ actorType: "token" }]);
     // the key holds pricing:publish, so it may also edit the now-live list (owner decision 2026-12-28); the proposer may not
-    expect((await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "USD" }] }, proposer)).statusCode).toBe(403);
-    const live = await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "USD" }] });
+    expect((await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "EUR" }] }, proposer)).statusCode).toBe(403);
+    const live = await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "EUR" }] });
     expect(live.statusCode).toBe(200);
     const again = await rpc(writer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
     expect(again.result?.isError).toBeTruthy();

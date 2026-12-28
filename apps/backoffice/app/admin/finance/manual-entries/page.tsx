@@ -29,7 +29,7 @@ export default async function Page() {
           <CardContent>
             <ActionForm action={proposeEntry} submit={t("bo.fin.manual.submit")} className="flex flex-wrap items-end gap-3">
               <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-              <label className="text-sm">{t("bo.fin.recon.currency")}<select name="currency" defaultValue="USD" required className={input}>{SUPPORTED_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+              <label className="text-sm">{t("bo.fin.recon.currency")}<select name="currency" defaultValue="EUR" required className={input}>{SUPPORTED_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
               <label className="text-sm">{t("bo.fin.memo")}<input name="memo" required maxLength={500} className={input} /></label>
               {[1, 2].map((i) => (
                 <div key={i} className="flex basis-full flex-wrap items-end gap-3">

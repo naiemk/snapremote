@@ -46,7 +46,7 @@ export default async function Page() {
               <label className="grid gap-1 text-xs">{t("bo.pkg.size")}<select name="size" className={sel}>{SIZES.map((x) => <option key={x}>{x}</option>)}</select></label>
               <label className="grid gap-1 text-xs">{t("bo.pkg.tier")}<select name="tier" className={sel}>{TIERS.map((x) => <option key={x}>{x}</option>)}</select></label>
               <label className="grid gap-1 text-xs">{t("bo.pkg.cadence")}<select name="cadence" className={sel}>{CADENCES.map((x) => <option key={x}>{x}</option>)}</select></label>
-              <label className="grid gap-1 text-xs">{t("bo.pkg.prices")}<textarea name="prices" required rows={2} className={area} placeholder="US USD 6500" /></label>
+              <label className="grid gap-1 text-xs">{t("bo.pkg.prices")}<textarea name="prices" required rows={2} className={area} placeholder="US EUR 6500" /></label>
             </ActionForm>
           </CardContent>
         </Card>

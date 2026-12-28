@@ -23,7 +23,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { code } = await params
   const { currency } = await searchParams
   const LIMIT = 500
-  const cur = /^[A-Z]{3}$/.test(currency ?? "") ? currency! : "USD"
+  const cur = /^[A-Z]{3}$/.test(currency ?? "") ? currency! : "EUR"
   if (!/^\d{4}$/.test(code)) notFound()
   // The API returns oldest first and cuts at `limit`, so page forward until the newest lines are in view.
   let from = new Date(Date.now() - 90 * 86_400_000).toISOString()

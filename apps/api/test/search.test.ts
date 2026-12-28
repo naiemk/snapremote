@@ -44,8 +44,8 @@ describe.skipIf(!available)("catalog search", () => {
     for (const [locale, name] of Object.entries(names)) await db.insert(productTranslations).values({ productId: p!.id, locale, name, approved: opts.approved ?? true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode: country, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode: country, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: 500n, currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode: country, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: 500n, currency: "EUR" });
     return p!.id;
   }
   const search = async (q: string, country = "US", locale = "en") =>

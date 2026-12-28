@@ -18,11 +18,13 @@ const EXPONENTS: Record<string, number> = {
 export const SUPPORTED_CURRENCIES: readonly Currency[] = Object.keys(EXPONENTS);
 
 /**
- * The currency an order for a delivery country is priced and charged in: Iran (IR) in EUR, every other country in USD.
+ * The currency an order for a delivery country is priced and charged in: EUR for every country (and when the country is not known yet).
+ * USD stays a supported currency for existing orders, ledger rows and wallets, but nothing new is priced in it.
  * A pure lookup on the country code: there is no FX conversion anywhere, each country has its own price list in its own currency.
  */
 export function currencyForCountry(countryCode: string | null | undefined): Currency {
-  return countryCode === "IR" ? "EUR" : "USD";
+  void countryCode;
+  return "EUR";
 }
 
 export function exponent(currency: Currency): number {
