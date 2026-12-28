@@ -55,6 +55,7 @@ import {
 import { createHash } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
+import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
 import { processImage, removeImageFiles, type ProcessedImage } from "../media.js";
 import { assertScope, implement, type RouteImpl } from "../registry.js";
@@ -222,12 +223,22 @@ async function touchProduct(db: DbExec, id: string) {
   await db.update(products).set(bump()).where(eq(products.id, id));
 }
 
-/** Locks the price list row and refuses anything but a draft: published lists are immutable (409). */
-async function draftListForUpdate(db: DbExec, id: string): Promise<Row<typeof priceLists>> {
+/**
+ * Locks the price list row for a price write. Drafts need only the route's scope (pricing:propose). A published list is what
+ * the shop sells from right now, so editing it also needs pricing:publish: staff or an agent key the admin granted it
+ * (owner decision 2026-12-28: the catalog manager's agent has full control of the catalog, live prices included).
+ * Orders keep their own unit price, so a live edit never changes an existing order. Archived lists are frozen (409).
+ */
+async function editableListForUpdate(db: DbExec, id: string, principal: Principal | null): Promise<Row<typeof priceLists>> {
   const [list] = await db.select().from(priceLists).where(eq(priceLists.id, id)).limit(1).for("update");
   if (!list) throw new ApiError(404, "not_found", "Price list not found");
-  if (list.status !== "draft") throw new ApiError(409, "price_list_not_draft", "Only draft price lists can be edited");
+  assertListEditable(list, principal);
   return list;
+}
+
+function assertListEditable(list: Row<typeof priceLists>, principal: Principal | null): void {
+  if (list.status === "archived") throw new ApiError(409, "price_list_not_draft", "Price list is archived");
+  if (list.status !== "draft") assertScope(principal, "pricing:publish");
 }
 
 async function productIdOfVariant(db: DbExec, variantId: string): Promise<string> {
@@ -725,16 +736,20 @@ async function resolveEditTarget(db: DbExec, input: { id?: string | undefined; s
 }
 
 /**
- * Resolves the list to edit. `priceListId` is exact. `country` resolves, for a real write, the newest DRAFT list of exactly that
- * country (global drafts are never picked: they would not be what the country's shop reads); for a dry run it resolves the
- * published list the shop uses for that country.
+ * Resolves the list to edit. `priceListId` is exact. `country` with target "draft" (default) resolves the newest DRAFT list of exactly
+ * that country (global drafts are never picked: they would not be what the country's shop reads). Target "live", and any dry run,
+ * resolve the published list the shop uses for the country; a live write must hit the country's own list, never a global one that
+ * other countries share (owner decision 2026-12-28, review of #101).
  */
-async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined; dryRun?: boolean | undefined }) {
+async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined; target?: "draft" | "live" | undefined; dryRun?: boolean | undefined }) {
   let id: string;
   if (input.priceListId) id = input.priceListId;
-  else if (input.dryRun) {
+  else if (input.dryRun || input.target === "live") {
     const [l] = await pricingLists(db, input.country!);
     if (!l) throw new ApiError(404, "not_found", `No published price list for ${input.country}`);
+    if (!input.dryRun && l.countryCode !== input.country) {
+      throw new ApiError(409, "global_price_list", `${input.country} is priced by the global list "${l.name}" (${l.id}), which other countries share. Pass priceListId to edit it on purpose.`);
+    }
     id = l.id;
   } else {
     const [l] = await db
@@ -743,7 +758,7 @@ async function resolvePriceList(db: DbExec, input: { priceListId?: string | unde
       .where(and(eq(priceLists.status, "draft"), eq(priceLists.countryCode, input.country!)))
       .orderBy(desc(priceLists.createdAt), asc(priceLists.id))
       .limit(1);
-    if (!l) throw new ApiError(404, "not_found", `No draft price list for ${input.country}. Call create_price_list (with copyFromPriceListId to start from the live prices) first, then pass its id as priceListId.`);
+    if (!l) throw new ApiError(404, "not_found", `No draft price list for ${input.country}. To change the live prices shoppers see, pass target:"live" (needs pricing:publish). To stage changes, call create_price_list (with copyFromPriceListId) first.`);
     id = l.id;
   }
   // Lock the list so concurrent bulk edits serialize.
@@ -901,13 +916,7 @@ export const catalogRouteImpls: RouteImpl[] = [
     tags: ["catalog"],
     handler: async ({ db, input, principal }) => {
       const list = await resolvePriceList(db, input);
-      if (list.status === "archived") throw new ApiError(409, "price_list_not_draft", "Price list is archived");
-      // Published lists are what the shop reads right now: changing them needs pricing:publish AND a signed-in human.
-      // Agent keys may hold pricing:publish only to publish a reviewed draft (owner decision 2026-12-27), never to edit live prices.
-      if (list.status !== "draft" && !input.dryRun) {
-        assertScope(principal, "pricing:publish");
-        if (principal?.type !== "staff") throw new ApiError(403, "forbidden", "Agent keys edit draft price lists only; create a draft, then publish it");
-      }
+      if (!input.dryRun) assertListEditable(list, principal);
       const bad = input.items.findIndex((i) => i.currency !== list.currency);
       if (bad >= 0) throw new ApiError(422, "currency_mismatch", `Item ${bad} is in ${input.items[bad]!.currency} but the price list is ${list.currency}`);
       const resolved = await resolveBulkItems(db, input.items);
@@ -1190,9 +1199,9 @@ export const catalogRouteImpls: RouteImpl[] = [
   }),
   implement(setVariantPriceRoute, {
     tags: ["catalog"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, principal }) => {
       const productId = await productIdOfVariant(db, input.id);
-      const list = await draftListForUpdate(db, input.priceListId);
+      const list = await editableListForUpdate(db, input.priceListId, principal);
       const compareAt = input.compareAtMinor == null ? null : BigInt(input.compareAtMinor);
       if (compareAt !== null && compareAt <= BigInt(input.amountMinor)) throw new ApiError(400, "invalid_compare_at", "The compare-at price must be higher than the price");
       await db
@@ -1212,9 +1221,9 @@ export const catalogRouteImpls: RouteImpl[] = [
   }),
   implement(removeVariantPriceRoute, {
     tags: ["catalog"],
-    handler: async ({ db, input }) => {
+    handler: async ({ db, input, principal }) => {
       const productId = await productIdOfVariant(db, input.id);
-      await draftListForUpdate(db, input.priceListId);
+      await editableListForUpdate(db, input.priceListId, principal);
       await db.delete(prices).where(and(eq(prices.variantId, input.id), eq(prices.priceListId, input.priceListId)));
       await touchProduct(db, productId);
       return loadVariant(db, input.id);

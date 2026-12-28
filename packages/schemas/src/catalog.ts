@@ -373,10 +373,13 @@ export const setPricesBulkRoute = defineRoute({
     .object({
       priceListId: uuid.optional(),
       /**
-       * Used when priceListId is absent. A real write targets the newest DRAFT list of exactly this country (404 if none: create_price_list first);
-       * a dry run shows the published list the shop uses. Published lists need pricing:publish; agents edit drafts only.
+       * Used when priceListId is absent. With target "draft" (the default) a write goes to the newest DRAFT list of exactly this country
+       * (404 if none: create_price_list first). With target "live" it goes to the published list the shop uses for this country, which must
+       * be that country's own list (409 for a global list: pass its priceListId instead). A dry run previews the published list.
        */
       country: countryCodeSchema.optional(),
+      /** "live" changes the prices shoppers see right now (needs pricing:publish); "draft" (default) stages them for publish_price_list. */
+      target: z.enum(["draft", "live"]).default("draft"),
       dryRun: z.boolean().default(false),
       items: z.array(bulkPriceItemSchema).min(1).max(500),
     })

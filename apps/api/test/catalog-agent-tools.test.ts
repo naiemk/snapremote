@@ -57,7 +57,7 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
     await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
     return { authorization: `Bearer ${t.token}` };
   }
-  const call = (method: "GET" | "POST" | "PUT", url: string, payload?: unknown, headers = agent) => app.inject({ method, url, payload: payload as object, headers });
+  const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: unknown, headers = agent) => app.inject({ method, url, payload: payload as object, headers });
   const find = (q: string, extra = "") => call("GET", `/v1/admin/catalog/find?q=${encodeURIComponent(q)}${extra}`);
   const bulk = (body: object, headers = agent) => call("POST", "/v1/admin/catalog/prices-bulk", body, { ...headers, "idempotency-key": "k-" + Math.random() });
 
@@ -220,8 +220,6 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
       expect(r.statusCode).toBe(403);
       expect(await oldPrices()).toEqual([3100, 6000]);
       expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, writeOnly)).statusCode).toBe(403);
-      // a key holding pricing:publish can publish drafts but still cannot edit a live list
-      expect((await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, setup)).statusCode).toBe(403);
       // dry run on the published list is allowed
       expect((await bulk({ priceListId: listId, dryRun: true, items: [{ sku: "RICE-5", amountMinor: 3999, currency: "USD" }] })).statusCode).toBe(200);
       // country without a draft: 404 telling to create one
@@ -229,9 +227,32 @@ describe.skipIf(!(container ?? externalUrl))("catalog agent tools (find, edit, b
       expect(c.statusCode).toBe(404);
       expect(c.json().error?.message ?? c.body).toMatch(/create_price_list/);
     });
-    it("a token with pricing:publish can change a published list", async () => {
+    it("staff or a key with pricing:publish can change a published list; country + target live hits the country's own live list", async () => {
       const r = await bulk({ priceListId: listId, items: [{ sku: "RICE-5", amountMinor: 3100, currency: "USD" }] }, publisher);
       expect(r.statusCode).toBe(200);
+      // country without target still means a draft, even for a publisher: no surprise live write
+      expect((await bulk({ country: "SE", items: [{ sku: "RICE-5", amountMinor: 3150, currency: "USD" }] }, setup)).statusCode).toBe(404);
+      expect(await oldPrices()).toEqual([3100, 6000]);
+      // target live without pricing:publish: 403
+      expect((await bulk({ country: "SE", target: "live", items: [{ sku: "RICE-5", amountMinor: 3150, currency: "USD" }] })).statusCode).toBe(403);
+      // agent key holding pricing:publish (owner decision 2026-12-28): edits the live list directly with target live
+      const k = await bulk({ country: "SE", target: "live", items: [{ sku: "RICE-5", amountMinor: 3150, currency: "USD" }] }, setup);
+      expect(k.statusCode).toBe(200);
+      expect(k.json().priceListId).toBe(listId);
+      expect(await oldPrices()).toEqual([3150, 6000]);
+      const audit = (await db.select().from(auditLog).where(eq(auditLog.entityId, listId))).filter((a) => a.action === "price.bulk_set");
+      expect(audit.some((a) => a.actorType === "token")).toBe(true);
+      // remove + re-set a variant price on the live list with the same key
+      const del = await call("DELETE", `/v1/admin/variants/${riceVariants[0]!.id}/prices/${listId}`, undefined, setup);
+      expect(del.statusCode).toBe(200);
+      expect((await call("PUT", `/v1/admin/variants/${riceVariants[0]!.id}/prices/${listId}`, { amountMinor: 3100 }, setup)).statusCode).toBe(200);
+      expect(await oldPrices()).toEqual([3100, 6000]);
+      // a country priced only by a global (shared) list: target live refuses, naming the list
+      const g = (await call("POST", "/v1/admin/price-lists", { name: "global USD t", currency: "USD" }, setup)).json();
+      expect((await call("POST", `/v1/admin/price-lists/${g.id}/publish`, {}, setup)).statusCode).toBe(200);
+      const gl = await bulk({ country: "US", target: "live", items: [{ sku: "RICE-5", amountMinor: 1, currency: "USD" }] }, setup);
+      expect(gl.statusCode).toBe(409);
+      expect(gl.json().error?.code ?? gl.body).toMatch(/global_price_list/);
     });
     it("copyFromPriceListId copies prices; the agent edits the draft (also by country) and the live list is unchanged", async () => {
       const mk = await call("POST", "/v1/admin/price-lists", { name: "SE draft", currency: "USD", countryCode: "SE", copyFromPriceListId: listId });
