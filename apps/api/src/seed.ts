@@ -115,7 +115,7 @@ export async function seedDemoCatalog(db: Db): Promise<"seeded" | "skipped"> {
  * (e.g. the Turkish ones) and sets demo compare-at prices where none is set. No-op without the demo list.
  */
 export async function seedDemoDeals(db: Db): Promise<"seeded" | "skipped"> {
-  const [pl] = await db.select({ id: priceLists.id }).from(priceLists).where(inArray(priceLists.name, ["Demo EUR", "Demo USD"])).limit(1);
+  const [pl] = await db.select({ id: priceLists.id, currency: priceLists.currency }).from(priceLists).where(inArray(priceLists.name, ["Demo EUR", "Demo USD"])).limit(1);
   if (!pl) return "skipped";
   let changed = false;
   await db.transaction(async (tx) => {
@@ -127,7 +127,7 @@ export async function seedDemoDeals(db: Db): Promise<"seeded" | "skipped"> {
         await tx.insert(productTranslations).values(Object.entries(sp.tr).map(([locale, t]) => ({ productId: p!.id, locale, name: t.name, description: t.description, approved: true })));
         await tx.insert(productCountries).values(sp.countries.map((countryCode) => ({ productId: p!.id, countryCode, available: true })));
         const [v] = await tx.insert(productVariants).values({ productId: p!.id, sku: sp.sku, name: sp.variant, weightG: sp.weightG }).returning({ id: productVariants.id });
-        await tx.insert(prices).values({ priceListId: pl.id, variantId: v!.id, amountMinor: BigInt(sp.cents), compareAtMinor: sp.was ? BigInt(sp.was) : null, currency: "EUR" });
+        await tx.insert(prices).values({ priceListId: pl.id, variantId: v!.id, amountMinor: BigInt(sp.cents), compareAtMinor: sp.was ? BigInt(sp.was) : null, currency: pl.currency });
         changed = true;
       } else if (sp.was) {
         const r = await tx.execute(sql`update prices set compare_at_minor = ${sp.was} where price_list_id = ${pl.id} and compare_at_minor is null and amount_minor < ${sp.was}

@@ -1,6 +1,6 @@
 -- Every country is charged in EUR (no FX): open baskets, package prices and delivery pricing move to EUR. Same minor numbers.
 -- Orders, payments, ledger and wallets are never touched (USD history stays USD); no price list is published here (a human step).
-UPDATE "carts" SET "currency" = 'EUR' WHERE "status" = 'open' AND "currency" <> 'EUR';
+UPDATE "carts" SET "currency" = 'EUR', "version" = "version" + 1 WHERE "status" = 'open' AND "currency" <> 'EUR';
 --> statement-breakpoint
 UPDATE "package_plan_prices" SET "currency" = 'EUR', "updated_at" = now() WHERE "currency" <> 'EUR';
 --> statement-breakpoint
