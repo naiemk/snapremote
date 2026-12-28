@@ -137,7 +137,7 @@ Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 ch
 
 - Money is integer minor units (USD cents: 12.50 is `1250`), never decimals or floats. `currency` must match the price list or payment.
 - Retry writes only with the same `idempotencyKey`; a new key is a new action.
-- Human-only (cannot be done with a key): publish prices, flip the live-mode gate, re-enable a country, card kill switch, payment rails per country, staff and roles, approve/reject proposals and manual entries, close periods, decide disputes, compliance review, privacy processing, alert rules. Prepare the work and hand the human the ids.
+- Human-only (cannot be done with a key): publish prices (unless the key holds `pricing:publish`), flip the live-mode gate, re-enable a country, card kill switch, payment rails per country, staff and roles, approve/reject proposals and manual entries, close periods, decide disputes, compliance review, privacy processing, alert rules. Prepare the work and hand the human the ids.
 - The English site must not imply Iran: do not put Iran, Persian or Iranian wording into EN content, descriptions or sample data. Sample data follows language (EN American, SV Swedish, FA Iranian).
 - No crypto: never mention crypto payments anywhere on the site; the rail stays off.
 - Customer data is private: do not paste emails, addresses or phone numbers into content, notes visible to buyers, or logs outside the task.
@@ -164,7 +164,7 @@ Over REST the body is `application/problem+json`: `{ "type", "title", "status", 
 | --- | --- | --- |
 | `find_products` | catalog:read | Search by name (any language), slug, SKU or variant label; returns variants with the shop price. |
 | `edit_catalog_item` | catalog:write | Edit a product found by id, slug or exact name: names, descriptions, unit, variant labels, weights, SKUs, new variants. |
-| `set_prices_bulk` | pricing:propose | Set up to 500 prices in one transaction, with a dry run. Drafts need pricing:propose; a published (live) list also needs pricing:publish, and the change is live in the shop at once. |
+| `set_prices_bulk` | pricing:propose | Set up to 500 prices in one transaction, with a dry run. Drafts need pricing:propose; a published (live) list (`priceListId`, or `country` + `target: "live"`) also needs pricing:publish, and the change is live in the shop at once. |
 | `create_price_list` | pricing:propose | Create a draft list; `copyFromPriceListId` starts it as a full copy of another list. |
 | `list_products`, `get_product` | catalog:read | Admin listing and full product detail. |
 | `list_price_lists` | catalog:read | Price lists and their ids/currencies. |
@@ -219,7 +219,7 @@ Read `results` (old and new amounts, per-item `error`, `compareAtDropped` when t
 
 A key holding `pricing:publish` may edit the published list the shop sells from (owner decision 2026-12-28): `set_prices_bulk`, `set_variant_price` and `remove_variant_price` all accept a published list id, and the change is live at once. Existing orders keep the price they were placed at. Always dry-run `set_prices_bulk` first.
 
-With `country` instead of `priceListId`: a key holding `pricing:publish` writes to the published list the shop uses for that country; a key without it writes to the newest draft list of that country (404 if none: create one first). A dry run always shows the published list. Without `pricing:publish`, writing to a published list returns 403; an archived list returns 409.
+With `country` instead of `priceListId`, `target` decides: `"draft"` (the default) writes to the newest draft list of that country (404 if none); `"live"` writes to the published list the shop uses for that country, e.g. `{ "country": "IR", "target": "live", "items": [...] }`. A live write by country only touches the country's own list: if the country is priced by a shared global list you get 409 `global_price_list`, and must pass that list's `priceListId` on purpose. A dry run always shows the published list. Without `pricing:publish`, writing to a published list returns 403; an archived list returns 409.
 
 ## Catalog money rules
 

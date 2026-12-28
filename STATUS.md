@@ -46,6 +46,7 @@ Deployed 2026-12-19 after #65; e2e 37 passed, 4 skipped, 0 failed. After #53: sa
 
 - Disputes (#44): flags are never cleared (a currency_mismatch/amount_exceeds_payment alert stays open after a win); the refund cap trigger does not count lost disputes; a wallet credit with no orderId is not checked against open disputes.
 - Referrals (#45): the reward promo lot is matched by wallet + created_at + amount (add a source_transaction_id column); a refund after a reward does not void it automatically; a buyer with no orders has no row for the claim lock.
+- Live price edits (#101): a key with pricing:publish + fulfillment:write could lower a substitute's live price before `record_substitution`, inflating the auto-refund (it uses the substitute's current price); add an alert or a human gate for large substitution refunds. Live edits do not bump price_lists.version (bumping would re-rank lists in `pricingLists`), so an order's priceListVersion does not pin exact prices; the order line's unitPriceMinor does.
 - Deploy: when chaining `deploy.sh | tail`, use `set -o pipefail`, or an unhealthy API is reported as success (happened after #43).
 
 ## Finance controls (m2/fin-controls)

@@ -1,6 +1,5 @@
 import { currencyForCountry } from "@snapremote/money";
 import {
-  hasScope,
   archiveProductRoute,
   archiveVariantRoute,
   createCategoryRoute,
@@ -737,17 +736,20 @@ async function resolveEditTarget(db: DbExec, input: { id?: string | undefined; s
 }
 
 /**
- * Resolves the list to edit. `priceListId` is exact. `country` resolves, for a real write, the newest DRAFT list of exactly that
- * country (global drafts are never picked: they would not be what the country's shop reads); for a dry run it resolves the
- * published list the shop uses for that country.
+ * Resolves the list to edit. `priceListId` is exact. `country` with target "draft" (default) resolves the newest DRAFT list of exactly
+ * that country (global drafts are never picked: they would not be what the country's shop reads). Target "live", and any dry run,
+ * resolve the published list the shop uses for the country; a live write must hit the country's own list, never a global one that
+ * other countries share (owner decision 2026-12-28, review of #101).
  */
-async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined; dryRun?: boolean | undefined }, principal: Principal | null) {
+async function resolvePriceList(db: DbExec, input: { priceListId?: string | undefined; country?: string | undefined; target?: "draft" | "live" | undefined; dryRun?: boolean | undefined }) {
   let id: string;
   if (input.priceListId) id = input.priceListId;
-  // A dry run, or a caller allowed to edit live prices, targets the published list the shop uses for the country.
-  else if (input.dryRun || (principal !== null && hasScope(principal.scopes, "pricing:publish"))) {
+  else if (input.dryRun || input.target === "live") {
     const [l] = await pricingLists(db, input.country!);
     if (!l) throw new ApiError(404, "not_found", `No published price list for ${input.country}`);
+    if (!input.dryRun && l.countryCode !== input.country) {
+      throw new ApiError(409, "global_price_list", `${input.country} is priced by the global list "${l.name}" (${l.id}), which other countries share. Pass priceListId to edit it on purpose.`);
+    }
     id = l.id;
   } else {
     const [l] = await db
@@ -756,7 +758,7 @@ async function resolvePriceList(db: DbExec, input: { priceListId?: string | unde
       .where(and(eq(priceLists.status, "draft"), eq(priceLists.countryCode, input.country!)))
       .orderBy(desc(priceLists.createdAt), asc(priceLists.id))
       .limit(1);
-    if (!l) throw new ApiError(404, "not_found", `No draft price list for ${input.country}. Call create_price_list (with copyFromPriceListId to start from the live prices) first, then pass its id as priceListId.`);
+    if (!l) throw new ApiError(404, "not_found", `No draft price list for ${input.country}. To change the live prices shoppers see, pass target:"live" (needs pricing:publish). To stage changes, call create_price_list (with copyFromPriceListId) first.`);
     id = l.id;
   }
   // Lock the list so concurrent bulk edits serialize.
@@ -913,7 +915,7 @@ export const catalogRouteImpls: RouteImpl[] = [
   implement(setPricesBulkRoute, {
     tags: ["catalog"],
     handler: async ({ db, input, principal }) => {
-      const list = await resolvePriceList(db, input, principal);
+      const list = await resolvePriceList(db, input);
       if (!input.dryRun) assertListEditable(list, principal);
       const bad = input.items.findIndex((i) => i.currency !== list.currency);
       if (bad >= 0) throw new ApiError(422, "currency_mismatch", `Item ${bad} is in ${input.items[bad]!.currency} but the price list is ${list.currency}`);
