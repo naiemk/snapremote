@@ -138,9 +138,13 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`, undefined, opsLike)).statusCode).toBe(403);
     const pubList = await call("POST", `/v1/admin/price-lists/${priceListId}/publish`);
     expect(pubList.json()).toMatchObject({ status: "published", version: 2 });
-    // published lists are immutable
-    expect((await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 1 })).statusCode).toBe(409);
-    expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`)).statusCode).toBe(409);
+    // a published list is live: editing it needs pricing:publish (the writer key holds it; a proposer does not)
+    const proposerKey = await tokenHeaders(["pricing:read", "pricing:propose"]);
+    expect((await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 1 }, proposerKey)).statusCode).toBe(403);
+    expect((await call("DELETE", `/v1/admin/variants/${variantId}/prices/${priceListId}`, undefined, proposerKey)).statusCode).toBe(403);
+    const livePrice = await call("PUT", `/v1/admin/variants/${variantId}/prices/${priceListId}`, { amountMinor: 899 });
+    expect(livePrice.statusCode).toBe(200);
+    expect(livePrice.json().prices).toEqual([{ priceListId, amountMinor: 899, compareAtMinor: null, currency: "USD" }]);
     expect((await call("POST", `/v1/admin/price-lists/${priceListId}/publish`)).statusCode).toBe(409);
 
     const audits = await db.select().from(auditLog).where(eq(auditLog.entityId, productId));
@@ -370,9 +374,10 @@ describe.skipIf(!(container ?? externalUrl))("catalog, media, public browse", ()
     expect(ok.result.structuredContent.status).toBe("published");
     const audit = await db.select().from(auditLog).where(eq(auditLog.entityId, draft.json().id));
     expect(audit.filter((a) => a.action === "price_list.publish")).toMatchObject([{ actorType: "token" }]);
-    // the key may publish a draft but not edit the now-live list
+    // the key holds pricing:publish, so it may also edit the now-live list (owner decision 2026-12-28); the proposer may not
+    expect((await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "USD" }] }, proposer)).statusCode).toBe(403);
     const live = await call("POST", "/v1/admin/catalog/prices-bulk", { priceListId: draft.json().id, items: [{ variantId, amountMinor: 1, currency: "USD" }] });
-    expect(live.statusCode).toBe(403);
+    expect(live.statusCode).toBe(200);
     const again = await rpc(writer, "tools/call", { name: "publish_price_list", arguments: { id: draft.json().id } });
     expect(again.result?.isError).toBeTruthy();
   });

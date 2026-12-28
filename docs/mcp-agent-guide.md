@@ -164,7 +164,7 @@ Over REST the body is `application/problem+json`: `{ "type", "title", "status", 
 | --- | --- | --- |
 | `find_products` | catalog:read | Search by name (any language), slug, SKU or variant label; returns variants with the shop price. |
 | `edit_catalog_item` | catalog:write | Edit a product found by id, slug or exact name: names, descriptions, unit, variant labels, weights, SKUs, new variants. |
-| `set_prices_bulk` | pricing:propose | Set up to 500 prices on a DRAFT price list in one transaction, with a dry run. Published lists cannot be edited by a key: edit a draft and publish it. |
+| `set_prices_bulk` | pricing:propose | Set up to 500 prices in one transaction, with a dry run. Drafts need pricing:propose; a published (live) list also needs pricing:publish, and the change is live in the shop at once. |
 | `create_price_list` | pricing:propose | Create a draft list; `copyFromPriceListId` starts it as a full copy of another list. |
 | `list_products`, `get_product` | catalog:read | Admin listing and full product detail. |
 | `list_price_lists` | catalog:read | Price lists and their ids/currencies. |
@@ -215,7 +215,11 @@ The shop reads published price lists only, and it uses ONE list per product: the
 Read `results` (old and new amounts, per-item `error`, `compareAtDropped` when the new price reached the "was" price and it was cleared), then send the same body with `"dryRun": false`. If any item cannot be resolved or is ambiguous, nothing is applied. `applied` counts only prices that changed.
 4. The owner reviews the draft; then a key holding `pricing:publish` calls `publish_price_list`, or a human publishes it in the admin.
 
-With `country` instead of `priceListId`, a real write goes to the newest draft list of exactly that country (404 if none: create one first); a dry run shows the published list the shop uses. Writing to a published list always returns 403 for a key (only a signed-in human with `pricing:publish` may edit live prices): edit a draft, then publish it; an archived list returns 409.
+#### Changing live prices directly (keys holding `pricing:publish`)
+
+A key holding `pricing:publish` may edit the published list the shop sells from (owner decision 2026-12-28): `set_prices_bulk`, `set_variant_price` and `remove_variant_price` all accept a published list id, and the change is live at once. Existing orders keep the price they were placed at. Always dry-run `set_prices_bulk` first.
+
+With `country` instead of `priceListId`: a key holding `pricing:publish` writes to the published list the shop uses for that country; a key without it writes to the newest draft list of that country (404 if none: create one first). A dry run always shows the published list. Without `pricing:publish`, writing to a published list returns 403; an archived list returns 409.
 
 ## Catalog money rules
 
