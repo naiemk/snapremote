@@ -79,8 +79,8 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -198,7 +198,7 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
     const p = await paymentOf(orderId);
     const at = ago(opts.ageMs ?? 2 * HOUR);
     const r = await db.execute(sql`insert into refunds (payment_id, order_id, rail, state, amount_minor, currency, reason, idempotency_key, care_issue_id, created_at, updated_at)
-      values (${p.id}, ${orderId}, ${p.rail}, ${state}, ${opts.amount ?? 100}, 'USD', 'test', ${idem()}, ${opts.careIssueId ?? null}, ${at.toISOString()}, ${at.toISOString()}) returning id`);
+      values (${p.id}, ${orderId}, ${p.rail}, ${state}, ${opts.amount ?? 100}, 'EUR', 'test', ${idem()}, ${opts.careIssueId ?? null}, ${at.toISOString()}, ${at.toISOString()}) returning id`);
     return (r.rows[0] as { id: string }).id;
   }
   async function addIssue(orderId: string, status: "open" | "resolved", ageMs: number) {
@@ -268,7 +268,7 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
   }
   const orphanRefund = async (orderId: string, paymentId: string, state: "pending" | "failed" | "succeeded", amount: number) =>
     db.execute(sql`insert into refunds (payment_id, order_id, rail, state, amount_minor, currency, reason, idempotency_key)
-      values (${paymentId}, ${orderId}, ${(await paymentOf(orderId)).rail}, ${state}, ${amount}, 'USD', 'orphan', ${`${paymentId}:orphan:${paymentId}`})`);
+      values (${paymentId}, ${orderId}, ${(await paymentOf(orderId)).rail}, ${state}, ${amount}, 'EUR', 'orphan', ${`${paymentId}:orphan:${paymentId}`})`);
 
   it("flags an orphan capture (the system's own marker) until its orphan refund succeeds, whatever the order state", async () => {
     const p = await paidOrder([{ variantId: cheap, qty: 1 }]);

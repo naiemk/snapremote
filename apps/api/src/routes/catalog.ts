@@ -254,7 +254,7 @@ type Money = { amountMinor: number; currency: string };
 
 /**
  * Published price lists usable for a country: the country's own lists first, then global ones; newest version first.
- * Only lists in the country's currency count (IR = EUR), so an IR shopper never falls back to the global USD list.
+ * Only lists in the country's currency count (EUR), so a shopper never falls back to a legacy USD list.
  */
 export async function pricingLists(db: DbExec, country: string) {
   const ls = await db

@@ -95,8 +95,8 @@ describe.skipIf(!available)("wallet and credits", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -223,19 +223,19 @@ describe.skipIf(!available)("wallet and credits", () => {
   const one = async <T = Json>(q: ReturnType<typeof sql>) => (await db.execute(q)).rows[0] as T;
 
   /** Sum of all wallets in a currency must equal the ledger's 2000 (liability) balance. */
-  async function expectInvariant(currency = "USD") {
+  async function expectInvariant(currency = "EUR") {
     const w = await one<{ b: string }>(sql`select coalesce(sum(balance_minor), 0)::text as b from wallets where currency = ${currency}`);
     const l = await one<{ b: string }>(sql`select coalesce(sum(l.credit_minor - l.debit_minor), 0)::text as b from journal_lines l join ledger_accounts a on a.id = l.account_id where a.code = '2000' and l.currency = ${currency}`);
     expect(w.b).toBe(l.b);
   }
-  const walletOf = async (h: Record<string, string>, currency = "USD") => {
+  const walletOf = async (h: Record<string, string>, currency = "EUR") => {
     const r = await call("GET", "/v1/wallet", h);
     expect(r.statusCode).toBe(200);
     return (r.json().wallets as Json[]).find((x) => x.currency === currency) ?? { balanceMinor: 0, promoMinor: 0 };
   };
   const uidOf = async (h: Record<string, string>) => (await call("GET", "/v1/whoami", h)).json().id as string;
   async function topUp(h: Record<string, string>, amountMinor: number) {
-    const s = await call("POST", "/v1/wallet/topups", h, { amountMinor, currency: "USD", idempotencyKey: idem() });
+    const s = await call("POST", "/v1/wallet/topups", h, { amountMinor, currency: "EUR", idempotencyKey: idem() });
     expect(s.statusCode).toBe(200);
     const id = s.json().topup.id as string;
     // starting a top-up credits nothing
@@ -250,7 +250,7 @@ describe.skipIf(!available)("wallet and credits", () => {
   it("top-up is credited only on capture, exactly once (capture + webhook replay), and the invariant holds", async () => {
     const { cookie } = await signIn(`topup${++seq}@example.com`);
     const h = { cookie };
-    const s = await call("POST", "/v1/wallet/topups", h, { amountMinor: 4000, currency: "USD", idempotencyKey: idem() });
+    const s = await call("POST", "/v1/wallet/topups", h, { amountMinor: 4000, currency: "EUR", idempotencyKey: idem() });
     expect(s.statusCode).toBe(200);
     expect((await walletOf(h)).balanceMinor).toBe(0);
     const id = s.json().topup.id as string;
@@ -258,15 +258,15 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect((await call("POST", `/v1/wallet/topups/${id}/capture`, h, {})).statusCode).toBe(200);
     expect((await walletOf(h)).balanceMinor).toBe(4000);
     const t = await one<{ provider_id: string; provider_payment_id: string }>(sql`select provider_id, provider_payment_id from wallet_topups where id = ${id}`);
-    const ev = { id: `evt-topup-${RUN}-${seq}`, type: "capture_completed", providerId: t.provider_id, providerPaymentId: t.provider_payment_id, amountMinor: "4000", currency: "USD" };
+    const ev = { id: `evt-topup-${RUN}-${seq}`, type: "capture_completed", providerId: t.provider_id, providerPaymentId: t.provider_payment_id, amountMinor: "4000", currency: "EUR" };
     expect((await webhook(ev)).statusCode).toBe(200);
     expect((await webhook({ ...ev, id: `${ev.id}-b` })).statusCode).toBe(200);
     expect((await walletOf(h)).balanceMinor).toBe(4000);
     expect((await one<{ n: number }>(sql`select count(*)::int as n from wallet_transactions where topup_id = ${id}`)).n).toBe(1);
     // a webhook alone (buyer closed the tab) credits too
-    const s2 = await call("POST", "/v1/wallet/topups", h, { amountMinor: 1000, currency: "USD", idempotencyKey: idem() });
+    const s2 = await call("POST", "/v1/wallet/topups", h, { amountMinor: 1000, currency: "EUR", idempotencyKey: idem() });
     const t2 = await one<{ provider_id: string }>(sql`select provider_id from wallet_topups where id = ${s2.json().topup.id}`);
-    const ev2 = { id: `evt-topup2-${RUN}-${seq}`, type: "capture_completed", providerId: t2.provider_id, providerPaymentId: `FAKECAP-wh-${RUN}-${seq}`, amountMinor: "1000", currency: "USD" };
+    const ev2 = { id: `evt-topup2-${RUN}-${seq}`, type: "capture_completed", providerId: t2.provider_id, providerPaymentId: `FAKECAP-wh-${RUN}-${seq}`, amountMinor: "1000", currency: "EUR" };
     expect((await webhook(ev2)).json().result).toBe("captured");
     expect((await walletOf(h)).balanceMinor).toBe(5000);
     await expectInvariant();
@@ -336,10 +336,10 @@ describe.skipIf(!available)("wallet and credits", () => {
   it("care credit: within role limit counted with refunds on the order; admin unlimited; audited and idempotent", async () => {
     const p = await paidOrder([{ variantId: cheap, qty: 1 }]);
     const uid = await uidOf(p.h);
-    const cap = Number(careRefundCapMinor("USD"));
+    const cap = Number(careRefundCapMinor("EUR"));
     const ops = await staffSession(`walops${RUN}@example.com`, ["ops"]);
     const key = idem();
-    const body = { userId: uid, currency: "USD", amountMinor: 1000, reason: "Late delivery", orderId: p.order.id, idempotencyKey: key };
+    const body = { userId: uid, currency: "EUR", amountMinor: 1000, reason: "Late delivery", orderId: p.order.id, idempotencyKey: key };
     const r1 = await call("POST", "/v1/ops/wallet/credits", ops, body);
     expect(r1.statusCode).toBe(200);
     expect(r1.json().balanceMinor).toBe(1000);
@@ -389,7 +389,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect((await one<{ n: number }>(sql`select count(*)::int as n from wallet_transactions where proposal_id = ${id}`)).n).toBe(1);
     expect((await call("POST", `/v1/ops/proposals/${id}/approve`, staffCookie, { idempotencyKey: idem() })).json().status).toBe("executed");
     expect((await walletOf(p.h)).balanceMinor).toBe(700);
-    const cap = Number(careRefundCapMinor("USD"));
+    const cap = Number(careRefundCapMinor("EUR"));
     const ops = await staffSession(`walprop${RUN}@example.com`, ["ops"]);
     const capped = (await propose(agent, { orderId: p.order.id, amountMinor: cap })).json();
     const c403 = await call("POST", `/v1/ops/proposals/${capped.id}/approve`, ops, { idempotencyKey: idem() });
@@ -405,10 +405,10 @@ describe.skipIf(!available)("wallet and credits", () => {
     const uid = await uidOf(h);
     await topUp(h, 2000);
     const exp = new Date(Date.now() + 3600_000).toISOString();
-    const r = await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 1500, reason: "Welcome promo", kind: "promo", expiresAt: exp, idempotencyKey: idem() });
+    const r = await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "EUR", amountMinor: 1500, reason: "Welcome promo", kind: "promo", expiresAt: exp, idempotencyKey: idem() });
     expect(r.statusCode).toBe(200);
     expect(await walletOf(h)).toMatchObject({ balanceMinor: 3500, promoMinor: 1500 });
-    expect((await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 100, reason: "no expiry", kind: "promo", idempotencyKey: idem() })).statusCode).toBe(422);
+    expect((await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "EUR", amountMinor: 100, reason: "no expiry", kind: "promo", idempotencyKey: idem() })).statusCode).toBe(422);
     const early = await expirePromoCredits(db, { now: new Date() });
     expect(early.lots).toBe(0);
     const later = new Date(Date.now() + 2 * 3600_000);
@@ -417,7 +417,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect(await walletOf(h)).toMatchObject({ balanceMinor: 2000, promoMinor: 0 });
     expect((await expirePromoCredits(db, { now: later })).lots).toBe(0);
     expect((await walletOf(h)).balanceMinor).toBe(2000);
-    const tx = (await call("GET", "/v1/wallet/transactions?currency=USD", h)).json().transactions as Json[];
+    const tx = (await call("GET", "/v1/wallet/transactions?currency=EUR", h)).json().transactions as Json[];
     expect(tx.map((x) => x.kind)).toEqual(expect.arrayContaining(["topup", "promo_credit", "promo_expiry"]));
     await expectInvariant();
   });
@@ -426,7 +426,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const uid = await uidOf(p.h);
     await topUp(p.h, 2000);
-    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 1000, reason: "Promo gift", kind: "promo", expiresAt: new Date(Date.now() + 86400000).toISOString(), idempotencyKey: idem() });
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "EUR", amountMinor: 1000, reason: "Promo gift", kind: "promo", expiresAt: new Date(Date.now() + 86400000).toISOString(), idempotencyKey: idem() });
     const r = await payWith(p.h, p.order.id, 1500);
     expect(r.statusCode).toBe(200);
     expect(await walletOf(p.h)).toMatchObject({ balanceMinor: 1500, promoMinor: 0 });
@@ -549,7 +549,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     const intent = await one<{ provider_id: string; amount_minor: string }>(sql`select provider_id, amount_minor::text from payment_intents where order_id = ${p.order.id} and rail = 'fake'`);
     await topUp(p.h, 1000);
     expect((await payWith(p.h, p.order.id)).statusCode).toBe(200);
-    const ev = { id: `evt-over-${RUN}-${++seq}`, type: "capture_completed", providerId: intent.provider_id, providerPaymentId: `FAKECAP-over-${RUN}-${seq}`, amountMinor: String(total), currency: "USD" };
+    const ev = { id: `evt-over-${RUN}-${++seq}`, type: "capture_completed", providerId: intent.provider_id, providerPaymentId: `FAKECAP-over-${RUN}-${seq}`, amountMinor: String(total), currency: "EUR" };
     expect((await webhook(ev)).statusCode).toBe(200);
     expect((await call("GET", `/v1/orders/${p.order.id}`, p.h)).json().state).toBe("paid");
     const rf = await one<{ a: number; state: string }>(sql`select amount_minor::int as a, state from refunds r where r.order_id = ${p.order.id} and r.payment_id in (select id from payments where rail = 'fake')`);
@@ -577,7 +577,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const uid = await uidOf(p.h);
     await topUp(p.h, 2000);
-    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: new Date(Date.now() + 3600_000).toISOString(), idempotencyKey: idem() });
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "EUR", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: new Date(Date.now() + 3600_000).toISOString(), idempotencyKey: idem() });
     await db.execute(sql`update wallet_promo_lots set expires_at = now() - interval '1 minute' where wallet_id = (select id from wallets where user_id = ${uid})`);
     const r = await payWith(p.h, p.order.id, 1500);
     expect(r.statusCode, r.body).toBe(200);
@@ -590,7 +590,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     const uid = await uidOf(a.h);
     await topUp(a.h, 1000);
     const expiry = new Date(Date.now() + 5 * 86400_000);
-    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: expiry.toISOString(), idempotencyKey: idem() });
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "EUR", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: expiry.toISOString(), idempotencyKey: idem() });
     expect((await payWith(a.h, a.order.id, 2000)).statusCode).toBe(200);
     expect(await walletOf(a.h)).toMatchObject({ balanceMinor: 0, promoMinor: 0 });
     const pay = await one<{ id: string }>(sql`select id from payments where order_id = ${a.order.id}`);
@@ -604,7 +604,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     // The same, but the lot ran out before the refund: that part comes back already expired.
     const b = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const uid2 = await uidOf(b.h);
-    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid2, currency: "USD", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: new Date(Date.now() + 2000).toISOString(), idempotencyKey: idem() });
+    await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid2, currency: "EUR", amountMinor: 1000, reason: "Promo", kind: "promo", expiresAt: new Date(Date.now() + 2000).toISOString(), idempotencyKey: idem() });
     await topUp(b.h, 500);
     expect((await payWith(b.h, b.order.id, 1500)).statusCode).toBe(200);
     await new Promise((r) => setTimeout(r, 2500));
@@ -621,7 +621,7 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect((await payWith(p.h, p.order.id, 500)).statusCode).toBe(200);
     const n = await one<{ n: number }>(sql`select count(*)::int as n from audit_log where actor_id = ${uid} and action in ('wallet.topup_start','wallet.topup_capture','wallet.pay_order')`);
     expect(n.n).toBeGreaterThanOrEqual(3);
-    const bad = await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "USD", amountMinor: 100, reason: "x", kind: "care", orderId: p.order.id, careIssueId: "00000000-0000-4000-8000-000000000000", idempotencyKey: idem() });
+    const bad = await call("POST", "/v1/ops/wallet/credits", staffCookie, { userId: uid, currency: "EUR", amountMinor: 100, reason: "x", kind: "care", orderId: p.order.id, careIssueId: "00000000-0000-4000-8000-000000000000", idempotencyKey: idem() });
     expect(bad.statusCode).toBe(400);
   });
 });

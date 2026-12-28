@@ -7,7 +7,7 @@ import type { ActionResult } from "../../../components/action-form"
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim()
 const lines = (v: string) => v.split("\n").map((l) => l.trim()).filter(Boolean)
 
-/** "US USD 6500" per line. */
+/** "US EUR 6500" per line. */
 function parsePrices(raw: string) {
   return lines(raw).map((l) => {
     const [countryCode, currency, minor] = l.split(/\s+/)

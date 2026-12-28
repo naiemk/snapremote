@@ -97,8 +97,8 @@ describe.skipIf(!available)("crypto rail", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -214,12 +214,12 @@ describe.skipIf(!available)("crypto rail", () => {
   const one = async <T = Json>(q: ReturnType<typeof sql>) => (await db.execute(q)).rows[0] as T;
 
   /** Sum of all wallets in a currency must equal the ledger's 2000 (liability) balance. */
-  async function expectInvariant(currency = "USD") {
+  async function expectInvariant(currency = "EUR") {
     const w = await one<{ b: string }>(sql`select coalesce(sum(balance_minor), 0)::text as b from wallets where currency = ${currency}`);
     const l = await one<{ b: string }>(sql`select coalesce(sum(l.credit_minor - l.debit_minor), 0)::text as b from journal_lines l join ledger_accounts a on a.id = l.account_id where a.code = '2000' and l.currency = ${currency}`);
     expect(w.b).toBe(l.b);
   }
-  const walletOf = async (h: Record<string, string>, currency = "USD") => {
+  const walletOf = async (h: Record<string, string>, currency = "EUR") => {
     const r = await call("GET", "/v1/wallet", h);
     expect(r.statusCode).toBe(200);
     return (r.json().wallets as Json[]).find((x) => x.currency === currency) ?? { balanceMinor: 0, promoMinor: 0 };
@@ -377,7 +377,7 @@ describe.skipIf(!available)("crypto rail", () => {
 
   it("a crypto wallet top-up credits the wallet once and the simulate action works only on the fake provider", async () => {
     const buyer = await signIn(`cryt${++seq}@example.com`);
-    const s = await call("POST", "/v1/wallet/topups", buyer, { amountMinor: 5000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    const s = await call("POST", "/v1/wallet/topups", buyer, { amountMinor: 5000, currency: "EUR", rail: "crypto", idempotencyKey: idem() });
     expect(s.statusCode).toBe(200);
     expect(s.json().approvalUrl).toContain("/pay/crypto/");
     const pid = (s.json().approvalUrl as string).split("/").pop()!;
@@ -403,9 +403,9 @@ describe.skipIf(!available)("crypto rail", () => {
       };
       return new CryptoRail(p, { webhookSecret: FAKE_CHAIN_WEBHOOK_SECRET, fake: true });
     };
-    const req = { amount: { amountMinor: 5000n, currency: "USD" }, reference: "SR-X", requestId: `mm-${++seq}`, expiresAt: new Date(Date.now() + 3600_000) } as never;
+    const req = { amount: { amountMinor: 5000n, currency: "EUR" }, reference: "SR-X", requestId: `mm-${++seq}`, expiresAt: new Date(Date.now() + 3600_000) } as never;
     await expect(mk({ amountMinor: 1n }).createIntent(req)).rejects.toThrow();
-    await expect(mk({ currency: "EUR" }).createIntent(req)).rejects.toThrow();
+    await expect(mk({ currency: "USD" }).createIntent(req)).rejects.toThrow();
   });
 
   it("a webhook with a different currency is not applied", async () => {
@@ -413,7 +413,7 @@ describe.skipIf(!available)("crypto rail", () => {
     const inv = await invoiceOf(p.order.id);
     chain.payExact(inv.provider_id);
     const w = chain.webhookFor(inv.provider_id);
-    const body = JSON.stringify({ ...JSON.parse(w.body), id: `evt_cur_${++seq}`, currency: "EUR" });
+    const body = JSON.stringify({ ...JSON.parse(w.body), id: `evt_cur_${++seq}`, currency: "USD" });
     const r = await app.inject({ method: "POST", url: "/v1/webhooks/crypto", headers: { ...w.headers, "x-crypto-signature": signBody(FAKE_CHAIN_WEBHOOK_SECRET, body) }, payload: body });
     expect(r.statusCode).toBeLessThan(500);
     expect(await orderState(p.h, p.order.id)).not.toBe("paid");
@@ -475,7 +475,7 @@ describe.skipIf(!available)("crypto rail", () => {
       const pay = await call("POST", `/v1/orders/${p.order.id}/pay`, p.h, { rail: "crypto" });
       expect(pay.statusCode).toBeGreaterThanOrEqual(400);
       expect(pay.statusCode).toBeLessThan(500);
-      const top = await call("POST", "/v1/wallet/topups", buyer, { amountMinor: 5000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+      const top = await call("POST", "/v1/wallet/topups", buyer, { amountMinor: 5000, currency: "EUR", rail: "crypto", idempotencyKey: idem() });
       expect(top.statusCode).toBeGreaterThanOrEqual(400);
       expect(top.statusCode).toBeLessThan(500);
     } finally {
@@ -510,7 +510,7 @@ describe.skipIf(!available)("crypto rail", () => {
   it("a wallet part-payment expires the old crypto invoice; a new crypto intent covers the rest", async () => {
     const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const old = await invoiceOf(p.order.id);
-    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "EUR", rail: "crypto", idempotencyKey: idem() });
     expect(s.statusCode).toBe(200);
     const tpid = (s.json().approvalUrl as string).split("/").pop()!;
     chain.payExact(tpid);
@@ -548,7 +548,7 @@ describe.skipIf(!available)("crypto rail", () => {
     expect(await paymentCount(p.order.id)).toBe(0);
     expect((await walletOf(p.h)).balanceMinor).toBe(p.order.totalMinor);
     // The buyer's next top-up stays in the wallet: the old order never takes it, however often the invoice is polled.
-    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "EUR", rail: "crypto", idempotencyKey: idem() });
     const tpid = (s.json().approvalUrl as string).split("/").pop()!;
     chain.payExact(tpid);
     await cwebhook(tpid);
@@ -728,7 +728,7 @@ describe.skipIf(!available)("crypto rail", () => {
   it("a wallet part-payment cuts the old crypto invoice's expiry", async () => {
     const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const old = await invoiceOf(p.order.id);
-    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", rail: "crypto", idempotencyKey: idem() });
+    const s = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "EUR", rail: "crypto", idempotencyKey: idem() });
     const tpid = (s.json().approvalUrl as string).split("/").pop()!;
     chain.payExact(tpid);
     await cwebhook(tpid);

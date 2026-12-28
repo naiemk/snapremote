@@ -84,9 +84,9 @@ describe("fromDecimalString", () => {
 
 import { currencyForCountry } from "./index.js";
 describe("currencyForCountry", () => {
-  it("charges IR in EUR and everything else in USD", () => {
-    expect(currencyForCountry("IR")).toBe("EUR");
-    expect(currencyForCountry("US")).toBe("USD");
-    expect(currencyForCountry(null)).toBe("USD");
+  it("charges every country, and an unknown one, in EUR", () => {
+    for (const c of ["SE", "CA", "US", "AE", "TR", "IR"]) expect(currencyForCountry(c)).toBe("EUR");
+    expect(currencyForCountry(null)).toBe("EUR");
+    expect(currencyForCountry(undefined)).toBe("EUR");
   });
 });

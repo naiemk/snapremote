@@ -1099,7 +1099,7 @@
   "bo.pkg.size": "Boyut",
   "bo.pkg.tier": "Seviye",
   "bo.pkg.cadence": "Sıklık",
-  "bo.pkg.prices": "Fiyatlar, satır başına bir tane: ÜLKE PARA BİRİM (örn. US USD 6500)",
+  "bo.pkg.prices": "Fiyatlar, satır başına bir tane: ÜLKE PARA BİRİM (örn. US EUR 6500)",
   "bo.pkg.status": "Durum",
   "bo.pkg.publish": "Yayımla",
   "bo.pkg.unpublish": "Yayından kaldır",

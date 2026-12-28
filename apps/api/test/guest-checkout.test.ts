@@ -119,8 +119,8 @@ describe.skipIf(!available)("guest checkout", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: "roses", approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode: "US", available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: "SKU-roses", name: "roses", active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: "pl-roses", currency: "USD", countryCode: "US", version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: 2500n, currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: "pl-roses", currency: "EUR", countryCode: "US", version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: 2500n, currency: "EUR" });
     roses = v!.id;
     await db.update(countries).set({ enabled: true }).where(eq(countries.code, "SE"));
   }, 180_000);

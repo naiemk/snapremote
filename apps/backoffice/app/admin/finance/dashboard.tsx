@@ -90,7 +90,7 @@ function Skus({ rows, cur, t }: { rows: Sku[]; cur: string; t: T }) {
 export async function CfoDashboard({ q, t }: { q: DashQuery; t: T }) {
   const period = PERIODS.includes(q.period ?? "") ? q.period! : "mtd"
   const compare = COMPARES.includes(q.compare ?? "") ? q.compare! : "previous"
-  const currency = /^[A-Z]{3}$/.test(q.currency ?? "") ? q.currency! : "USD"
+  const currency = /^[A-Z]{3}$/.test(q.currency ?? "") ? q.currency! : "EUR"
   const p = new URLSearchParams({ period, compare, currency })
   if (period === "custom" && q.from && q.to) {
     p.set("from", q.from)
@@ -116,7 +116,7 @@ export async function CfoDashboard({ q, t }: { q: DashQuery; t: T }) {
           <select name="compare" defaultValue={compare} className={sel}>{COMPARES.map((x) => <option key={x} value={x}>{t(`bo.fin.dash.c.${x}`)}</option>)}</select>
         </label>
         <label className="text-sm">{t("bo.fin.dash.currency")}
-          <select name="currency" defaultValue={currency} className={sel} data-testid="dash-currency">{[...new Set(["USD", "EUR", currency])].map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          <select name="currency" defaultValue={currency} className={sel} data-testid="dash-currency">{[...new Set(["EUR", "USD", currency])].map((c) => <option key={c} value={c}>{c}</option>)}</select>
         </label>
         <button type="submit" className="min-h-11 rounded bg-brand-700 px-4 text-white">{t("bo.fin.daily.apply")}</button>
       </form>

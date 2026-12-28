@@ -95,8 +95,8 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -331,7 +331,7 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     const uid = (await call("GET", `/v1/ops/care/issues/${issue.id}`, ops)).json().userId as string;
     const c360 = await call("GET", `/v1/ops/customers/${uid}`, ops);
     expect(c360.statusCode).toBe(200);
-    expect(c360.json()).toMatchObject({ stats: { orderCount: 1, openIssues: 0, totals: [{ currency: "USD", orderCount: 1, lifetimeMinor: 14000, refundedMinor: 12000 }] }, issues: [{ id: issue.id }] });
+    expect(c360.json()).toMatchObject({ stats: { orderCount: 1, openIssues: 0, totals: [{ currency: "EUR", orderCount: 1, lifetimeMinor: 14000, refundedMinor: 12000 }] }, issues: [{ id: issue.id }] });
     const found = await call("GET", `/v1/ops/customers?q=${encodeURIComponent(c360.json().customer.email.slice(0, 8))}`, ops);
     expect(found.json().customers.map((x: Json) => x.id)).toContain(uid);
     // a no-action resolution takes no amount
@@ -344,7 +344,7 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
   const refundsOf = async (orderId: string) => (await db.execute(sql`select id, state, reason, idempotency_key, care_issue_id from refunds where order_id = ${orderId} order by created_at`)).rows as Json[];
 
   it("an ops-role staff user hits the cumulative per-order cap across issues; admin can go beyond; caps are per currency", async () => {
-    expect(careRefundCapMinor("USD")).toBe(10000);
+    expect(careRefundCapMinor("EUR")).toBe(10000);
     expect(careRefundCapMinor("SEK")).toBe(100000);
     expect(careRefundCapMinor("AED")).toBe(36500);
     expect(careRefundCapMinor("IRR")).toBe(100_000_000);

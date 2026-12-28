@@ -30,7 +30,7 @@ function Inner({ locale }: { locale: Locale }) {
     } catch { setErr(true) }
   }, [])
   useEffect(() => { void load() }, [load])
-  const currency = wallets?.[0]?.currency ?? "USD"
+  const currency = "EUR"
 
   async function topup() {
     setBusy(true); setErr(false)

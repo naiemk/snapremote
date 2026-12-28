@@ -264,7 +264,7 @@ async function rebaseEmptyCart(db: DbExec, cart: typeof carts.$inferSelect, coun
     const gone = await db.delete(cartDeliveries).where(and(inArray(cartDeliveries.id, ds.map((d) => d.id)), isNull(cartDeliveries.packagePlanId), sql`not exists (select 1 from ${cartItems} where ${cartItems.cartDeliveryId} = ${cartDeliveries.id})`)).returning({ id: cartDeliveries.id });
     if (gone.length !== ds.length) throw new ApiError(409, "country_mismatch", `Your basket changed while switching country. Try again`);
   }
-  // The basket is empty here, so its currency follows the new country (IR charges in EUR, everything else in USD).
+  // The basket is empty here, so its currency follows the new country (every country charges in EUR).
   const currency = currencyForCountry(country);
   await db.update(carts).set({ countryCode: country, currency }).where(eq(carts.id, cart.id));
   return { ...cart, countryCode: country, currency };

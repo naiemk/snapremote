@@ -135,7 +135,7 @@ Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 ch
 
 ## 5. Rules
 
-- Money is integer minor units (USD cents: 12.50 is `1250`), never decimals or floats. `currency` must match the price list or payment.
+- Money is integer minor units (EUR cents: 12.50 is `1250`), never decimals or floats. `currency` must match the price list or payment.
 - Retry writes only with the same `idempotencyKey`; a new key is a new action.
 - Human-only (cannot be done with a key): publish prices (unless the key holds `pricing:publish`), flip the live-mode gate, re-enable a country, card kill switch, payment rails per country, staff and roles, approve/reject proposals and manual entries, close periods, decide disputes, compliance review, privacy processing, alert rules. Prepare the work and hand the human the ids.
 - The English site must not imply Iran: do not put Iran, Persian or Iranian wording into EN content, descriptions or sample data. Sample data follows language (EN American, SV Swedish, FA Iranian).
@@ -198,7 +198,7 @@ Locales you leave out are kept. If two products share the name the call fails wi
 The shop reads published price lists only, and it uses ONE list per product: the best-ranked list (the country's own first, then global, newest first) that prices any active variant. There is no per-variant fallback, so a country list that lacks a variant hides it. Always start a draft as a copy of the live list.
 
 1. `list_price_lists` to find the live list id and its currency.
-2. `create_price_list` with `{ "name": "SE spring prices", "currency": "USD", "countryCode": "SE", "copyFromPriceListId": "<live id>" }`. The draft has every live price.
+2. `create_price_list` with `{ "name": "SE spring prices", "currency": "EUR", "countryCode": "SE", "copyFromPriceListId": "<live id>" }`. The draft has every live price.
 3. `set_prices_bulk` on the draft, dry run first:
 
 ```json
@@ -206,8 +206,8 @@ The shop reads published price lists only, and it uses ONE list per product: the
   "priceListId": "<draft id>",
   "dryRun": true,
   "items": [
-    { "sku": "RICE-5", "amountMinor": 4388, "currency": "USD" },
-    { "productSlug": "rice-irani", "variantLabel": "10 kg", "amountMinor": 8775, "currency": "USD" }
+    { "sku": "RICE-5", "amountMinor": 4388, "currency": "EUR" },
+    { "productSlug": "rice-irani", "variantLabel": "10 kg", "amountMinor": 8775, "currency": "EUR" }
   ]
 }
 ```
@@ -223,6 +223,6 @@ With `country` instead of `priceListId`, `target` decides: `"draft"` (the defaul
 
 ## Catalog money rules
 
-- Amounts are integers in minor units (USD cents): 12.50 USD is `1250`. Never send decimals.
+- Amounts are integers in minor units (EUR cents): 12.50 EUR is `1250`. Never send decimals.
 - `currency` must equal the price list's currency, otherwise the call fails with 422.
 - Bulk edits on a draft change nothing the shop reads until a human publishes it. Always dry-run first.

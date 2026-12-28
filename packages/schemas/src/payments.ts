@@ -111,7 +111,7 @@ export const accountStatementRoute = defineRoute({
   path: "/v1/ledger/accounts/:code/statement",
   input: z.object({
     code: z.string().regex(/^\d{4}$/),
-    currency: currencySchema.default("USD"),
+    currency: currencySchema.default("EUR"),
     from: iso.optional(),
     to: iso.optional(),
     limit: z.coerce.number().int().min(1).max(500).default(100),

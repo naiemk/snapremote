@@ -93,8 +93,8 @@ describe.skipIf(!available)("reviews and referrals", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -215,7 +215,7 @@ describe.skipIf(!available)("reviews and referrals", () => {
     expect((await adv("delivered")).statusCode).toBe(200);
   }
   const lines = () => [{ variantId: cheap, qty: 1 }];
-  const walletOf = async (email: string, cur = "USD") => {
+  const walletOf = async (email: string, cur = "EUR") => {
     const rows = await db.execute(sql`select w.balance_minor::text as b from wallets w join users u on u.id = w.user_id where lower(u.email) = ${email} and w.currency = ${cur}`);
     return rows.rows.length ? BigInt((rows.rows[0] as Json).b) : 0n;
   };
@@ -298,7 +298,7 @@ describe.skipIf(!available)("reviews and referrals", () => {
       const c2 = (await call("GET", "/v1/referral", a)).json();
       expect(c1.code).toMatch(/^[A-Z0-9]{8}$/);
       expect(c2.code).toBe(c1.code);
-      expect(c1.rewards.find((r: Json) => r.currency === "USD").amountMinor).toBeGreaterThan(0);
+      expect(c1.rewards.find((r: Json) => r.currency === "EUR").amountMinor).toBeGreaterThan(0);
 
       // self
       expect((await claim(a, c1.code)).json().code).toBe("self_referral");
@@ -338,10 +338,10 @@ describe.skipIf(!available)("reviews and referrals", () => {
       await deliver(did);
       expect(await walletOf(referrerEmail)).toBe(500n);
       const mine = (await call("GET", "/v1/referral", referrer)).json();
-      expect(mine).toMatchObject({ invited: 1, rewarded: 1, earned: [{ currency: "USD", amountMinor: 500 }] });
+      expect(mine).toMatchObject({ invited: 1, rewarded: 1, earned: [{ currency: "EUR", amountMinor: 500 }] });
 
       const [ref] = await db.select().from(referrals).where(eq(referrals.code, code));
-      expect(ref).toMatchObject({ state: "rewarded", rewardMinor: 500n, rewardCurrency: "USD", rewardOrderId: o1.order.id });
+      expect(ref).toMatchObject({ state: "rewarded", rewardMinor: 500n, rewardCurrency: "EUR", rewardOrderId: o1.order.id });
       const j = await db.execute(sql`select count(distinct e.id)::int as n, coalesce(sum(l.debit_minor),0)::text as d, coalesce(sum(l.credit_minor),0)::text as c from journal_entries e join journal_lines l on l.entry_id = e.id where e.posting_key = ${`wallet_tx:${ref!.rewardWalletTxId}:credit`}`);
       expect((j.rows[0] as Json)).toMatchObject({ n: 1, d: "500", c: "500" });
       const wtx = await db.execute(sql`select count(*)::int as n from wallet_transactions where posting_key = ${`referral:${ref!.id}`}`);
@@ -458,8 +458,8 @@ describe.skipIf(!available)("reviews and referrals", () => {
       const x = await pendingWithPaidFriend();
       await deliver(x.did);
       await db.transaction(async (tx) => {
-        await applyWalletMove(tx, { userId: x.ref.referrerId, currency: "USD", kind: "spend", amountMinor: -300n, postingKey: `rr-spend-${x.ref.id}` });
-        await applyWalletMove(tx, { userId: x.ref.referrerId, currency: "USD", kind: "topup", amountMinor: 1000n, postingKey: `rr-topup-${x.ref.id}` });
+        await applyWalletMove(tx, { userId: x.ref.referrerId, currency: "EUR", kind: "spend", amountMinor: -300n, postingKey: `rr-spend-${x.ref.id}` });
+        await applyWalletMove(tx, { userId: x.ref.referrerId, currency: "EUR", kind: "topup", amountMinor: 1000n, postingKey: `rr-topup-${x.ref.id}` });
       });
       expect(await walletOf(x.referrerEmail)).toBe(1200n);
       const writer = await tokenHeaders(["referrals:read", "referrals:write"]);
@@ -497,12 +497,12 @@ describe.skipIf(!available)("reviews and referrals", () => {
 
     it("closes the referral when the first paid order is in a currency with no reward", async () => {
       const x = await pendingWithPaidFriend();
-      const usd = REFERRAL_REWARD_MINOR.USD!;
-      delete REFERRAL_REWARD_MINOR.USD; // simulate a market with no configured reward
+      const usd = REFERRAL_REWARD_MINOR.EUR!;
+      delete REFERRAL_REWARD_MINOR.EUR; // simulate a market with no configured reward
       try {
         await db.transaction((tx) => rewardReferralOnDelivery(tx, x.o.order.id));
       } finally {
-        REFERRAL_REWARD_MINOR.USD = usd;
+        REFERRAL_REWARD_MINOR.EUR = usd;
       }
       expect((await db.select().from(referrals).where(eq(referrals.id, x.ref.id)))[0]!.state).toBe("void");
       expect(await walletOf(x.referrerEmail)).toBe(0n);

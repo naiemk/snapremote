@@ -60,7 +60,7 @@ Each country has an address schema: the fields, their order, which ones are requ
 
 - **PayPal (business account) is the checkout rail for v1** (D-27), behind the rail-agnostic payment interface; a second rail (card processor) stays ready in case the account is limited.
 - Build against the PayPal **sandbox** first. Live credentials are kept on the server, never in the repo or chat.
-- Prices are shown and charged in USD at launch.
+- Prices are shown and charged in EUR for every country (decision 2026-12-28). Each country has its own EUR price list: no FX conversion. USD stays supported for existing orders, ledger rows and wallets.
 - The checkout shows only what is real: no "Stripe-style encryption" text and no sample card brands. Payment terms are written out on the checkout and on a **Payment terms** page (D-28).
 - D-18 still holds: no real money until the pre-prod legal gate passes.
 

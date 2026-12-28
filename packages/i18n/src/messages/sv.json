@@ -1099,7 +1099,7 @@
   "bo.pkg.size": "Storlek",
   "bo.pkg.tier": "Nivå",
   "bo.pkg.cadence": "Intervall",
-  "bo.pkg.prices": "Priser, en per rad: LAND VALUTA MINOR (till exempel US USD 6500)",
+  "bo.pkg.prices": "Priser, en per rad: LAND VALUTA MINOR (till exempel US EUR 6500)",
   "bo.pkg.status": "Status",
   "bo.pkg.publish": "Publicera",
   "bo.pkg.unpublish": "Avpublicera",

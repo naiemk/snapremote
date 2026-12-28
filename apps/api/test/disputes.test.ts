@@ -73,7 +73,7 @@ describe.skipIf(!available)("disputes", () => {
   });
 
   async function paid(total: number) {
-    const [o] = await db.insert(orders).values({ ref: `SR-DP-${RUN}-${++seq}`, userId, currency: "USD", subtotalMinor: BigInt(total), totalMinor: BigInt(total) }).returning();
+    const [o] = await db.insert(orders).values({ ref: `SR-DP-${RUN}-${++seq}`, userId, currency: "EUR", subtotalMinor: BigInt(total), totalMinor: BigInt(total) }).returning();
     const { intent } = await createPaymentIntent(db, rails, { orderId: o!.id });
     return { order: o!, payment: (await capturePayment(db, rails, { intentId: intent.id })).payment! };
   }
@@ -83,7 +83,7 @@ describe.skipIf(!available)("disputes", () => {
     return t.token;
   }
   const hook = (body: Record<string, unknown>) =>
-    app.inject({ method: "POST", url: "/v1/webhooks/fake", headers: { "x-fake-signature": "fake-secret", "content-type": "application/json" }, payload: JSON.stringify({ currency: "USD", ...body }) });
+    app.inject({ method: "POST", url: "/v1/webhooks/fake", headers: { "x-fake-signature": "fake-secret", "content-type": "application/json" }, payload: JSON.stringify({ currency: "EUR", ...body }) });
   const entries = async (disputeId: string) =>
     (await db.execute(sql`select posting_key from journal_entries where posting_key like ${`dispute:${disputeId}:%`} order by posting_key`)).rows.map((r) => (r as { posting_key: string }).posting_key);
   const acct = async (code: string) => {
@@ -316,7 +316,7 @@ describe.skipIf(!available)("disputes", () => {
     await hook({ id: `evt-${noPay}`, type: "dispute_opened", disputeId: noPay, providerPaymentId: "unknown-pay", amountMinor: "700" });
     const [np] = await db.select().from(disputes).where(eq(disputes.providerDisputeId, noPay));
     expect(np!.flag).toBe("no_payment");
-    const cur = await openDispute(1_000, { currency: "EUR" });
+    const cur = await openDispute(1_000, { currency: "USD" });
     expect(cur.dispute.flag).toBe("currency_mismatch");
     const { payment } = await paid(1_000);
     const big = `D-${RUN}-big-${++seq}`;
@@ -332,7 +332,7 @@ describe.skipIf(!available)("disputes", () => {
   it("blocks refunds and wallet credits on the order while a dispute is open, lost or accepted, and allows them once won", async () => {
     const { order, payment, dispute, disputeId } = await openDispute(3_300);
     const refund = (key: string) => refundPayment(db, rails, { paymentId: payment.id, amountMinor: 100n, reason: "test", idempotencyKey: key });
-    const credit = (key: string) => issueWalletCredit(db, { userId, currency: "USD", amountMinor: 100n, reason: "test", kind: "care", idempotencyKey: key, orderId: order.id, actor: null });
+    const credit = (key: string) => issueWalletCredit(db, { userId, currency: "EUR", amountMinor: 100n, reason: "test", kind: "care", idempotencyKey: key, orderId: order.id, actor: null });
     await expect(refund(`rf-${RUN}-1`)).rejects.toMatchObject({ code: "dispute_blocks_refund" });
     await expect(credit(`cr-${RUN}-1`)).rejects.toMatchObject({ code: "dispute_blocks_refund" });
     await hook({ id: `evt-bl-${disputeId}`, type: "dispute_lost", disputeId, amountMinor: "3300" });
@@ -372,7 +372,7 @@ describe.skipIf(!available)("disputes", () => {
   it("the CFO dashboard counts open disputes", async () => {
     const { dispute } = await openDispute(1_300);
     const t = await token(["finance:read"]);
-    const res = await app.inject({ method: "GET", url: "/v1/finance/dashboard?period=today&compare=none&currency=USD", headers: bearer(t) });
+    const res = await app.inject({ method: "GET", url: "/v1/finance/dashboard?period=today&compare=none&currency=EUR", headers: bearer(t) });
     expect(res.statusCode).toBe(200);
     {
       const d = res.json();

@@ -53,7 +53,7 @@ describe.skipIf(!(container ?? externalUrl))("occasions and content pages", () =
     app = await buildApp({ db, logLevel: "silent", devMode: true, rateLimit: false });
     writer = await tokenHeaders(["content:read", "content:write", "catalog:read", "catalog:write", "pricing:propose", "pricing:publish"]);
     reader = await tokenHeaders(["content:read"]);
-    const pl = await call("POST", "/v1/admin/price-lists", { name: "USD", currency: "USD" });
+    const pl = await call("POST", "/v1/admin/price-lists", { name: "EUR", currency: "EUR" });
     const p = await call("POST", "/v1/admin/products", {
       slug: "dates",
       translations: [{ locale: "en", name: "Dates", approved: true }],

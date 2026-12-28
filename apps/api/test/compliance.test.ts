@@ -87,8 +87,8 @@ describe.skipIf(!available)("compliance", () => {
     await db.insert(productTranslations).values({ productId: p!.id, locale: "en", name: slug, approved: true });
     await db.insert(productCountries).values({ productId: p!.id, countryCode, available: true });
     const [v] = await db.insert(productVariants).values({ productId: p!.id, sku: `SKU-${slug}`, name: slug, active: true }).returning();
-    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "USD", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
-    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "USD" });
+    const [pl] = await db.insert(priceLists).values({ name: `pl-${slug}`, currency: "EUR", countryCode, version: 1, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(prices).values({ priceListId: pl!.id, variantId: v!.id, amountMinor: BigInt(amountMinor), currency: "EUR" });
     return v!.id;
   }
 
@@ -267,7 +267,7 @@ describe.skipIf(!available)("compliance", () => {
   });
 
   it("enforces the per-order and per-period limits", async () => {
-    expect((await setSettings({ perOrderMinor: { USD: 2000 } })).statusCode).toBe(200);
+    expect((await setSettings({ perOrderMinor: { EUR: 2000 } })).statusCode).toBe(200);
     const b = await buyerWithCart(lines());
     await fill(b.h, b.cartDeliveryId, lines());
     const q = await call("POST", "/v1/checkout/quote", b.h, {});
@@ -279,7 +279,7 @@ describe.skipIf(!available)("compliance", () => {
     await fill(first.h, first.cartDeliveryId, lines());
     const q1 = (await call("POST", "/v1/checkout/quote", first.h, {})).json();
     expect((await call("POST", "/v1/orders", first.h, { quoteId: q1.quoteId, idempotencyKey: idem() })).statusCode).toBe(200);
-    await setSettings({ perBuyerPeriodMinor: { USD: q1.totalMinor + Math.floor(q1.totalMinor / 2) } });
+    await setSettings({ perBuyerPeriodMinor: { EUR: q1.totalMinor + Math.floor(q1.totalMinor / 2) } });
     const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
     expect(add2.statusCode).toBe(200);
     await fill(first.h, add2.json().deliveries[0].id, lines());
@@ -461,7 +461,7 @@ describe.skipIf(!available)("compliance", () => {
     fake.failNext("createIntent");
     const first = await placeOrder(lines());
     expect(first.res.statusCode).not.toBe(200);
-    await setSettings({ perBuyerPeriodMinor: { USD: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
+    await setSettings({ perBuyerPeriodMinor: { EUR: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
     try {
       const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
       expect(add2.statusCode).toBe(200);
@@ -480,7 +480,7 @@ describe.skipIf(!available)("compliance", () => {
     expect(first.res.statusCode).not.toBe(200);
     const [mine] = await db.select({ id: orders.id }).from(orders).orderBy(desc(orders.createdAt)).limit(1);
     await db.execute(sql`update orders set state = 'awaiting_payment', created_at = now() - interval '2 days' where id = ${mine!.id}`);
-    await setSettings({ perBuyerPeriodMinor: { USD: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
+    await setSettings({ perBuyerPeriodMinor: { EUR: first.quote.totalMinor + Math.floor(first.quote.totalMinor / 2) } });
     try {
       const add2 = await call("POST", "/v1/cart/deliveries", first.h, { recipientId: first.rid, addressId: first.addrId, deliveryDate: futureDate(), windowId: usWindow });
       await fill(first.h, add2.json().deliveries[0].id, lines());
@@ -495,7 +495,7 @@ describe.skipIf(!available)("compliance", () => {
   it("a recipient's period check waits on that recipient's advisory lock", async () => {
     const b = await buyerWithCart(lines());
     await fill(b.h, b.cartDeliveryId, lines());
-    await setSettings({ perRecipientPeriodMinor: { USD: 100_000_000 } });
+    await setSettings({ perRecipientPeriodMinor: { EUR: 100_000_000 } });
     const holder = new pg.Client({ connectionString: dbUrl });
     await holder.connect();
     try {
@@ -566,7 +566,7 @@ describe.skipIf(!available)("compliance", () => {
     const p = await placeOrder(lines());
     expect(p.res.statusCode, p.res.body).toBe(200);
     const oid = p.res.json().order.id as string;
-    const t = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "USD", idempotencyKey: idem() });
+    const t = await call("POST", "/v1/wallet/topups", p.h, { amountMinor: 1000, currency: "EUR", idempotencyKey: idem() });
     expect(t.statusCode).toBe(200);
     const liveFake = Object.assign(new FakeRail({ webhookSecret: "fake-secret" }), { live: true });
     const app2 = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails: new Rails([liveFake], "fake") });

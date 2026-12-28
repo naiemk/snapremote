@@ -1099,7 +1099,7 @@
   "bo.pkg.size": "Size",
   "bo.pkg.tier": "Tier",
   "bo.pkg.cadence": "Cadence",
-  "bo.pkg.prices": "Prices, one per line: COUNTRY CURRENCY MINOR (for example US USD 6500)",
+  "bo.pkg.prices": "Prices, one per line: COUNTRY CURRENCY MINOR (for example US EUR 6500)",
   "bo.pkg.status": "Status",
   "bo.pkg.publish": "Publish",
   "bo.pkg.unpublish": "Unpublish",
