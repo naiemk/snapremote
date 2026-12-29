@@ -10,7 +10,7 @@ export default defineConfig({
   reporter: "list",
   workers: 2,
   webServer: [
-    { command: "pnpm --dir ../shop exec next start -p 3200", url: "http://localhost:3200/healthz", reuseExistingServer: true, timeout: 60_000, env: base },
-    { command: "pnpm --dir ../shop exec next start -p 3201", url: "http://localhost:3201/healthz", reuseExistingServer: true, timeout: 60_000, env: { ...base, WHATSAPP_NUMBER: "+46 70 123 45 67" } },
+    { command: "../shop/node_modules/.bin/next start ../shop -p 3200", url: "http://localhost:3200/healthz", reuseExistingServer: true, timeout: 60_000, env: base },
+    { command: "../shop/node_modules/.bin/next start ../shop -p 3201", url: "http://localhost:3201/healthz", reuseExistingServer: true, timeout: 60_000, env: { ...base, WHATSAPP_NUMBER: "+46 70 123 45 67" } },
   ],
 })

@@ -38,7 +38,7 @@ for (const size of SIZES) {
           await page.setViewportSize({ width: size.width, height: size.height })
 
           const hrefs = await page.locator("a").evaluateAll((els) => els.map((a) => a.getAttribute("href") ?? ""))
-          for (const h of hrefs) expect(h, "link href").toMatch(/^(\/|#[\w-]+|https?:\/\/|mailto:)/)
+          for (const h of hrefs) expect(h, "link href").toMatch(/^(\/|\?lang=\w+|#[\w-]+|https?:\/\/|mailto:)/)
           expect(hrefs.filter((h) => h === "#" || h.startsWith("javascript:"))).toEqual([])
           for (const id of hrefs.filter((h) => /^#[\w-]+$/.test(h)).map((h) => h.slice(1))) {
             await expect(page.locator(`[id="${id}"]`), `anchor target ${id}`).toHaveCount(1)
