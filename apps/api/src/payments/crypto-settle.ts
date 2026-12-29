@@ -224,7 +224,7 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
   emitPaidEvent(db, paidOut);
   if (orphan && rails) await refundOrphanCapture(db, rails, orphan).catch(() => undefined);
   const wp = walletPay as InvoiceRow | null;
-  if (wp) await payShortfall(db, wp).catch(() => undefined);
+  if (wp) emitPaidEvent(db, await payShortfall(db, wp).catch(() => null));
   return { result, orphan };
 }
 
@@ -233,7 +233,8 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
  * `crypto:<invoiceId>`, so retries (poll, webhook) never pay twice. The anomaly is cleared only once the payment exists;
  * until then it stays `shortfall_pending` and the alert engine raises it after an hour. Failures are swallowed for the retry.
  */
-async function payShortfall(db: Db, stale: InvoiceRow): Promise<void> {
+async function payShortfall(db: Db, stale: InvoiceRow): Promise<{ paidEvent?: CaptureOutcome["paidEvent"] } | null> {
+  let paid: { paidEvent?: CaptureOutcome["paidEvent"] } | null = null;
   // The invoice row lock spans the whole payment, so a webhook and a status-page resync never both run it.
   await db.transaction(async (tx) => {
     const [inv] = await tx.select().from(cryptoInvoices).where(eq(cryptoInvoices.id, stale.id)).for("update");
@@ -251,7 +252,7 @@ async function payShortfall(db: Db, stale: InvoiceRow): Promise<void> {
       const amountMinor = inv.amountMinor < due ? inv.amountMinor : due;
       try {
         // A nested transaction (savepoint): a refusal rolls back only the payment attempt.
-        await payOrderFromWallet(tx as unknown as Db, { userId: inv.userId, orderId: it.orderId, amountMinor, idempotencyKey: `crypto:${inv.id}` });
+        paid = await payOrderFromWallet(tx as unknown as Db, { userId: inv.userId, orderId: it.orderId, amountMinor, idempotencyKey: `crypto:${inv.id}` });
       } catch (e) {
         // A refusal (wallet short, order moved on) is final: never spend a later top-up on this old order. Anything else is retried.
         if (e instanceof ApiError) return resolveShortfall(tx, inv, true);
@@ -260,6 +261,7 @@ async function payShortfall(db: Db, stale: InvoiceRow): Promise<void> {
     }
     await resolveShortfall(tx, inv, false);
   });
+  return paid;
 }
 
 /**

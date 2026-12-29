@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, countries, createDb, deliveries, orderItems, orders, payments, productVariants, products, refunds, runMigrations, users } from "@snapremote/db";
+import { analyticsEvents, apiTokens, auditLog, countries, createDb, deliveries, orderItems, orders, payments, productVariants, products, refunds, runMigrations, users } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 import pg from "pg";
@@ -124,6 +124,27 @@ describe.skipIf(!available)("payments, refunds and ledger posting", () => {
     }
     expect(await entryCount()).toBe(before);
     expect(await db.select().from(payments).where(eq(payments.intentId, intent.id))).toHaveLength(1);
+  });
+
+  /** Paid events are fire-and-forget after commit: wait until the expected count shows (or settles at 0). */
+  async function paidEventCount(orderId: string, expected: number) {
+    let n = -1;
+    for (let i = 0; i < 40; i++) {
+      n = (await db.select().from(analyticsEvents).where(and(eq(analyticsEvents.name, "paid"), sql`${analyticsEvents.props}->>'orderId' = ${orderId}`))).length;
+      if (n >= expected) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    return (await db.select().from(analyticsEvents).where(and(eq(analyticsEvents.name, "paid"), sql`${analyticsEvents.props}->>'orderId' = ${orderId}`))).length;
+  }
+
+  it("a capture writes exactly one paid analytics row; replays and a webhook after the capture write none", async () => {
+    const { order, intent, payment } = await paid(4_500);
+    expect(await paidEventCount(order.id, 1)).toBe(1);
+    await capturePayment(db, rails, { intentId: intent.id });
+    const ev = { id: `evt-paidev-${RUN}`, type: "capture_completed", providerId: intent.providerId, providerPaymentId: payment.providerPaymentId, amountMinor: "4500", currency: "EUR" };
+    expect((await webhook(ev)).json().result).toBe("replayed");
+    expect(await paidEventCount(order.id, 2)).toBe(1);
   });
 
   it("a capture webhook alone (buyer closed the tab) records the payment once", async () => {

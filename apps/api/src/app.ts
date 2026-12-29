@@ -191,7 +191,7 @@ export async function buildApp({
       if (!limited) return;
       const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : req.url.startsWith("/v1/geo/") ? "geo" : req.url.startsWith("/v1/analytics") ? "analytics" : "product-requests";
       // The tracker batches every few seconds, so it gets the same per-minute budget as the analytics service itself.
-      if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, bucket === "analytics" ? 120 : CAP, WINDOW_MS))) {
+      if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, bucket === "analytics" ? 300 : CAP, WINDOW_MS))) {
         return reply.code(429).header("retry-after", String(WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
       }
     });

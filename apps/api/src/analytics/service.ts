@@ -20,7 +20,7 @@ import type { ClientInfo } from "../registry.js";
 export const SESSION_GAP_MS = 30 * 60_000;
 export const RETENTION_DAYS = 180;
 /** Batches per client IP per minute. Keyed on the IP alone: a rotating user agent must not buy more quota. */
-export const RATE_MAX = 120;
+export const RATE_MAX = 300;
 const RATE_WINDOW_MS = 60_000;
 
 /** Kept for call-site compatibility: the salt no longer derives from the auth secret. */
@@ -176,7 +176,7 @@ export async function recordServerEvent(
         const [placed] = await sp
           .select({ sessionId: analyticsEvents.sessionId, visitorHash: analyticsEvents.visitorHash, country: analyticsEvents.country, locale: analyticsEvents.locale, device: analyticsEvents.device })
           .from(analyticsEvents)
-          .where(and(eq(analyticsEvents.name, "order_placed"), eq(analyticsEvents.source, "server"), sql`${analyticsEvents.props}->>'orderId' = ${orderId}`))
+          .where(and(eq(analyticsEvents.path, "/server"), eq(analyticsEvents.type, "event"), eq(analyticsEvents.name, "order_placed"), eq(analyticsEvents.source, "server"), sql`${analyticsEvents.props}->>'orderId' = ${orderId}`))
           .orderBy(desc(analyticsEvents.createdAt))
           .limit(1);
         if (placed) {

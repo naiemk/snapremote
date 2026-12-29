@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  apiTokens, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
+  analyticsEvents, apiTokens, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
   productVariants, products, runMigrations,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
@@ -270,6 +270,18 @@ describe.skipIf(!available)("wallet and credits", () => {
     expect((await webhook(ev2)).json().result).toBe("captured");
     expect((await walletOf(h)).balanceMinor).toBe(5000);
     await expectInvariant();
+  });
+
+  it("wallet pay writes exactly one paid analytics row, after commit", async () => {
+    const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
+    await topUp(p.h, (p.order.totalMinor as number) + 100);
+    const key = idem();
+    expect((await payWith(p.h, p.order.id, undefined, key)).statusCode).toBe(200);
+    expect((await payWith(p.h, p.order.id, undefined, key)).json().replayed).toBe(true);
+    const count = async () => (await db.select().from(analyticsEvents).where(sql`${analyticsEvents.name} = 'paid' and ${analyticsEvents.props}->>'orderId' = ${p.order.id}`)).length;
+    for (let i = 0; i < 40 && (await count()) < 1; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await count()).toBe(1);
   });
 
   it("pays an order fully from the wallet, and partly with the remainder on another rail", async () => {

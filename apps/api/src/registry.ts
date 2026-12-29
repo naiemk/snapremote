@@ -49,8 +49,8 @@ export interface RouteCtx<I> {
   db: DbExec;
   /** Result of the route's `prepare` step (heavy work done before the transaction opened). */
   prepared: unknown;
-  /** Run after the transaction commits (e.g. removing files). Skipped when the handler or commit fails. */
-  afterCommit: (fn: () => Promise<void>) => void;
+  /** Run after the transaction commits (e.g. removing files); gets the root pool, never the transaction. Skipped when the handler or commit fails. */
+  afterCommit: (fn: (pool: Db) => Promise<void>) => void;
 }
 
 export interface AuditSpec<I, O> {
@@ -114,8 +114,8 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
   }
   const input = parsed.data;
   const prepared = impl.prepare ? await impl.prepare(input, env) : undefined;
-  const after: (() => Promise<void>)[] = [];
-  const afterCommit = (fn: () => Promise<void>) => void after.push(fn);
+  const after: ((pool: Db) => Promise<void>)[] = [];
+  const afterCommit = (fn: (pool: Db) => Promise<void>) => void after.push(fn);
   let output: unknown;
   try {
     output = await run(impl, env, input, prepared, afterCommit);
@@ -123,7 +123,7 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
     if (impl.discard) await impl.discard(prepared).catch((e: unknown) => console.error(`[registry] discard failed for ${impl.def.name}`, e));
     throw err;
   }
-  for (const fn of after) await fn().catch((e: unknown) => console.error(`[registry] afterCommit failed for ${impl.def.name}`, e));
+  for (const fn of after) await fn(env.db).catch((e: unknown) => console.error(`[registry] afterCommit failed for ${impl.def.name}`, e));
   return output;
 }
 

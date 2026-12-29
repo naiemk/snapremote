@@ -312,10 +312,19 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
  * Trusted `paid` funnel event, fire-and-forget on the pool AFTER the capture transaction committed (never inside it, so
  * analytics can neither slow nor roll back a capture). Errors are swallowed and logged.
  */
-export function emitPaidEvent(db: Db, out: Pick<CaptureOutcome, "paidEvent"> | null | undefined): void {
+export function emitPaidEvent(pool: Db, out: Pick<CaptureOutcome, "paidEvent"> | null | undefined): void {
   const ev = out?.paidEvent;
   if (!ev) return;
-  void recordServerEvent(db, { name: "paid", userId: ev.userId, props: ev.props }).catch((err) => console.error("analytics: paid event failed", err));
+  // Only the root pool: a transaction client may already be committed and back with another request. Drizzle transactions have rollback().
+  if ("rollback" in (pool as object)) {
+    console.error("analytics: emitPaidEvent called with a transaction; paid event dropped");
+    return;
+  }
+  try {
+    void recordServerEvent(pool, { name: "paid", userId: ev.userId, props: ev.props }).catch((err) => console.error("analytics: paid event failed", err));
+  } catch (err) {
+    console.error("analytics: paid event failed", err);
+  }
 }
 
 // ---- refunds ------------------------------------------------------------------------

@@ -80,13 +80,13 @@ describe.skipIf(!(container ?? externalUrl))("first-party analytics", () => {
     expect(await db.select().from(analyticsEvents)).toHaveLength(0);
   });
 
-  it("rate-limits per IP (120 a minute) even when the user agent rotates", async () => {
+  it("rate-limits per IP (300 a minute) even when the user agent rotates", async () => {
     let last = 0;
-    for (let i = 0; i < 125; i++) last = (await post([{ type: "pageview", path: "/rl" }], { ip: "203.0.113.50", ua: `Mozilla/5.0 Chrome/${i} RotatingUA` })).statusCode;
+    for (let i = 0; i < 305; i++) last = (await post([{ type: "pageview", path: "/rl" }], { ip: "203.0.113.50", ua: `Mozilla/5.0 Chrome/${i} RotatingUA` })).statusCode;
     expect(last).toBe(429);
     // Another IP is unaffected.
     expect((await post([{ type: "pageview", path: "/rl" }], { ip: "203.0.113.51" })).statusCode).toBe(200);
-  });
+  }, 60_000);
 
   it("refuses reserved event names and the /server path from the public endpoint", async () => {
     const o = { ip: "203.0.113.60" };
