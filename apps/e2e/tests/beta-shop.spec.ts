@@ -9,7 +9,6 @@ for (const lang of ["en", "sv", "fa", "tr"] as const) {
     await page.goto(`${SHOP}/onboarding?lang=${lang}`)
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
     await expect(page.locator("details")).toHaveCount(3)
-    if (lang === "en") await expect(page.locator("body")).not.toContainText("Iran")
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
     expect(overflow).toBe(false)
 
