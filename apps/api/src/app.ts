@@ -1,7 +1,7 @@
 import swagger from "@fastify/swagger";
 import { consumeWindow } from "./rate-limit.js";
 import { sql } from "drizzle-orm";
-import { healthRoute, problemSchema } from "@snapremote/schemas";
+import { REQUESTS_RATE_MAX, REQUESTS_RATE_WINDOW_MS, healthRoute, problemSchema } from "@snapremote/schemas";
 import type { Db } from "@snapremote/db";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import {
@@ -186,13 +186,23 @@ export async function buildApp({
     const CAP = 20;
     const WINDOW_MS = 60_000;
     app.addHook("onRequest", async (req, reply) => {
-      // Also anonymous "request a product" posts, so the staff queue cannot be flooded.
-      const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests")) || req.url.startsWith("/v1/geo/") || (req.method === "POST" && req.url.startsWith("/v1/analytics"));
+      const limited = req.url.startsWith("/v1/confirm") || req.url.startsWith("/v1/geo/") || (req.method === "POST" && req.url.startsWith("/v1/analytics"));
       if (!limited) return;
-      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : req.url.startsWith("/v1/geo/") ? "geo" : req.url.startsWith("/v1/analytics") ? "analytics" : "product-requests";
+      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : req.url.startsWith("/v1/geo/") ? "geo" : "analytics";
       // The tracker batches every few seconds, so it gets the same per-minute budget as the analytics service itself.
       if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, bucket === "analytics" ? 300 : CAP, WINDOW_MS))) {
         return reply.code(429).header("retry-after", String(WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
+      }
+    });
+  }
+
+  if (rateLimit) {
+    // Public "request a product" and contact forms: a small per-IP budget so the staff queue cannot be flooded.
+    app.addHook("onRequest", async (req, reply) => {
+      // The old /v1/catalog/product-requests path shares the bucket until it is removed.
+      if (req.method !== "POST" || !(req.url.startsWith("/v1/product-requests") || req.url.startsWith("/v1/contact") || req.url.startsWith("/v1/catalog/product-requests"))) return;
+      if (!(await consumeWindow(db, `ip:requests:${req.ip}`, REQUESTS_RATE_MAX, REQUESTS_RATE_WINDOW_MS))) {
+        return reply.code(429).header("retry-after", String(REQUESTS_RATE_WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many requests, try again later" });
       }
     });
   }

@@ -16,6 +16,7 @@ import { pollOpenInvoices } from "./payments/crypto-settle.js";
 import { sweepExpiredOrders } from "./orders/expiry.js";
 import { pruneRateLimitHits } from "./rate-limit.js";
 import { pruneAnalytics } from "./analytics/service.js";
+import { purgeRequestPii } from "./routes/requests.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
@@ -29,6 +30,7 @@ export const ORDER_EXPIRY_QUEUE = "order-expiry";
 export const RATE_LIMIT_PRUNE_QUEUE = "rate-limit-prune";
 export const ANALYTICS_RETENTION_QUEUE = "analytics-retention";
 export const GUEST_CLEANUP_QUEUE = "guest-cleanup";
+export const REQUESTS_PURGE_QUEUE = "product-requests-purge";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
 export interface WorkerDeps {
@@ -140,5 +142,12 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     if (n) log.info({ deleted: n }, "stale guest users deleted");
   });
   await boss.schedule(GUEST_CLEANUP_QUEUE, "23 3 * * *");
+  // Product-request and contact-form personal data is purged on a schedule (365 days identity, 180 days contact text).
+  await boss.createQueue(REQUESTS_PURGE_QUEUE);
+  await boss.work(REQUESTS_PURGE_QUEUE, async () => {
+    const n = await purgeRequestPii(db);
+    if (n) log.info({ purged: n }, "product request personal data purged");
+  });
+  await boss.schedule(REQUESTS_PURGE_QUEUE, "41 3 * * *");
   return boss;
 }

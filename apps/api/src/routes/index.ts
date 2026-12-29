@@ -40,6 +40,7 @@ import { finControlRouteImpls } from "./fincontrols.js";
 import { disputeRouteImpls } from "./disputes.js";
 import { complianceRouteImpls } from "./compliance.js";
 import { searchRoutes } from "./search.js";
+import { requestRouteImpls } from "./requests.js";
 import { vendorRouteImpls } from "./vendors.js";
 import { accountRoutes } from "./account.js";
 import { auditRoutes } from "./audit.js";
@@ -61,6 +62,7 @@ const toApiToken = (r: TokenRow): ApiToken => ({
 export const routeImpls: RouteImpl[] = [
   ...catalogRouteImpls,
   ...searchRoutes,
+  ...requestRouteImpls,
   ...vendorRouteImpls,
   implement(listCountriesRoute, {
     tags: ["countries"],

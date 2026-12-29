@@ -81,6 +81,8 @@ export interface RouteImpl<I = unknown, O = unknown> {
   audit?: AuditSpec<I, O>;
   /** Max request body in bytes (REST). Defaults to Fastify's 1 MB. */
   bodyLimit?: number;
+  /** Public route that still wants the caller's session when there is one (never fails on a bad or missing credential). */
+  optionalPrincipal?: boolean;
 }
 
 /** Binds a registry definition to its handler. Every non-GET route must declare how it is audited. */
@@ -90,6 +92,7 @@ export function implement<R extends RouteDef>(
     tags: string[];
     mcp?: boolean;
     bodyLimit?: number;
+    optionalPrincipal?: boolean;
     prepare?: (input: z.infer<R["input"]>, env: { db: Db; principal: Principal | null }) => Promise<unknown>;
     discard?: (prepared: unknown) => Promise<void>;
     /** A non-GET route that does not change state (e.g. a lookup that carries a secret in the body). */
@@ -98,8 +101,9 @@ export function implement<R extends RouteDef>(
     audit?: AuditSpec<z.infer<R["input"]>, z.input<R["output"]>>;
   },
 ): RouteImpl {
+  if (opts.optionalPrincipal && def.scope !== "public") throw new Error(`optionalPrincipal is only for public routes (${def.method} ${def.path})`);
   if (def.method !== "GET" && !opts.audit && !opts.readOnly) throw new Error(`Mutation ${def.method} ${def.path} must declare an audit spec`);
-  return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"], bodyLimit: opts.bodyLimit, prepare: opts.prepare as RouteImpl["prepare"], discard: opts.discard };
+  return { def, name: routeName(def), tags: opts.tags, mcp: opts.mcp ?? true, handler: opts.handler as RouteImpl["handler"], audit: opts.audit as RouteImpl["audit"], bodyLimit: opts.bodyLimit, optionalPrincipal: opts.optionalPrincipal, prepare: opts.prepare as RouteImpl["prepare"], discard: opts.discard };
 }
 
 /** The single execution path shared by REST and MCP: scope check, input validation, handler, audit. */
@@ -163,7 +167,11 @@ export function registerRestRoutes(app: FastifyInstance, impls: RouteImpl[], db:
       method: def.method,
       url: def.path,
       schema: { response: { 200: def.output }, tags: impl.tags, operationId: impl.name },
-      preHandler: requireScope(def.scope),
+      preHandler: impl.optionalPrincipal
+        ? async (req) => {
+            req.principal = await req.server.resolvePrincipal(req).catch(() => null);
+          }
+        : requireScope(def.scope),
       ...(impl.bodyLimit ? { bodyLimit: impl.bodyLimit } : {}),
       handler: async (req) => {
         const mutating = def.method !== "GET" && def.method !== "DELETE";

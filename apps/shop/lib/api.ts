@@ -36,12 +36,21 @@ export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryD
 
 export type SearchResult = { products: import("./catalog").CatalogProduct[]; total: number; suggestions: string[] }
 
+/** The form has one free-text contact box: an email goes to `email`, an E.164 number to `whatsapp`, anything else goes to `contact` (erased with the other contact fields). */
+function splitContact(b: { text: string; details?: string; contact?: string; country: string; locale: string }) {
+  const c = b.contact?.trim() ?? ""
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : undefined
+  const whatsapp = !email && /^\+[1-9]\d{6,14}$/.test(c.replace(/[\s-]/g, "")) ? c.replace(/[\s-]/g, "") : undefined
+  const contact = c && !email && !whatsapp ? c.slice(0, 200) : undefined
+  return { productName: b.text, details: b.details?.slice(0, 1000) || undefined, email, whatsapp, contact, country: b.country, locale: b.locale, source: "search" as const }
+}
+
 export const api = {
   searchProducts: (q: string, country: string, locale: string, limit = 24) =>
     call<SearchResult>("GET", `/v1/catalog/search?${new URLSearchParams({ q, country, locale, limit: String(limit) })}`),
   popularSearches: (country: string) => call<{ queries: string[] }>("GET", `/v1/catalog/search/popular?${new URLSearchParams({ country })}`),
   requestProduct: (b: { text: string; details?: string; contact?: string; country: string; locale: string }) =>
-    call<{ id: string; replayed: boolean }>("POST", "/v1/catalog/product-requests", { ...b, idempotencyKey: crypto.randomUUID() }),
+    call<{ id: string }>("POST", "/v1/product-requests", { ...splitContact(b), idempotencyKey: crypto.randomUUID() }),
   pushConfig: () => call<{ enabled: boolean; publicKey: string | null }>("GET", "/v1/notifications/push/config"),
   subscribePush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
     call<{ id: string; subscriptions: number }>("POST", "/v1/notifications/push/subscriptions", { ...sub, userAgent: navigator.userAgent.slice(0, 300), idempotencyKey: crypto.randomUUID() }),
