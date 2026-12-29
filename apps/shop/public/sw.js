@@ -1,4 +1,4 @@
-// SnapRemote service worker: Web Push only (no offline caching).
+// Khonevadeh service worker: Web Push only (no offline caching).
 self.addEventListener("install", () => self.skipWaiting())
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()))
 
@@ -6,7 +6,7 @@ self.addEventListener("push", (event) => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch { /* not JSON: show the generic title */ }
   event.waitUntil(
-    self.registration.showNotification(data.title || "SnapRemote", {
+    self.registration.showNotification(data.title || "Khonevadeh", {
       body: data.body || "",
       tag: data.tag,
       data: { url: data.url || "/orders" },

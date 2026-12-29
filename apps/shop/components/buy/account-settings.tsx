@@ -46,7 +46,7 @@ function Inner({ locale }: { locale: Locale }) {
       const data = await api.exportAccount()
       const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }))
       const a = document.createElement("a")
-      a.href = url; a.download = "snapremote-data.json"; a.click()
+      a.href = url; a.download = "khonevadeh-data.json"; a.click()
       URL.revokeObjectURL(url)
     } catch { setMsg({ ok: false, text: t("buy.acct.error") }) }
   }

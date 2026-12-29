@@ -1,7 +1,7 @@
 import { citiesFor, type DeliveryCountry } from "@snapremote/schemas";
 
 const UPSTREAM = "https://nominatim.openstreetmap.org/search";
-const USER_AGENT = "SnapRemote/1.0";
+const USER_AGENT = "Khonevadeh/1.0";
 /** Half-width of the search box around the city centre, in degrees (about 28 km N-S). */
 const BOX_DEG = 0.25;
 

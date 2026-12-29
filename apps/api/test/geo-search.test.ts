@@ -17,7 +17,7 @@ describe("geo searcher", () => {
     expect(url.searchParams.get("bounded")).toBe("1");
     expect(url.searchParams.get("countrycodes")).toBe("ir");
     expect(url.searchParams.get("viewbox")).toBeTruthy();
-    expect((init.headers as Record<string, string>)["user-agent"]).toBe("SnapRemote/1.0");
+    expect((init.headers as Record<string, string>)["user-agent"]).toBe("Khonevadeh/1.0");
   });
 
   it("returns null on no match, upstream error, thrown fetch and unknown city", async () => {

@@ -5,7 +5,7 @@ import { Toaster } from "@snapremote/ui"
 import { getLocale } from "../lib/locale"
 import "./globals.css"
 
-export const metadata: Metadata = { title: "SnapRemote back office", robots: { index: false } }
+export const metadata: Metadata = { title: "Khonevadeh back office", robots: { index: false } }
 export const viewport: Viewport = { width: "device-width", initialScale: 1 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {

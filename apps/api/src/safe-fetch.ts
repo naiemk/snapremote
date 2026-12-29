@@ -168,7 +168,7 @@ function getOnce(hop: Hop, signal: AbortSignal, maxBytes: number): Promise<{ sta
         signal,
         // Pinned: the socket connects to the address we vetted, no second DNS lookup.
         lookup: (_h: string, lopts: { all?: boolean }, cb: (...a: unknown[]) => void) => (lopts?.all ? cb(null, [{ address: ip, family: isIP(ip) }]) : cb(null, ip, isIP(ip))),
-        headers: { host: url.host, accept: "image/*,*/*;q=0.5", "user-agent": "SnapRemote-media-import", "accept-encoding": "identity" },
+        headers: { host: url.host, accept: "image/*,*/*;q=0.5", "user-agent": "Khonevadeh-media-import", "accept-encoding": "identity" },
       } as https.RequestOptions,
       (res) => {
         const status = res.statusCode ?? 0;

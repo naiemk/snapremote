@@ -82,7 +82,7 @@ export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): v
       req.log.info({ tokenId: principal.id }, "mcp url-key auth");
     }
 
-    const server = new Server({ name: "snapremote", version: "0.0.0" }, { capabilities: { tools: {} } });
+    const server = new Server({ name: "khonevadeh", version: "0.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolList(impls, principal) }));
     server.setRequestHandler(CallToolRequestSchema, async (call) => {
       const impl = impls.find((i) => i.name === call.params.name && toolVisible(i, principal));

@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useRef, useState } from "react"
+import { LogoMark } from "@snapremote/ui"
 
 export type NavItem = { href: string; label: string; track: string }
 type Props = {
@@ -89,7 +90,7 @@ export function LandingHeader({ brand, tag, homeHref, homeLabel, items, login, s
     <header className="lp-header">
       <div className="lp-wrap lp-nav">
         <a href={homeHref} className="lp-brand" aria-label={`${brand} - ${homeLabel}`} data-track="lp-brand">
-          <b aria-hidden="true">K</b>
+          <LogoMark size={42} className="lp-mark" />
           <span>
             {brand}
             <small>{tag}</small>

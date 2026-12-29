@@ -9,7 +9,7 @@ import { LANDING_HEADER } from "../lib/hosts"
 import { getLocale } from "../lib/locale"
 import "./globals.css"
 
-export const metadata: Metadata = { title: "SnapRemote" }
+export const metadata: Metadata = { title: { default: "Khonevadeh", template: "%s | Khonevadeh" }, applicationName: "Khonevadeh" }
 export const viewport: Viewport = { width: "device-width", initialScale: 1 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
