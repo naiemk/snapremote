@@ -1,6 +1,6 @@
 /**
- * Product requests and contact messages. This is the only place that knows the endpoints, so
- * adapting to the final API (feat/product-requests) is a one-line change per function below.
+ * Product requests and contact messages: the only place that knows the endpoints
+ * (create_product_request, create_contact_message).
  */
 export const REQUEST_SOURCES = ["landing", "search", "chatbot", "contact", "app"] as const
 export type RequestSource = (typeof REQUEST_SOURCES)[number]
@@ -47,6 +47,7 @@ async function post(path: string, body: unknown, idempotencyKey: string): Promis
   return (await res.json().catch(() => ({}))) as { id?: string }
 }
 
-// One-line adapters: change the path (or map the body) here after rebasing onto feat/product-requests.
-export const createProductRequest = (input: ProductRequestInput, key: string) => post("/v1/product-requests", input, key)
+// create_product_request takes quantity as free text (it may be "2 kg"), so the number is sent as a string.
+export const createProductRequest = ({ quantity, ...input }: ProductRequestInput, key: string) =>
+  post("/v1/product-requests", { ...input, ...(quantity != null ? { quantity: String(quantity) } : {}) }, key)
 export const createContactMessage = (input: ContactMessageInput, key: string) => post("/v1/contact", input, key)
