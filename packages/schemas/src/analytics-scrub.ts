@@ -18,13 +18,15 @@ export function scrubLabel(raw: string | null | undefined): string | undefined {
 }
 
 /** Path segments that carry a secret or a personal id: the value after them is replaced so it never reaches analytics. */
-const MASKED_PREFIXES = new Set(["t", "confirm", "claim", "orders"]);
+const MASKED_PREFIXES = new Set(["t", "confirm", "claim", "orders", "recipients"]);
 
 /** A URL or path -> a bare path: no origin, query or hash; secret-bearing segments masked; digit runs of 6+ masked. */
 export function safePath(raw: string): string {
   let p = raw;
   const q = p.search(/[?#]/);
   if (q >= 0) p = p.slice(0, q);
+  // mailto:, tel: and friends carry an address or number: never keep them.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(p) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(p)) return "/:external";
   p = p.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "");
   if (!p.startsWith("/")) p = `/${p}`;
   const segs = p.split("/");

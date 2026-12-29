@@ -140,6 +140,8 @@ export interface CaptureOutcome {
   orphan?: boolean;
   /** With `orphan`: how much to refund (the whole capture, or only what exceeds the order total). */
   orphanRefundMinor?: bigint;
+  /** Set when this capture moved the order to paid: the caller emits it AFTER its transaction commits (emitPaidEvent). */
+  paidEvent?: { orderId: string; userId: string | null; props: Record<string, string | number | boolean> };
 }
 
 /** Captures an approved intent. Idempotent: a second call (or a webhook) for the same capture changes nothing. */
@@ -169,6 +171,7 @@ export async function capturePayment(db: Db, rails: Rails, args: { intentId: str
   const out = await db.transaction((tx) =>
     recordCapture(tx, { rail: intent.rail, intentId: intent.id, providerPaymentId: res.providerPaymentId, amount: res.amount, fee: res.fee, raw: res.raw }),
   );
+  emitPaidEvent(db, out);
   await refundOrphanCapture(db, rails, out);
   return out;
 }
@@ -283,6 +286,7 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
     data: { paymentId: payment.id, intentState, amountMinor: a.amount.amountMinor.toString(), currency: a.amount.currency },
   });
 
+  let paidEvent: CaptureOutcome["paidEvent"];
   if (toState === "paid" && order!.state !== "paid") {
     await releaseToFulfilment(tx, order!.id);
     // A mail problem must never undo a capture: run it in a savepoint and only log a failure.
@@ -291,8 +295,7 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
     } catch (err) {
       console.error("order paid notification failed", order!.id, err);
     }
-    // Trusted funnel event (savepoint inside; never fails the capture).
-    await recordServerEvent(tx, { name: "paid", userId: order!.userId, props: { orderId: order!.id, rail: a.rail, currency: a.amount.currency, amountMinor: Number(a.amount.amountMinor) } });
+    paidEvent = { orderId: order!.id, userId: order!.userId, props: { orderId: order!.id, rail: a.rail, currency: a.amount.currency, amountMinor: Number(a.amount.amountMinor) } };
   }
   await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount, rail: a.rail }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });
@@ -300,9 +303,19 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
   if (excess > 0n) {
     // Never silently keep it: flag it for finance and let the caller refund the excess once this transaction commits.
     await recordAudit(tx, { actor: null, action: "payment.orphan_capture", entityType: "payment", entityId: payment.id, after: { orderId: order!.id, orderState: order!.state, intentId: intent.id, amountMinor: a.amount.amountMinor.toString(), refundMinor: excess.toString() } });
-    return { payment, pending: false, replayed: false, orphan: true, orphanRefundMinor: excess };
+    return { payment, pending: false, replayed: false, orphan: true, orphanRefundMinor: excess, paidEvent };
   }
-  return { payment, pending: false, replayed: false };
+  return { payment, pending: false, replayed: false, paidEvent };
+}
+
+/**
+ * Trusted `paid` funnel event, fire-and-forget on the pool AFTER the capture transaction committed (never inside it, so
+ * analytics can neither slow nor roll back a capture). Errors are swallowed and logged.
+ */
+export function emitPaidEvent(db: Db, out: Pick<CaptureOutcome, "paidEvent"> | null | undefined): void {
+  const ev = out?.paidEvent;
+  if (!ev) return;
+  void recordServerEvent(db, { name: "paid", userId: ev.userId, props: ev.props }).catch((err) => console.error("analytics: paid event failed", err));
 }
 
 // ---- refunds ------------------------------------------------------------------------
@@ -849,6 +862,7 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
       return flag(db, log, rail, ev, "unknown payment intent", { providerId: ev.providerId, providerPaymentId: ev.providerPaymentId });
     }
     let orphanOut: CaptureOutcome | null = null;
+    let paidOut: CaptureOutcome | null = null;
     const res = await db.transaction(async (tx): Promise<WebhookResult> => {
       const [order] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, intent.orderId)).limit(1);
       const [already] = await tx.select({ id: payments.id }).from(payments).where(and(eq(payments.rail, rail), eq(payments.providerPaymentId, ev.providerPaymentId))).limit(1);
@@ -858,8 +872,10 @@ export async function handleWebhookEvent(db: Db, rail: RailName, ev: WebhookEven
       }
       const out = await recordCapture(tx, { rail, intentId: intent.id, providerPaymentId: ev.providerPaymentId, amount: ev.amount, fee: ev.fee, raw: ev.raw });
       if (out.orphan) orphanOut = out;
+      paidOut = out;
       return out.replayed ? "replayed" : "captured";
     });
+    emitPaidEvent(db, paidOut);
     // Auto-refund after commit; if it fails the reconcile cron (reconcileOrphanCaptures) retries it.
     if (orphanOut && rails) {
       try {

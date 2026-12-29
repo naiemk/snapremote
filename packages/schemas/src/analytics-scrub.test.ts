@@ -27,6 +27,11 @@ describe("safePath", () => {
     expect(safePath("/confirm/secret")).toBe("/confirm/:id");
     expect(safePath("/orders/6f1c9d0a-1111-2222-3333-444455556666/report")).toBe("/orders/:id/report");
   });
+  it("masks recipient ids and non-http schemes", () => {
+    expect(safePath("/account/recipients/6f1c9d0a-1111-2222-3333-444455556666/edit")).toBe("/account/recipients/:id/edit");
+    expect(safePath("mailto:ali@example.com")).toBe("/:external");
+    expect(safePath("tel:+46701234567")).toBe("/:external");
+  });
   it("keeps catalogue slugs and the root", () => {
     expect(safePath("/p/red-roses")).toBe("/p/red-roses");
     expect(safePath("")).toBe("/");

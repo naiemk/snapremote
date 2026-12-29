@@ -11,7 +11,7 @@ import { creditTopup } from "../wallet/topup.js";
 import type { ProviderInvoice } from "./crypto-client.js";
 import { CryptoRail } from "./crypto.js";
 import type { Rails } from "./rails.js";
-import { netPaidMinor, refundOrphanCapture, recordCapture, type CaptureOutcome, type Tx } from "./service.js";
+import { emitPaidEvent, netPaidMinor, refundOrphanCapture, recordCapture, type CaptureOutcome, type Tx } from "./service.js";
 
 export type InvoiceRow = typeof cryptoInvoices.$inferSelect;
 export type SettleResult = "captured" | "credited" | "replayed" | "expired" | "unknown" | "currency_mismatch";
@@ -80,6 +80,7 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
   // Replays are harmless: every observation carries CUMULATIVE totals, and only the difference to `credited_minor` is booked.
   let orphan: CaptureOutcome | null = null;
   let walletPay: InvoiceRow | null = null;
+  let paidOut: CaptureOutcome | null = null;
   const result = await db.transaction(async (tx): Promise<SettleResult> => {
     const [inv] = await tx.select().from(cryptoInvoices).where(eq(cryptoInvoices.providerId, obs.providerId)).for("update");
     if (!inv) return "unknown";
@@ -184,6 +185,7 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
         raw: { providerId: inv.providerId, receivedMinor: o.receivedMinor.toString(), asset: inv.asset, network: inv.network },
       });
       if (out.orphan) orphan = out;
+      paidOut = out;
       const excess = o.receivedMinor - inv.amountMinor;
       if (excess > 0n) {
         // Posting key uses credited_minor (0 here), so the excess books once even if this is replayed.
@@ -219,6 +221,7 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
     return "credited";
   }
   // Auto-refund (to the wallet) after commit when the order could not take the capture; the reconciler retries failures.
+  emitPaidEvent(db, paidOut);
   if (orphan && rails) await refundOrphanCapture(db, rails, orphan).catch(() => undefined);
   const wp = walletPay as InvoiceRow | null;
   if (wp) await payShortfall(db, wp).catch(() => undefined);

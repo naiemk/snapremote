@@ -738,6 +738,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'client'"
+        },
         "type": {
           "name": "type",
           "type": "text",
@@ -931,6 +938,10 @@
         "analytics_events_device_chk": {
           "name": "analytics_events_device_chk",
           "value": "\"analytics_events\".\"device\" in ('mobile','tablet','desktop')"
+        },
+        "analytics_events_source_chk": {
+          "name": "analytics_events_source_chk",
+          "value": "\"analytics_events\".\"source\" in ('client','server')"
         }
       },
       "isRLSEnabled": false

@@ -4,6 +4,7 @@ CREATE TABLE "analytics_events" (
 	"visitor_hash" text NOT NULL,
 	"session_id" text NOT NULL,
 	"user_id" uuid,
+	"source" text DEFAULT 'client' NOT NULL,
 	"type" text NOT NULL,
 	"name" text,
 	"path" text NOT NULL,
@@ -18,7 +19,8 @@ CREATE TABLE "analytics_events" (
 	"vw" integer,
 	"props" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	CONSTRAINT "analytics_events_type_chk" CHECK ("analytics_events"."type" in ('pageview','click','event')),
-	CONSTRAINT "analytics_events_device_chk" CHECK ("analytics_events"."device" in ('mobile','tablet','desktop'))
+	CONSTRAINT "analytics_events_device_chk" CHECK ("analytics_events"."device" in ('mobile','tablet','desktop')),
+	CONSTRAINT "analytics_events_source_chk" CHECK ("analytics_events"."source" in ('client','server'))
 );
 --> statement-breakpoint
 CREATE INDEX "analytics_events_created_idx" ON "analytics_events" USING btree ("created_at");--> statement-breakpoint

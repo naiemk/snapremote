@@ -1995,6 +1995,8 @@ export const analyticsEvents = pgTable(
     visitorHash: text("visitor_hash").notNull(),
     sessionId: text("session_id").notNull(),
     userId: uuid("user_id"),
+    /** 'client' = the browser tracker; 'server' = trusted funnel events written by the API (order_placed, paid). */
+    source: text("source").notNull().default("client"),
     type: text("type").notNull(),
     name: text("name"),
     path: text("path").notNull(),
@@ -2017,5 +2019,6 @@ export const analyticsEvents = pgTable(
     index("analytics_events_user_created_idx").on(t.userId, t.createdAt),
     check("analytics_events_type_chk", sql`${t.type} in ('pageview','click','event')`),
     check("analytics_events_device_chk", sql`${t.device} in ('mobile','tablet','desktop')`),
+    check("analytics_events_source_chk", sql`${t.source} in ('client','server')`),
   ],
 );

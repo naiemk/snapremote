@@ -1,4 +1,4 @@
-import { createHmac, createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { analyticsEvents, type Db } from "@snapremote/db";
 import { safePath, scrubLabel, type AnalyticsEventIn } from "@snapremote/schemas";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
@@ -9,8 +9,9 @@ import type { ClientInfo } from "../registry.js";
 /*
  * First-party, cookieless analytics. Privacy design:
  *  - No cookie, no localStorage id. The IP and user agent are only ever inputs to a hash; neither is stored.
- *  - visitor_hash = sha256(daily salt | ip | ua | host). The salt is HMAC(auth secret, "analytics-salt:" + UTC date), so it
- *    changes every UTC day and yesterday's hash cannot be linked to today's.
+ *  - visitor_hash = sha256(daily salt | ip | ua | host). The salt is 32 random bytes generated per UTC day and held only in
+ *    memory (the previous day's is discarded), so yesterday's hash cannot be linked to today's, even with the auth secret.
+ *    A restart mid-day generates a fresh salt: visitors of that day may be counted twice and their session splits. Accepted.
  *  - session_id is derived on the server: the same visitor_hash with a gap under 30 minutes continues the session, else a
  *    fresh random id starts one (no client-side id at all, so no browser storage is touched).
  *  - Labels are scrubbed of emails, phone numbers and digit runs of 6+; input values are never recorded.
@@ -18,17 +19,36 @@ import type { ClientInfo } from "../registry.js";
  */
 export const SESSION_GAP_MS = 30 * 60_000;
 export const RETENTION_DAYS = 180;
-const RATE_MAX = 60;
+/** Batches per client IP per minute. Keyed on the IP alone: a rotating user agent must not buy more quota. */
+export const RATE_MAX = 120;
 const RATE_WINDOW_MS = 60_000;
 
-let secret = "dev-analytics-secret";
-export function configureAnalytics(authSecret: string): void {
-  secret = authSecret;
-}
+/** Kept for call-site compatibility: the salt no longer derives from the auth secret. */
+export function configureAnalytics(_authSecret: string): void {}
 
 const utcDay = (d: Date) => d.toISOString().slice(0, 10);
+let saltDay = "";
+let saltValue = "";
 function saltFor(day: string): string {
-  return createHmac("sha256", secret).update(`analytics-salt:${day}`).digest("hex");
+  if (day !== saltDay) {
+    saltDay = day;
+    saltValue = randomBytes(32).toString("hex");
+  }
+  return saltValue;
+}
+
+/** Cheap in-process per-IP token bucket in front of the Postgres window (sheds floods without a DB round trip). */
+const buckets = new Map<string, { tokens: number; at: number }>();
+export function takeToken(ip: string, now = Date.now()): boolean {
+  const b = buckets.get(ip) ?? { tokens: RATE_MAX, at: now };
+  b.tokens = Math.min(RATE_MAX, b.tokens + ((now - b.at) / RATE_WINDOW_MS) * RATE_MAX);
+  b.at = now;
+  const ok = b.tokens >= 1;
+  if (ok) b.tokens -= 1;
+  buckets.delete(ip);
+  buckets.set(ip, b);
+  if (buckets.size > 10_000) for (const k of buckets.keys()) { buckets.delete(k); if (buckets.size <= 8_000) break; }
+  return ok;
 }
 
 export function visitorHashOf(client: Pick<ClientInfo, "ip" | "userAgent" | "host">, now = new Date()): string {
@@ -74,14 +94,16 @@ function sanitizeProps(p: Record<string, string | number | boolean> | undefined)
   return out;
 }
 
-function toRow(e: AnalyticsEventIn, base: { visitorHash: string; sessionId: string; userId: string | null; device: "mobile" | "tablet" | "desktop" }): Row {
+function toRow(e: AnalyticsEventIn, base: { visitorHash: string; sessionId: string; device: "mobile" | "tablet" | "desktop" }): Row {
   const el = e.type === "click" ? e.element : undefined;
   const isField = el?.tag ? FIELD_TAGS.has(el.tag.toLowerCase()) : false;
+  const track = cleanToken(el?.track, 64);
+  // A label is only kept for elements the site marked with data-track; free text could be a name or an address.
   const element = el
     ? {
-        ...(el.label && !isField ? { label: scrubLabel(el.label) } : {}),
+        ...(el.label && !isField && track ? { label: scrubLabel(el.label) } : {}),
         ...(cleanToken(el.tag, 16) ? { tag: cleanToken(el.tag, 16)!.toLowerCase() } : {}),
-        ...(cleanToken(el.track, 64) ? { track: cleanToken(el.track, 64) } : {}),
+        ...(track ? { track } : {}),
         ...(el.href ? { href: safePath(el.href) } : {}),
       }
     : null;
@@ -119,13 +141,12 @@ export async function ingestEvents(db: Db, client: ClientInfo, events: Analytics
   if (isBot(client.userAgent)) return { accepted: 0, dropped: events.length };
   const now = new Date();
   const hash = visitorHashOf(client, now);
-  if (!(await consumeWindow(db, `analytics:${hash}`, RATE_MAX, RATE_WINDOW_MS))) throw new ApiError(429, "rate_limited", "Too many analytics batches");
-  const userId = await client.resolveUserId().catch(() => null);
+  if (!takeToken(client.ip, now.getTime()) || !(await consumeWindow(db, `analytics:ip:${client.ip}`, RATE_MAX, RATE_WINDOW_MS))) throw new ApiError(429, "rate_limited", "Too many analytics batches");
   const ua = client.userAgent ?? "";
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`analytics:${hash}`}, 1))`);
     const sessionId = await sessionFor(tx, hash, now);
-    await tx.insert(analyticsEvents).values(events.map((e) => toRow(e, { visitorHash: hash, sessionId, userId, device: deviceOf(ua, e.vw) })));
+    await tx.insert(analyticsEvents).values(events.map((e) => toRow(e, { visitorHash: hash, sessionId, device: deviceOf(ua, e.vw) })));
   });
   return { accepted: events.length, dropped: 0 };
 }
@@ -145,22 +166,23 @@ export async function recordServerEvent(
       let visitorHash = "server";
       let sessionId: string | undefined;
       let ctx: { country: string | null; locale: string | null; device: string } | undefined;
+      const orderId = e.props?.orderId;
       if (e.client && !isBot(e.client.userAgent)) {
         visitorHash = visitorHashOf(e.client, now);
         sessionId = await sessionFor(sp, visitorHash, now);
         ctx = { country: null, locale: null, device: deviceOf(e.client.userAgent ?? "") };
-      }
-      if (e.userId) {
-        const [last] = await sp
+      } else if (typeof orderId === "string") {
+        // No request of our own (a webhook or a capture): join the buyer's session through the order_placed row.
+        const [placed] = await sp
           .select({ sessionId: analyticsEvents.sessionId, visitorHash: analyticsEvents.visitorHash, country: analyticsEvents.country, locale: analyticsEvents.locale, device: analyticsEvents.device })
           .from(analyticsEvents)
-          .where(and(eq(analyticsEvents.userId, e.userId), gt(analyticsEvents.createdAt, new Date(now.getTime() - 24 * 3600_000))))
+          .where(and(eq(analyticsEvents.name, "order_placed"), eq(analyticsEvents.source, "server"), sql`${analyticsEvents.props}->>'orderId' = ${orderId}`))
           .orderBy(desc(analyticsEvents.createdAt))
           .limit(1);
-        if (last && !sessionId) {
-          sessionId = last.sessionId;
-          visitorHash = last.visitorHash;
-          ctx = last;
+        if (placed) {
+          sessionId = placed.sessionId;
+          visitorHash = placed.visitorHash;
+          ctx = placed;
         }
       }
       // Country and locale come from the latest event of the chosen session when we only know the session.
@@ -177,6 +199,7 @@ export async function recordServerEvent(
         visitorHash,
         sessionId: sessionId ?? `server:${randomUUID()}`,
         userId: e.userId,
+        source: "server",
         type: "event",
         name: e.name,
         path: "/server",

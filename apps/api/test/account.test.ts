@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
-  accountDeletionRequests, auditLog, referrals, cartDeliveries, cartItems, carts, checkoutQuotes, fulfillmentAttempts, proofsOfDelivery, careIssues, careMessages, createDb, cryptoInvoices, deliveries, disputes, notificationsOutbox,
+  accountDeletionRequests, analyticsEvents, auditLog, referrals, cartDeliveries, cartItems, carts, checkoutQuotes, fulfillmentAttempts, proofsOfDelivery, careIssues, careMessages, createDb, cryptoInvoices, deliveries, disputes, notificationsOutbox,
   orders, paymentIntents, payments, recipients, addresses, reviews, sessions, users, walletTopups, wallets, runMigrations, verifications,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
@@ -176,6 +176,7 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     expect(ad.statusCode).toBe(200);
     const [ord] = await db.insert(orders).values({ ref: `SR-E-${RUN}${seq}`, userId: b.id, state: "completed", currency: "USD", subtotalMinor: 100n, deliveryFeeMinor: 0n, discountMinor: 0n, totalMinor: 100n }).returning();
     const [w] = await db.insert(wallets).values({ userId: b.id, currency: "USD", balanceMinor: 0n }).returning();
+    const [ae] = await db.insert(analyticsEvents).values({ visitorHash: "v", sessionId: "s-erase", userId: b.id, source: "server", type: "event", name: "order_placed", path: "/server", device: "desktop" }).returning();
 
     const req = (await call("POST", "/v1/account/deletion-request", b.h, { confirmEmail: b.email })).json() as Json;
     expect((await call("GET", "/v1/admin/account-deletions?status=pending", {})).statusCode).toBe(401);
@@ -192,6 +193,7 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     expect(u!.email).toBe(`deleted-${b.id}@anonymised.invalid`);
     expect(u!.anonymisedAt).not.toBeNull();
     expect(u!.archivedAt).not.toBeNull();
+    expect((await db.select().from(analyticsEvents).where(eq(analyticsEvents.id, ae!.id)))[0]!.userId).toBeNull();
     const [r] = await db.select().from(recipients).where(eq(recipients.id, rid));
     expect(r).toMatchObject({ name: "[erased]", phone: null });
     const [a] = await db.select().from(addresses).where(eq(addresses.recipientId, rid));

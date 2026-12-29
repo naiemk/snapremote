@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { pruneAnalytics } from "../src/analytics/service.js";
+import { ingestEvents, pruneAnalytics, recordServerEvent, visitorHashOf } from "../src/analytics/service.js";
 import { generateToken } from "../src/auth/tokens.js";
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -80,11 +80,35 @@ describe.skipIf(!(container ?? externalUrl))("first-party analytics", () => {
     expect(await db.select().from(analyticsEvents)).toHaveLength(0);
   });
 
-  it("rate-limits a visitor to 60 requests a minute", async () => {
-    const o = { ip: "203.0.113.50" };
+  it("rate-limits per IP (120 a minute) even when the user agent rotates", async () => {
     let last = 0;
-    for (let i = 0; i < 61; i++) last = (await post([{ type: "pageview", path: "/rl" }], o)).statusCode;
+    for (let i = 0; i < 125; i++) last = (await post([{ type: "pageview", path: "/rl" }], { ip: "203.0.113.50", ua: `Mozilla/5.0 Chrome/${i} RotatingUA` })).statusCode;
     expect(last).toBe(429);
+    // Another IP is unaffected.
+    expect((await post([{ type: "pageview", path: "/rl" }], { ip: "203.0.113.51" })).statusCode).toBe(200);
+  });
+
+  it("refuses reserved event names and the /server path from the public endpoint", async () => {
+    const o = { ip: "203.0.113.60" };
+    expect((await post([{ type: "event", name: "paid", path: "/" }], o)).statusCode).toBe(400);
+    expect((await post([{ type: "event", name: "order_placed", path: "/" }], o)).statusCode).toBe(400);
+    expect((await post([{ type: "event", name: "add_to_cart", path: "/server" }], o)).statusCode).toBe(400);
+    expect((await post([{ type: "event", name: "add_to_cart", path: "/p/rose" }], o)).statusCode).toBe(200);
+  });
+
+  it("never stores a user id on client events, and drops labels without a track id", async () => {
+    await clear();
+    await post(
+      [
+        { type: "click", path: "/checkout", element: { label: "Ali Rezaei, 12 Main St", tag: "button" } },
+        { type: "click", path: "/checkout", element: { label: "Pay now", tag: "button", track: "pay" } },
+      ],
+      { ip: "198.51.100.95" },
+    );
+    const rows = await db.select().from(analyticsEvents);
+    expect(rows.every((r) => r.userId === null && r.source === "client")).toBe(true);
+    expect(JSON.stringify(rows)).not.toMatch(/Rezaei|Main St/);
+    expect(rows.map((r) => (r.element as { label?: string }).label)).toEqual([undefined, "Pay now"]);
   });
 
   it("never stores the IP or the user agent, hashes the visitor and keeps a session under 30 minutes", async () => {
@@ -116,8 +140,8 @@ describe.skipIf(!(container ?? externalUrl))("first-party analytics", () => {
     const o = { ip: "198.51.100.90" };
     await post(
       [
-        { type: "click", path: "/x", element: { label: "Mail bob@example.com or call +46 70 123 4567, order 1234567 now", tag: "button" } },
-        { type: "click", path: "/x", element: { label: "typed secret value", tag: "input" } },
+        { type: "click", path: "/x", element: { label: "Mail bob@example.com or call +46 70 123 4567, order 1234567 now", tag: "button", track: "contact" } },
+        { type: "click", path: "/x", element: { label: "typed secret value", tag: "input", track: "field" } },
         { type: "click", path: "/t/abcdef123456secrettoken", element: { label: "x", tag: "a", href: "/confirm/sometoken?x=1" } },
       ],
       o,
@@ -128,6 +152,19 @@ describe.skipIf(!(container ?? externalUrl))("first-party analytics", () => {
     expect(labels[0]).not.toMatch(/bob|example|4567|1234567|\+46/);
     expect(labels[1]).toBeUndefined();
     expect(JSON.stringify(rows)).not.toMatch(/secrettoken|sometoken|typed secret/);
+  });
+
+  it("paid server event joins the session of the order_placed row; client rows keep no user id", async () => {
+    await clear();
+    const client = { ip: "198.51.100.120", userAgent: UA, host: "shop.test", resolveUserId: async () => "00000000-0000-0000-0000-000000000001" };
+    await ingestEvents(db, client, [{ type: "pageview", path: "/", country: "SE", locale: "sv" }]);
+    await recordServerEvent(db, { name: "order_placed", userId: null, client, props: { orderId: "ord-1" } });
+    await recordServerEvent(db, { name: "paid", userId: null, props: { orderId: "ord-1" } });
+    const rows = await db.select().from(analyticsEvents).orderBy(analyticsEvents.id);
+    const [pv, placed, paid] = rows;
+    expect(placed!.source).toBe("server");
+    expect(paid).toMatchObject({ source: "server", sessionId: pv!.sessionId, visitorHash: placed!.visitorHash, country: "SE", locale: "sv" });
+    expect(visitorHashOf(client)).toBe(placed!.visitorHash);
   });
 
   describe("read routes on seeded events", () => {
@@ -148,8 +185,8 @@ describe.skipIf(!(container ?? externalUrl))("first-party analytics", () => {
         ev("S1", { at: 2, name: "product_view", path: "/p/rose", props: { slug: "rose" }, ...us }),
         ev("S1", { at: 3, name: "add_to_cart", path: "/p/rose", props: { slug: "rose" }, ...us }),
         ev("S1", { at: 4, name: "begin_checkout", path: "/checkout", ...us }),
-        ev("S1", { at: 5, name: "order_placed", path: "/server", props: { orderId: "o1" } }),
-        ev("S1", { at: 6, name: "paid", path: "/server", props: { orderId: "o1" } }),
+        ev("S1", { at: 5, source: "server", name: "order_placed", path: "/server", props: { orderId: "o1" } }),
+        ev("S1", { at: 6, source: "server", name: "paid", path: "/server", props: { orderId: "o1" } }),
         // S2: stops at add_to_cart
         ev("S2", { at: 0, type: "pageview", ...us }),
         ev("S2", { at: 1, name: "product_view", props: { slug: "rose" }, ...us }),

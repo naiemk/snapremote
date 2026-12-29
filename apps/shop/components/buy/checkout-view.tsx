@@ -10,7 +10,7 @@ import { ApiFail, api, type SubRule } from "../../lib/api"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
 import { SUB_RULES, SubscribeBox, lineName } from "./cart-view"
 import { CheckoutGate, StepHeader, emailOk, loadDetails, type Details } from "./checkout-steps"
-import { track } from "../tracker"
+import { flush as flushTracker, track } from "../tracker"
 import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, field } from "./styles"
 
@@ -77,6 +77,8 @@ function Review({ locale }: { locale: Locale }) {
   async function pay() {
     if (!quote) return
     setBusy(true); setErr(null)
+    // Send queued events (begin_checkout) now so they land before the server writes order_placed.
+    flushTracker()
     // One idempotency key per attempt on this quote: a double tap or network retry replays the same order.
     if (key.current?.quoteId !== quote.quoteId) key.current = { quoteId: quote.quoteId, value: crypto.randomUUID() }
     try {

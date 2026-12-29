@@ -59,8 +59,8 @@ export const analyticsRouteImpls: RouteImpl[] = [
       const r = resolveRange(input);
       const w = where(r, input);
       const wp = where(r, input, [sql`type = 'pageview'`]);
-      const [tot] = (await db.execute(sql`select count(distinct visitor_hash)::int v, count(distinct session_id)::int s, count(*) filter (where type='pageview')::int p from analytics_events where ${w}`)).rows;
-      const days = (await db.execute(sql`select to_char(created_at at time zone 'UTC','YYYY-MM-DD') d, count(distinct visitor_hash)::int v, count(distinct session_id)::int s, count(*) filter (where type='pageview')::int p from analytics_events where ${w} group by 1 order by 1`)).rows;
+      const [tot] = (await db.execute(sql`select count(distinct visitor_hash)::int v, count(distinct session_id)::int s, count(*) filter (where type='pageview')::int p from analytics_events where source = 'client' and ${w}`)).rows;
+      const days = (await db.execute(sql`select to_char(created_at at time zone 'UTC','YYYY-MM-DD') d, count(distinct visitor_hash)::int v, count(distinct session_id)::int s, count(*) filter (where type='pageview')::int p from analytics_events where source = 'client' and ${w} group by 1 order by 1`)).rows;
       const grp = async (col: string, filter: SQL) =>
         (await db.execute(sql`select ${sql.raw(col)} k, count(*)::int c from analytics_events where ${filter} and ${sql.raw(col)} is not null group by 1 order by 2 desc, 1 limit 20`)).rows.map((x) => ({ k: String(x.k), count: n(x.c) }));
       const [c, l, d, ref] = await Promise.all([grp("country", wp), grp("locale", wp), grp("device", wp), grp("referrer_host", wp)]);
@@ -90,13 +90,13 @@ export const analyticsRouteImpls: RouteImpl[] = [
       if (input.country) filters.push(sql`session_id in (select session_id from ev where country = ${input.country})`);
       if (input.locale) filters.push(sql`session_id in (select session_id from ev where locale = ${input.locale})`);
             const q = sql`
-        with ev as (select session_id, created_at, type, name, country, locale from analytics_events where created_at >= ${r.from.toISOString()}::timestamptz and created_at < ${r.to.toISOString()}::timestamptz),
+        with ev as (select session_id, created_at, type, name, country, locale, source from analytics_events where created_at >= ${r.from.toISOString()}::timestamptz and created_at < ${r.to.toISOString()}::timestamptz),
         s0 as (select session_id, min(created_at) t from ev where type = 'pageview' group by 1),
         s1 as (select e.session_id, min(e.created_at) t from ev e join s0 using (session_id) where e.name = 'product_view' and e.created_at >= s0.t group by 1),
         s2 as (select e.session_id, min(e.created_at) t from ev e join s1 using (session_id) where e.name = 'add_to_cart' and e.created_at >= s1.t group by 1),
         s3 as (select e.session_id, min(e.created_at) t from ev e join s2 using (session_id) where e.name = 'begin_checkout' and e.created_at >= s2.t group by 1),
-        s4 as (select e.session_id, min(e.created_at) t from ev e join s3 using (session_id) where e.name = 'order_placed' and e.created_at >= s3.t group by 1),
-        s5 as (select e.session_id, min(e.created_at) t from ev e join s4 using (session_id) where e.name = 'paid' and e.created_at >= s4.t group by 1)
+        s4 as (select e.session_id, min(e.created_at) t from ev e join s3 using (session_id) where e.name = 'order_placed' and e.source = 'server' and e.created_at >= s3.t group by 1),
+        s5 as (select e.session_id, min(e.created_at) t from ev e join s4 using (session_id) where e.name = 'paid' and e.source = 'server' and e.created_at >= s4.t group by 1)
         select
           (select count(*) from s0 ${filters.length ? sql`where ${sql.join(filters, sql` and `)}` : sql``})::int c0,
           (select count(*) from s1 ${filters.length ? sql`where ${sql.join(filters, sql` and `)}` : sql``})::int c1,
@@ -139,10 +139,10 @@ export const analyticsRouteImpls: RouteImpl[] = [
           paid as (
             select pr.slug p, sum(oi.qty)::int c
             from analytics_events a
-            join order_items oi on oi.order_id::text = a.props->>'orderId'
+            join order_items oi on oi.order_id = (case when a.props->>'orderId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (a.props->>'orderId')::uuid end)
             join product_variants v on v.id = oi.variant_id
             join products pr on pr.id = v.product_id
-            where a.name = 'paid' and a.created_at >= ${r.from.toISOString()}::timestamptz and a.created_at < ${r.to.toISOString()}::timestamptz
+            where a.name = 'paid' and a.source = 'server' and a.created_at >= ${r.from.toISOString()}::timestamptz and a.created_at < ${r.to.toISOString()}::timestamptz${input.country ? sql` and a.country = ${input.country}` : sql``}${input.locale ? sql` and a.locale = ${input.locale}` : sql``}
             group by 1
           ),
           keys as (select p from ev union select p from paid)

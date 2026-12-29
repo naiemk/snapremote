@@ -35,7 +35,7 @@ function push(e: Ev) {
   if (queue.length >= 50) flush()
 }
 
-function flush() {
+export function flush() {
   if (queue.length === 0) return
   const body = JSON.stringify({ events: queue.splice(0, 50) })
   const ok = navigator.sendBeacon?.(URL_PATH, new Blob([body], { type: "application/json" }))
@@ -59,11 +59,13 @@ function onClick(ev: MouseEvent) {
   const w = Math.max(doc.scrollWidth, 1)
   const h = Math.max(doc.scrollHeight, 1)
   const isField = tag === "input" || tag === "textarea" || tag === "select"
-  const raw = isField ? "" : (t.getAttribute("aria-label") ?? t.textContent ?? "")
+  // Only elements marked data-track get a label (their aria-label, else their text). Free text can be a name or an address.
+  const trackId = t.getAttribute("data-track")
+  const raw = isField || !trackId ? "" : (t.getAttribute("aria-label") ?? t.textContent ?? "")
   const href = tag === "a" ? safePath((t as HTMLAnchorElement).getAttribute("href") ?? "") : undefined
   push({
     type: "click",
-    element: { label: scrubLabel(raw) || undefined, tag, track: t.getAttribute("data-track") ?? undefined, href: href || undefined },
+    element: { label: scrubLabel(raw) || undefined, tag, track: trackId ?? undefined, href: href || undefined },
     xPct: Math.min(100, Math.max(0, Math.round(((ev.pageX / w) * 100) * 10) / 10)),
     yPct: Math.min(100, Math.max(0, Math.round(((ev.pageY / h) * 100) * 10) / 10)),
   })

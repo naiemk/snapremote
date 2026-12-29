@@ -6,7 +6,7 @@ import { defineRoute } from "./route.js";
 const propValue = z.union([z.string().max(100), z.number().finite(), z.boolean()]);
 
 export const analyticsElementSchema = z.object({
-  /** Visible text or aria-label, at most 80 chars. Never an input value. The server scrubs emails, phones and long digit runs. */
+  /** The element\'s data-track label only (the tracker sends none otherwise), at most 80 chars. Never an input value. The server scrubs emails, phones and long digit runs. */
   label: z.string().max(80).optional(),
   tag: z.string().max(16).optional(),
   /** The element's data-track attribute. */
@@ -14,6 +14,9 @@ export const analyticsElementSchema = z.object({
   /** Link target path (no query string). */
   href: z.string().max(300).optional(),
 });
+
+/** Written only by the server (source = 'server'); the public endpoint refuses them so the funnel cannot be forged. */
+export const RESERVED_EVENT_NAMES = ["order_placed", "paid"] as const;
 
 export const analyticsEventInSchema = z.object({
   type: z.enum(["pageview", "click", "event"]),
@@ -31,6 +34,9 @@ export const analyticsEventInSchema = z.object({
   docH: z.number().int().min(0).max(1_000_000).optional(),
   vw: z.number().int().min(0).max(20_000).optional(),
   props: z.record(z.string().max(32), propValue).refine((p) => Object.keys(p).length <= 12, "at most 12 props").optional(),
+}).superRefine((e, ctx) => {
+  if (e.name && (RESERVED_EVENT_NAMES as readonly string[]).includes(e.name.toLowerCase())) ctx.addIssue({ code: "custom", path: ["name"], message: "reserved event name" });
+  if (e.path.trim().toLowerCase().startsWith("/server")) ctx.addIssue({ code: "custom", path: ["path"], message: "reserved path" });
 });
 export type AnalyticsEventIn = z.infer<typeof analyticsEventInSchema>;
 
