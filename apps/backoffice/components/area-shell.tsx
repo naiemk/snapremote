@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { dir } from "@snapremote/i18n"
 import { redirect } from "next/navigation"
-import { Button } from "@snapremote/ui"
+import { Button, LogoMark } from "@snapremote/ui"
 import { AREAS, type Area } from "../lib/areas"
 import { can, requireStaff } from "../lib/auth"
 import { signOut } from "../app/sign-in/actions"
@@ -20,7 +20,7 @@ export async function AreaShell({ area, children }: { area: Area; children: Reac
     <div className="flex min-h-svh bg-surface-50">
       <aside className="hidden w-60 shrink-0 border-e border-line-200 bg-white md:block">
         <div className="flex h-14 items-center gap-2 border-b border-line-200 px-4 font-semibold">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-sm text-white">S</span>
+          <LogoMark size={28} />
           <span className="truncate">{title}</span>
         </div>
         <SideLinks items={items} />

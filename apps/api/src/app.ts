@@ -115,7 +115,7 @@ export async function buildApp({
   await app.register(swagger, {
     openapi: {
       openapi: "3.1.0",
-      info: { title: "SnapRemote API", version: "0.0.0" },
+      info: { title: "Khonevadeh API", version: "0.0.0" },
     },
     transform: jsonSchemaTransform,
   });

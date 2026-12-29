@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { cookies } from "next/headers"
 import type { ReactNode } from "react"
+import { LogoMark } from "@snapremote/ui"
 import { COUNTRY_COOKIE, COUNTRY_CODES, getEnabledCountries } from "../lib/countries"
 import { getCountry } from "../lib/catalog"
 import { getT } from "../lib/locale"
@@ -36,7 +37,7 @@ export async function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto max-w-6xl space-y-2 px-4 pt-2 pb-3">
           <div className="flex items-center gap-2">
             <Link href="/" className="hidden shrink-0 items-center gap-1.5 font-bold tracking-tight text-brand-700 md:flex">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-brand-600 text-sm text-white">S</span>
+              <LogoMark size={28} />
               <span>{t("brand.name")}</span>
             </Link>
             <TopNav items={items} label={t("nav.main")} />

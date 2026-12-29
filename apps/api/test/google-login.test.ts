@@ -12,7 +12,7 @@ describe("config blanks", () => {
   it("treats an empty SMTP_URL/SMTP_FROM (compose ${VAR:-}) as unset", () => {
     const c = loadConfig({ DATABASE_URL: "postgres://u:p@h/db", DEV_MODE: "1", SMTP_URL: "", SMTP_FROM: "" });
     expect(c.SMTP_URL).toBeUndefined();
-    expect(c.SMTP_FROM).toBe("SnapRemote <no-reply@localhost>");
+    expect(c.SMTP_FROM).toBe("Khonevadeh <no-reply@localhost>");
   });
 });
 

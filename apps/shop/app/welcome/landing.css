@@ -43,6 +43,7 @@ body{margin:0;background:#fbfcf8}
 .lp-nav{display:flex;align-items:center;gap:16px;min-height:76px}
 .lp-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;line-height:1.2;white-space:nowrap;min-height:44px}
 .lp-brand b{display:grid;place-items:center;background:#146347;color:#fff;width:42px;height:42px;border-radius:50%;font:700 26px Arial,sans-serif;flex-shrink:0}
+.lp-brand .lp-mark{width:42px;height:42px}
 .lp-brand small{display:block;font:600 10px Arial,sans-serif;letter-spacing:1.2px;color:var(--muted);margin-top:3px}
 .lp-links{display:flex;align-items:center;gap:6px;margin-inline-start:12px;color:#42574e;font-size:14px}
 .lp-links a{display:inline-flex;align-items:center;min-height:44px;padding-inline:10px;border-radius:8px}
@@ -234,7 +235,8 @@ body{margin:0;background:#fbfcf8}
 @media(max-width:650px){
   .lp-wrap{padding-inline:18px}
   .lp-nav{min-height:64px;gap:8px}
-  .lp-brand{font-size:19px}.lp-brand b{width:36px;height:36px;font-size:22px}.lp-brand small{display:none}
+  .lp-brand{font-size:19px}.lp-brand .lp-mark{width:36px;height:36px}.lp-brand .lp-mark{width:42px;height:42px}
+.lp-brand small{display:none}
   .lp-hide-sm{display:none!important}
   .lp-actions .lp-btn{padding:6px 12px;font-size:13px}
   .lp-hero{padding:14px 0 18px}

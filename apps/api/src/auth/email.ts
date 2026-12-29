@@ -141,7 +141,7 @@ export class SmtpEmailSender implements EmailSender, MailSender {
     });
   }
   async sendOtp(email: string, otp: string, type: OtpType): Promise<void> {
-    const subject = type === "sign-in" ? "Your SnapRemote sign-in code" : "Your SnapRemote verification code";
+    const subject = type === "sign-in" ? "Your Khonevadeh sign-in code" : "Your Khonevadeh verification code";
     await this.deliver({
       from: this.from,
       to: email,

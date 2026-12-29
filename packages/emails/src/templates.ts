@@ -34,7 +34,7 @@ interface Copy {
   cta?: { label: string; urlKey: string };
 }
 
-const BRAND = "SnapRemote";
+const BRAND = "Khonevadeh";
 
 export const COPY: { [T in EmailTemplate]: Record<EmailLocale, Copy> } = {
   order_confirmed: {

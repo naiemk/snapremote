@@ -154,7 +154,7 @@ function assertEvidenceUrls(urls: readonly string[]): void {
       throw new ApiError(400, "validation_error", "Evidence must be a valid URL");
     }
     if (u.protocol !== "https:" || u.username || u.password || !hosts.has(u.host.toLowerCase()) || !u.pathname.startsWith("/v1/media/")) {
-      throw new ApiError(400, "validation_error", "Evidence must be an https link to an image uploaded through SnapRemote");
+      throw new ApiError(400, "validation_error", "Evidence must be an https link to an image uploaded through Khonevadeh");
     }
   }
 }

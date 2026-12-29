@@ -67,7 +67,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
     }
   };
   return betterAuth({
-    appName: "SnapRemote",
+    appName: "Khonevadeh",
     secret,
     baseURL,
     basePath: "/v1/auth",
@@ -102,7 +102,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
           await email.sendOtp(to, otp, type);
         },
       }),
-      twoFactor({ issuer: "SnapRemote" }),
+      twoFactor({ issuer: "Khonevadeh" }),
       // Guest checkout. The guest is a buyer (users.kind default); onLinkAccount runs when they later sign in with OTP or Google
       // in the same browser. Better Auth deletes the guest user afterwards: it owns nothing by then (a failure there is only logged).
       anonymous({

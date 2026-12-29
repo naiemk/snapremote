@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { LogoMark } from "@snapremote/ui"
 import { LOCALES, LOCALE_NAMES } from "@snapremote/i18n"
 import { contactEmail, whatsappDigits } from "../../lib/hosts"
 import { getLinks } from "../../lib/landing/links"
@@ -60,7 +61,7 @@ export async function LandingFrame({ children, current }: { children: ReactNode;
       <footer className="lp-footer">
         <div className="lp-wrap lp-foot-cols">
           <div>
-            <a className="lp-brand" href={L.home} data-track="lp-foot-brand"><b aria-hidden="true">K</b><span>{t("landing.brand.name")}</span></a>
+            <a className="lp-brand" href={L.home} data-track="lp-foot-brand"><LogoMark size={42} className="lp-mark" /><span>{t("landing.brand.name")}</span></a>
             <p>{t("landing.foot.tag")}</p>
           </div>
           <FootCol title={t("landing.foot.c1")} links={[f("landing.foot.shop", L.shop("/"), "lp-foot-shop"), f("landing.foot.cart", L.shop("/cart"), "lp-foot-cart"), f("landing.foot.orders", L.shop("/orders"), "lp-foot-orders")]} />
