@@ -60,7 +60,7 @@ for (const size of SIZES) {
         await page.waitForTimeout(600)
         const bad = await page.evaluate(() => {
           const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number)
-          const lum = ([r, g, b]: number[]) => {
+          const lum = ([r = 0, g = 0, b = 0]: number[]) => {
             const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
             return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
           }
@@ -74,13 +74,13 @@ for (const size of SIZES) {
             return [255, 255, 255]
           }
           const out: string[] = []
-          for (const el of document.querySelectorAll(".lp-btn, .lp-chat-launch, .lp-gold, .lp-outline, .lp-ghost, .lp-soft, .lp-contact-card, .lp-chat-quick button, .lp-chat-form button")) {
+          for (const el of Array.from(document.querySelectorAll(".lp-btn, .lp-chat-launch, .lp-gold, .lp-outline, .lp-ghost, .lp-soft, .lp-contact-card, .lp-chat-quick button, .lp-chat-form button"))) {
             const r = (el as HTMLElement).getBoundingClientRect()
             if (!r.width) continue
             const cs = getComputedStyle(el)
             const fg = parse(cs.color)
             const b = bg(el)
-            const [a, c] = [lum(fg), lum(b)].sort((x, y) => y - x)
+            const [a = 0, c = 0] = [lum(fg), lum(b)].sort((x, y) => y - x)
             const ratio = (a + 0.05) / (c + 0.05)
             if (ratio < 4.5) out.push(`${el.className} ${cs.color} on rgb(${b}) = ${ratio.toFixed(2)}`)
           }
