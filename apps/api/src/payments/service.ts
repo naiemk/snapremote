@@ -20,6 +20,7 @@ import { assertLiveGate, assertNotOnHold } from "../compliance/service.js";
 import { assertRailAllowed } from "./rail-settings.js";
 import type { CryptoRail } from "./crypto.js";
 import type { Rails } from "./rails.js";
+import { recordServerEvent } from "../analytics/service.js";
 
 type Logger = Pick<FastifyBaseLogger, "warn">;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -290,6 +291,8 @@ export async function recordCapture(tx: Tx, a: RecordCaptureArgs): Promise<Captu
     } catch (err) {
       console.error("order paid notification failed", order!.id, err);
     }
+    // Trusted funnel event (savepoint inside; never fails the capture).
+    await recordServerEvent(tx, { name: "paid", userId: order!.userId, props: { orderId: order!.id, rail: a.rail, currency: a.amount.currency, amountMinor: Number(a.amount.amountMinor) } });
   }
   await postJournal(tx, captureEntry({ paymentId: payment.id, amount: a.amount, rail: a.rail }));
   const fee = feeEntry({ paymentId: payment.id, fee: a.fee });

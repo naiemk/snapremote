@@ -24,6 +24,7 @@ import { registerTiles } from "./tiles.js";
 import { enabledCountries } from "./routes/recipients.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
+import { configureAnalytics } from "./analytics/service.js";
 import { configureRails, getRails, railsFromEnv, type FakeRailsMode, type Rails } from "./payments/rails.js";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { registerPaymentWebhooks } from "./payments/webhook.js";
@@ -103,6 +104,7 @@ export async function buildApp({
   if (fakeRails === "off" && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider needs FAKE_RAILS=allowlist or all");
   rails.configurePolicy(fakeRails, fakeRailEmails).configureTopupMax(walletTopupMaxMinor);
   configureRails(rails);
+  configureAnalytics(authSecret);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel, serializers: { req: (req) => ({ method: req.method, url: redactMcpUrl(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }) } }, genReqId: (req) => safeRequestId(req.headers["x-request-id"]) });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);

@@ -16,7 +16,7 @@ export function LangSwitch({ locale, label }: { locale: Locale; label: string })
         router.refresh()
       }}
     >
-      <SelectTrigger size="sm" aria-label={label} className="w-auto">
+      <SelectTrigger size="sm" aria-label={label} className="w-auto" data-track="lang-switch">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -42,7 +42,7 @@ export function CountryPicker({ countries, names, label, initial }: { countries:
         router.refresh()
       }}
     >
-      <SelectTrigger size="sm" aria-label={label} className="w-auto">
+      <SelectTrigger size="sm" aria-label={label} className="w-auto" data-track="country-picker">
         <SelectValue>{value}</SelectValue>
       </SelectTrigger>
       <SelectContent>

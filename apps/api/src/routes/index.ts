@@ -43,6 +43,7 @@ import { searchRoutes } from "./search.js";
 import { vendorRouteImpls } from "./vendors.js";
 import { accountRoutes } from "./account.js";
 import { auditRoutes } from "./audit.js";
+import { analyticsRouteImpls } from "./analytics.js";
 
 type TokenRow = typeof apiTokens.$inferSelect;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -177,4 +178,5 @@ export const routeImpls: RouteImpl[] = [
   ...reportRoutes,
   ...accountRoutes,
   ...auditRoutes,
+  ...analyticsRouteImpls,
 ];

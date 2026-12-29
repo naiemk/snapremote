@@ -13,6 +13,7 @@ import {
   integer,
   jsonb,
   numeric,
+  real,
   pgEnum,
   pgTable,
   primaryKey,
@@ -1980,4 +1981,41 @@ export const guestClaimTokens = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("guest_claim_tokens_hash_uq").on(t.tokenHash), index("guest_claim_tokens_guest_idx").on(t.guestUserId)],
+);
+
+/**
+ * First-party, cookieless shop analytics (no IP or full user agent is stored). `visitor_hash` is a daily-rotating salted hash,
+ * `session_id` is derived server-side (same visitor hash, gap under 30 minutes). Pruned after 180 days by the worker.
+ */
+export const analyticsEvents = pgTable(
+  "analytics_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    createdAt: createdAt(),
+    visitorHash: text("visitor_hash").notNull(),
+    sessionId: text("session_id").notNull(),
+    userId: uuid("user_id"),
+    type: text("type").notNull(),
+    name: text("name"),
+    path: text("path").notNull(),
+    country: char("country", { length: 2 }),
+    locale: text("locale"),
+    device: text("device").notNull(),
+    referrerHost: text("referrer_host"),
+    element: jsonb("element").$type<{ label?: string; tag?: string; track?: string; href?: string }>(),
+    xPct: real("x_pct"),
+    yPct: real("y_pct"),
+    docH: integer("doc_h"),
+    vw: integer("vw"),
+    props: jsonb("props").$type<Record<string, string | number | boolean>>().notNull().default({}),
+  },
+  (t) => [
+    index("analytics_events_created_idx").on(t.createdAt),
+    index("analytics_events_path_type_created_idx").on(t.path, t.type, t.createdAt),
+    index("analytics_events_session_idx").on(t.sessionId),
+    index("analytics_events_visitor_created_idx").on(t.visitorHash, t.createdAt),
+    index("analytics_events_user_created_idx").on(t.userId, t.createdAt),
+    check("analytics_events_type_chk", sql`${t.type} in ('pageview','click','event')`),
+    check("analytics_events_device_chk", sql`${t.device} in ('mobile','tablet','desktop')`),
+  ],
 );

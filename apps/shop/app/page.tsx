@@ -82,7 +82,7 @@ export default async function Home() {
           <h2 className="text-lg font-bold">{t("shop.home.categories")}</h2>
           <div className="grid grid-cols-4 gap-x-2 gap-y-4 md:grid-cols-8">
             {categories.map((c) => (
-              <Link key={c.id} href={`/c/${c.slug}`} className="flex flex-col items-center gap-1.5 text-center text-xs font-medium">
+              <Link key={c.id} href={`/c/${c.slug}`} data-track="category-tile" className="flex flex-col items-center gap-1.5 text-center text-xs font-medium">
                 {CAT_ART.has(c.slug) ? (
                   <img src={`/cat/${c.slug}.svg`} alt="" width={64} height={64} loading="lazy" className="size-16 rounded-full object-cover ring-1 ring-line-200" />
                 ) : (

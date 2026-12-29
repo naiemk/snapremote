@@ -14,6 +14,10 @@
       "types": "./dist/addresses.d.ts",
       "default": "./dist/addresses.js"
     },
+    "./analytics-scrub": {
+      "types": "./dist/analytics-scrub.d.ts",
+      "default": "./dist/analytics-scrub.js"
+    },
     "./cities": {
       "types": "./dist/cities.d.ts",
       "default": "./dist/cities.js"

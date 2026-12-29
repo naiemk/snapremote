@@ -1,7 +1,7 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   addresses, apiTokens, countries, createDb, deliveryWindows, media, orders, priceLists, prices, productCountries, productTranslations,
-  productVariants, products, runMigrations,
+  productVariants, products, runMigrations, analyticsEvents,
 } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
@@ -374,6 +374,22 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     const r = await call("POST", `/v1/orders/${p.order.id}/cancel`, p.h, {});
     expect(r.statusCode).toBe(409);
     expect(r.json().code).toBe("not_cancellable");
+  });
+
+  it("analytics: a placed order and its payment write trusted order_placed and paid events, once, with no PII", async () => {
+    const slug = `an-${++seq}-${Date.now()}`;
+    const lines = [{ variantId: await addProduct(slug, 1500, "US"), qty: 1 }];
+    const p = await placeOrder(lines);
+    const again = await call("POST", "/v1/orders", p.h, { quoteId: p.quote.quoteId, idempotencyKey: p.key });
+    expect(again.json().replayed).toBe(true);
+    await call("POST", `/v1/orders/${p.order.id}/capture`, p.h, {});
+    const rows = await db.select().from(analyticsEvents).where(sql`${analyticsEvents.props}->>'orderId' = ${p.order.id as string}`);
+    expect(rows.map((r) => r.name).sort()).toEqual(["order_placed", "paid"]);
+    expect(rows.every((r) => r.type === "event" && r.path === "/server")).toBe(true);
+    expect(JSON.stringify(rows)).not.toMatch(/@/);
+    const reader = await tokenHeaders(["analytics:read"]);
+    const top = (await app.inject({ method: "GET", url: "/v1/admin/analytics/top-products?range=today", headers: reader })).json().products as { product: string; purchases: number }[];
+    expect(top.find((x) => x.product === slug)?.purchases).toBe(1);
   });
 
   it("buyers only see their own orders", async () => {
