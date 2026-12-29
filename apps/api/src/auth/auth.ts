@@ -26,8 +26,15 @@ const AUDITED_PATHS: Record<string, string> = {
 };
 
 export const GUEST_SESSION_DAYS = 7;
-/** Guest sessions per client IP per hour. */
-export const ANONYMOUS_SIGN_INS_PER_IP_HOUR = 10;
+/**
+ * Guest sessions per client IP per hour (env `ANON_SIGNINS_PER_IP_HOUR`). Generous: carrier NAT and office networks put many real
+ * buyers behind one IP. Blocked attempts do not count (Better Auth only advances the window on allowed requests).
+ */
+export const ANONYMOUS_SIGN_INS_PER_IP_HOUR = 120;
+export function anonymousSignInsPerIpHour(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.ANON_SIGNINS_PER_IP_HOUR);
+  return Number.isInteger(n) && n > 0 ? n : ANONYMOUS_SIGN_INS_PER_IP_HOUR;
+}
 
 export interface AuthOptions {
   db: Db;
@@ -124,7 +131,7 @@ export function createAuth({ db, secret, baseURL, email, trustedOrigins, rateLim
       customRules: {
         "/email-otp/send-verification-otp": { window: 60, max: 10 },
         "/sign-in/email-otp": { window: 60, max: 10 },
-        "/sign-in/anonymous": { window: 60 * 60, max: ANONYMOUS_SIGN_INS_PER_IP_HOUR },
+        "/sign-in/anonymous": { window: 60 * 60, max: anonymousSignInsPerIpHour() },
       },
     },
     databaseHooks: {

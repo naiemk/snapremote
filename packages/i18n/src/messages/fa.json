@@ -398,6 +398,7 @@
   "buy.add.added": "به سبد شما اضافه شد.",
   "buy.add.viewCart": "مشاهده سبد",
   "buy.add.error": "افزودن انجام نشد. دوباره تلاش کنید.",
+  "shop.hm.rateLimited": "در حال حاضر درخواست‌های زیادی از شبکه شما ارسال شده است. چند دقیقه صبر کنید و دوباره تلاش کنید.",
   "buy.add.addRecipient": "افزودن گیرنده",
   "buy.cart.delivery": "تحویل {n}",
   "buy.cart.recipient": "گیرنده",

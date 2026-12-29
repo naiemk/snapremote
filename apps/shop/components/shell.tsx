@@ -63,7 +63,7 @@ export async function Shell({ children }: { children: ReactNode }) {
       </main>
       <SigninBar labels={{ text: t("shop.hm.signinBar"), button: t("shop.hm.signinBtn"), dismiss: t("shop.hm.dismiss") }} />
       <BottomNav items={tabs} label={t("nav.main")} />
-      <CartBoot country={deliverCountry} region={region} labels={{ error: t("shop.hm.error"), mismatch: t("shop.hm.mismatch"), rebased: t("shop.hm.rebased") }} />
+      <CartBoot country={deliverCountry} region={region} labels={{ error: t("shop.hm.error"), mismatch: t("shop.hm.mismatch"), rebased: t("shop.hm.rebased"), rate_limited: t("shop.hm.rateLimited") }} />
     </div>
   )
 }

@@ -398,6 +398,7 @@
   "buy.add.added": "Tillagd i varukorgen.",
   "buy.add.viewCart": "Visa varukorg",
   "buy.add.error": "Det gick inte att lägga till varan. Försök igen.",
+  "shop.hm.rateLimited": "För många nya sessioner från ditt nätverk just nu. Vänta några minuter och försök igen.",
   "buy.add.addRecipient": "Lägg till mottagare",
   "buy.cart.delivery": "Leverans {n}",
   "buy.cart.recipient": "Mottagare",

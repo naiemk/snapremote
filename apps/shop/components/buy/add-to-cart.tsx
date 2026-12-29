@@ -54,7 +54,7 @@ function AddForm({ locale, variants, product }: { locale: Locale; variants: Vari
         <input className={field} type="number" inputMode="numeric" min={1} max={99} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(99, Number(e.target.value) || 1)))} />
       </label>
       <Button className="h-11 w-full" onClick={add} disabled={busy} data-testid="add-to-cart-btn" data-track="add-to-cart">{t("buy.add.title")}</Button>
-      {done && notice && <p className={errorText} role="status">{notice === "mismatch" ? t("shop.hm.mismatch") : t("buy.add.error")}</p>}
+      {done && notice && <p className={errorText} role="status">{notice === "mismatch" ? t("shop.hm.mismatch") : notice === "rate_limited" ? t("shop.hm.rateLimited") : t("buy.add.error")}</p>}
       {done && !notice && inCart && (
         <p className={okText} role="status">{t("buy.add.added")} <Link href="/cart" className="font-medium underline">{t("buy.add.viewCart")}</Link></p>
       )}
