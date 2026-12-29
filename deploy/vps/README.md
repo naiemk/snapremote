@@ -30,6 +30,7 @@ Hosts (2026-12-27): shop `https://khonevadeh.com`, `https://{admin,ops,api}.khon
 The old `snapremote.`/`sr-admin.`/`sr-ops.trustless-commerce.com` hosts 301 to the new ones; `sr-api.trustless-commerce.com` still proxies
 (old media URLs, PayPal webhook until it is moved). `https://{shop,admin,ops,api}.snapremote.57-131-150-182.sslip.io` stay as the e2e hosts. The public hosts are set in the server `.env`: `PUBLIC_BASE_URL` (api), `PUBLIC_API_URL`, `TRUSTED_ORIGINS`, `SHOP_BASE_URL`,
 `CARE_EVIDENCE_HOSTS` (older api hosts whose media URLs stay valid as care evidence).
+Landing host split (shop container env): `LANDING_HOST` (root host, default khonevadeh.com), `APP_URL` (default https://app.khonevadeh.com), `CONTACT_EMAIL`, `WHATSAPP_NUMBER` (digits, unset = coming-soon page). The root host serves only `/`, `/request`, `/contact`; every other path 308-redirects to `APP_URL`. Set `SHOP_BASE_URL=$APP_URL` and add both hosts to `TRUSTED_ORIGINS`.
 E2E against it: `E2E_DOMAIN=snapremote.57-131-150-182.sslip.io pnpm --dir apps/e2e exec playwright test`.
 
 Mail: `SMTP_URL=direct://` delivers straight to each recipient's MX from the VPS (port 25), signed with DKIM
