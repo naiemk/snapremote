@@ -12,7 +12,10 @@ export function LangSwitch({ locale, label }: { locale: Locale; label: string })
     <Select
       value={locale}
       onValueChange={(v) => {
-        document.cookie = `${LANG_COOKIE}=${v}; path=/; max-age=${YEAR}; samesite=lax`
+        // Share the choice with the landing host when under khonevadeh.com (drop a stale host-only copy first).
+        const shared = /(^|\.)khonevadeh\.com$/.test(location.hostname)
+        if (shared) document.cookie = `${LANG_COOKIE}=; path=/; max-age=0`
+        document.cookie = `${LANG_COOKIE}=${v}; path=/; max-age=${YEAR}; samesite=lax${shared ? "; domain=.khonevadeh.com" : ""}`
         router.refresh()
       }}
     >

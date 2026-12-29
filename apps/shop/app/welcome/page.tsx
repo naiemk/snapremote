@@ -10,7 +10,6 @@ export default async function Landing() {
   const { t, locale } = await getT()
   const L = await getLinks()
   const { categories, products, baskets } = await landingData(locale)
-  const tile = (n: number) => <span className="lp-photo" style={{ backgroundImage: `url(/landing/tile-${n}.webp)` }} role="presentation" />
 
   const steps = [1, 2, 3].map((n) => ({
     t: t(`landing.how.s${n}.t` as "landing.how.s1.t"),
@@ -97,7 +96,7 @@ export default async function Landing() {
             <div className="lp-categories">
               {categories.map((c) => (
                 <a key={c.slug} className="lp-category" href={L.shop(`/c/${encodeURIComponent(c.slug)}`)} data-track={`lp-category-${c.slug}`}>
-                  {c.tile !== null ? tile(c.tile) : <span className="lp-photo lp-photo-plain" aria-hidden="true" />}
+                  {c.image ? <img className="lp-photo" src={c.image} alt="" loading="lazy" width={320} height={213} /> : <span className="lp-photo lp-photo-plain" aria-hidden="true" />}
                   <h3>{c.name}</h3>
                 </a>
               ))}
@@ -110,6 +109,7 @@ export default async function Landing() {
             </div>
             <form action={L.shop("/search")} method="get" role="search" className="lp-search-form">
               <label className="lp-sr" htmlFor="lp-q">{t("landing.search.label")}</label>
+              <input type="hidden" name="lang" value={locale} />
               <input id="lp-q" name="q" type="search" placeholder={t("landing.search.ph")} maxLength={100} autoComplete="off" />
               <button className="lp-btn" type="submit" data-track="lp-search-submit">{t("landing.search.btn")}</button>
             </form>
@@ -158,7 +158,6 @@ export default async function Landing() {
             <div className="lp-baskets">
               {baskets.map((b) => (
                 <article key={b.slug} className="lp-basket">
-                  {tile(b.tile)}
                   <h3>{b.name}</h3>
                   <p>{b.description}</p>
                   <p className="lp-price">{b.price}</p>

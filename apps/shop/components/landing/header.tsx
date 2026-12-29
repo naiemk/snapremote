@@ -13,10 +13,63 @@ type Props = {
   menuOpen: string
   menuClose: string
   navLabel: string
-  langs: { code: string; name: string; href: string; current: boolean }[]
+  langs: LangItem[]
+  langLabel: string
 }
 
-export function LandingHeader({ brand, tag, homeHref, homeLabel, items, login, start, menuOpen, menuClose, navLabel, langs }: Props) {
+export type LangItem = { code: string; name: string; current: boolean }
+
+/** Same page, other language: keeps the landing path, other query params and the hash; never leaves the landing. */
+function switchHref(code: string): string {
+  if (typeof window === "undefined") return `?lang=${code}`
+  const u = new URL(window.location.href)
+  u.searchParams.set("lang", code)
+  return `${u.pathname}${u.search}${u.hash}`
+}
+
+export function LangMenu({ langs, label, variant, onPick }: { langs: LangItem[]; label: string; variant: "menu" | "inline"; onPick?: () => void }) {
+  const cur = langs.find((l) => l.current) ?? langs[0]!
+  const links = (
+    <ul className="lp-lang-list">
+      {langs.map((l) => (
+        <li key={l.code}>
+          <a
+            href={`?lang=${l.code}`}
+            lang={l.code}
+            hrefLang={l.code}
+            data-track={`lp-lang-${l.code}`}
+            aria-current={l.current ? "true" : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              onPick?.()
+              window.location.assign(switchHref(l.code))
+            }}
+          >
+            {l.name}
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+  if (variant === "inline")
+    return (
+      <nav className="lp-langs-m" aria-label={label}>
+        <span className="lp-lang-title" aria-hidden="true">{label}</span>
+        {links}
+      </nav>
+    )
+  return (
+    <details className="lp-lang-dd">
+      <summary aria-label={`${label}: ${cur.name}`} data-track="lp-lang-toggle">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></svg>
+        <span lang={cur.code}>{cur.name}</span>
+      </summary>
+      <nav aria-label={label}>{links}</nav>
+    </details>
+  )
+}
+
+export function LandingHeader({ brand, tag, homeHref, homeLabel, items, login, start, menuOpen, menuClose, navLabel, langs, langLabel }: Props) {
   const [open, setOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
 
@@ -48,15 +101,10 @@ export function LandingHeader({ brand, tag, homeHref, homeLabel, items, login, s
               {i.label}
             </a>
           ))}
-          <span className="lp-langs-m">
-            {langs.map((l) => (
-              <a key={l.code} href={l.href} data-track={`lp-lang-${l.code}`} aria-current={l.current ? "true" : undefined} hrefLang={l.code} onClick={() => setOpen(false)}>
-                {l.name}
-              </a>
-            ))}
-          </span>
+          <LangMenu langs={langs} label={langLabel} variant="inline" onPick={() => setOpen(false)} />
         </nav>
         <div className="lp-actions">
+          <LangMenu langs={langs} label={langLabel} variant="menu" />
           <a className="lp-btn lp-outline lp-hide-sm" href={login.href} data-track={login.track}>
             {login.label}
           </a>

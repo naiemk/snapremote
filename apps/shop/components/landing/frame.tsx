@@ -54,7 +54,8 @@ export async function LandingFrame({ children, current }: { children: ReactNode;
         ]}
         login={f("landing.nav.login", L.shop("/account"), "lp-nav-login")}
         start={f("landing.nav.start", L.shop("/"), "lp-nav-start")}
-        langs={LOCALES.map((c) => ({ code: c, name: LOCALE_NAMES[c], href: `?lang=${c}`, current: c === locale }))}
+        langs={LOCALES.map((c) => ({ code: c, name: LOCALE_NAMES[c], current: c === locale }))}
+        langLabel={t("landing.nav.lang")}
       />
       <main id="lp-main" className="lp-main" tabIndex={-1}>{children}</main>
       <footer className="lp-footer">
@@ -79,11 +80,11 @@ export async function LandingFrame({ children, current }: { children: ReactNode;
         </div>
         <div className="lp-wrap lp-foot-bottom">
           <span>{t("landing.brand.name")}</span>
-          <span className="lp-langs">
+          <nav className="lp-langs" aria-label={t("landing.nav.lang")}>
             {LOCALES.map((c) => (
-              <a key={c} href={`?lang=${c}`} hrefLang={c} data-track={`lp-lang-${c}`} aria-current={c === locale ? "true" : undefined}>{LOCALE_NAMES[c]}</a>
+              <a key={c} href={`?lang=${c}`} lang={c} hrefLang={c} data-track={`lp-lang-${c}`} aria-current={c === locale ? "true" : undefined}>{LOCALE_NAMES[c]}</a>
             ))}
-          </span>
+          </nav>
         </div>
       </footer>
       <Chat s={chat} requestHref={L.here("/request")} contactHref={L.here("/contact")} whatsappHref={wa} email={email} />

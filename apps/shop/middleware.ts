@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { LANG_COOKIE, LANG_HEADER, detectLocale, isLocale } from "@snapremote/i18n"
-import { LANDING_BASE_HEADER, LANDING_HEADER, LANDING_ROUTES, appUrl, isPassthrough, isRootHost, whatsappDigits } from "./lib/hosts"
+import { LANDING_BASE_HEADER, LANDING_HEADER, LANDING_ROUTES, appUrl, langCookieDomain, isPassthrough, isRootHost, whatsappDigits } from "./lib/hosts"
 
 export function middleware(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("lang")
@@ -10,13 +10,13 @@ export function middleware(req: NextRequest) {
   headers.delete(LANDING_HEADER)
   headers.delete(LANDING_BASE_HEADER)
 
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host")
   const setLang = (res: NextResponse) => {
-    if (isLocale(q)) res.cookies.set(LANG_COOKIE, locale, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" })
+    if (isLocale(q)) res.cookies.set(LANG_COOKIE, locale, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", domain: langCookieDomain(host) })
     return res
   }
 
   const pathname = req.nextUrl.pathname.length > 1 ? req.nextUrl.pathname.replace(/\/+$/, "") : req.nextUrl.pathname
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host")
 
   if (isRootHost(host) && !isPassthrough(pathname)) {
     let target = LANDING_ROUTES[pathname]

@@ -42,3 +42,14 @@ export function isPassthrough(pathname: string): boolean {
 export const LANDING_HEADER = "x-sr-landing"
 /** Set by middleware: prefix landing links need, "" on the root host and "/welcome" on the app host. */
 export const LANDING_BASE_HEADER = "x-sr-lbase"
+
+/**
+ * Cookie domain for the language cookie so it is shared between the landing and the app host:
+ * ".<LANDING_HOST>" when the request host is that host (or a subdomain of it), else undefined (host-only).
+ */
+export function langCookieDomain(hostHeader: string | null | undefined): string | undefined {
+  const host = (hostHeader ?? "").split(":")[0]!.trim().toLowerCase()
+  const root = landingHost().split(":")[0]!
+  if (!root.includes(".") || /^\d+(\.\d+){3}$/.test(root)) return undefined
+  return host === root || host.endsWith(`.${root}`) ? `.${root}` : undefined
+}
