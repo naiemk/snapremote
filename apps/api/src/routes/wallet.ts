@@ -18,6 +18,7 @@ import { getRails } from "../payments/rails.js";
 import { implement, type RouteImpl } from "../registry.js";
 import { careRefundCapMinor } from "./care.js";
 import { num } from "./payments.js";
+import { emitPaidEvent } from "../payments/service.js";
 import { getWallets, issueWalletCredit, listWalletTransactions, nextPromoExpiry, payOrderFromWallet } from "../wallet/service.js";
 import { resolveRail } from "../payments/rails.js";
 import { captureTopup, startTopup, type TopupRow } from "../wallet/topup.js";
@@ -110,8 +111,9 @@ export const walletRouteImpls: RouteImpl[] = [
 
   implement(payOrderWithWalletRoute, {
     tags: ["wallet", "orders"],
-    handler: async ({ db, principal, input }) => {
+    handler: async ({ db, principal, input, afterCommit }) => {
       const r = await payOrderFromWallet(db as unknown as Db, { userId: userId(principal), orderId: input.id, amountMinor: input.amountMinor === undefined ? undefined : BigInt(input.amountMinor), idempotencyKey: input.idempotencyKey });
+      afterCommit(async (pool) => emitPaidEvent(pool, r));
       return { orderId: r.orderId, orderState: r.orderState, paidMinor: num(r.paidMinor), remainingMinor: num(r.remainingMinor), walletBalanceMinor: num(r.walletBalanceMinor), replayed: r.replayed };
     },
     audit: { action: "wallet.pay_order", entityType: "order", entityId: (i) => i.id, after: (o) => ({ paidMinor: o.paidMinor, remainingMinor: o.remainingMinor, orderState: o.orderState, replayed: o.replayed }) },

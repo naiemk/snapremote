@@ -35,6 +35,7 @@ import type { RailName } from "../payments/rail.js";
 import { implement, type RouteImpl } from "../registry.js";
 import type { DbExec } from "../audit.js";
 import { num } from "./payments.js";
+import { recordServerEvent } from "../analytics/service.js";
 
 function railOf(r: string | undefined): RailName | undefined {
   if (r === "crypto" && !getRails().has("crypto")) throw new ApiError(409, "rail_unavailable", "Crypto payments are not accepted");
@@ -117,7 +118,7 @@ export const orderRoutes: RouteImpl[] = [
 
   implement(createOrderRoute, {
     tags: ["orders"],
-    handler: async ({ db, principal, input }) => {
+    handler: async ({ db, principal, input, client }) => {
       const uid = userId(principal);
       // A guest has no real address on file: the receipt email is required. A signed-in buyer defaults to the account email.
       // The typed address is only ever trusted for a guest; a signed-in buyer's mail always goes to the account email.
@@ -126,7 +127,11 @@ export const orderRoutes: RouteImpl[] = [
       const receiptEmail = principal!.anonymous ? input.receiptEmail : principal!.email ? principal!.email.toLowerCase() : undefined;
       assertGuestRail(principal, getRails(), railOf(input.rail));
       const rail = resolveRail(getRails(), railOf(input.rail), principal!.email);
-      return createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, receiptEmail, buyerName: principal!.anonymous ? input.buyerName : undefined, rail });
+      const res = await createOrder(db as unknown as Db, getRails(), { uid, actor: principal!, quoteId: input.quoteId, idempotencyKey: input.idempotencyKey, receiptEmail, buyerName: principal!.anonymous ? input.buyerName : undefined, rail });
+      if (!res.replayed) {
+        await recordServerEvent(db as unknown as Db, { name: "order_placed", userId: uid, client, props: { orderId: res.order.id, currency: String(res.order.currency), totalMinor: Number(res.order.totalMinor ?? 0) } });
+      }
+      return res;
     },
     // createOrder writes its own `order.create` audit row in the creating transaction.
     audit: { manual: true, action: "order.create", entityType: "order", entityId: (_i, o) => o.order.id },

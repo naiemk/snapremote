@@ -9,7 +9,7 @@ import { assertNotOnHold } from "../compliance/service.js";
 import { ApiError } from "../errors.js";
 import { postJournal } from "../ledger/post.js";
 import { walletCreditEntry } from "../ledger/rules.js";
-import { netPaidMinor, recordCapture } from "../payments/service.js";
+import { netPaidMinor, recordCapture, type CaptureOutcome } from "../payments/service.js";
 import { applyWalletMove, expireDueLots, lockWallet, walletCreditedOnOrder, type WalletRow, type WalletTxRow } from "./core.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -50,6 +50,8 @@ export interface WalletPayResult {
   orderState: string;
   walletBalanceMinor: bigint;
   replayed: boolean;
+  /** Set when this payment moved the order to paid: the owner of the outermost transaction calls emitPaidEvent(pool, result) after it commits. */
+  paidEvent?: CaptureOutcome["paidEvent"];
 }
 
 /**
@@ -59,7 +61,7 @@ export interface WalletPayResult {
 export async function payOrderFromWallet(db: Db, a: { userId: string; orderId: string; amountMinor?: bigint; idempotencyKey: string }): Promise<WalletPayResult> {
   if (a.amountMinor !== undefined && a.amountMinor <= 0n) throw new ApiError(400, "invalid_amount", "Amount must be positive");
   const intentKey = `wallet:${a.orderId}:${a.idempotencyKey}`;
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [order] = await tx.select().from(orders).where(and(eq(orders.id, a.orderId), eq(orders.userId, a.userId))).for("update");
     if (!order) throw new ApiError(404, "not_found", "Order not found");
     const netPaid = await netPaidMinor(tx, order.id);
@@ -100,8 +102,9 @@ export async function payOrderFromWallet(db: Db, a: { userId: string; orderId: s
       .set({ state: "expired", updatedAt: new Date(), expiresAt: sql`least(${cryptoInvoices.expiresAt}, now())` })
       .where(and(eq(cryptoInvoices.state, "open"), sql`${cryptoInvoices.intentId} in (select id from payment_intents where order_id = ${order.id} and rail = 'crypto')`));
     const [after] = await tx.select({ state: orders.state }).from(orders).where(eq(orders.id, order.id)).limit(1);
-    return { orderId: order.id, paidMinor: out.payment!.amountMinor, remainingMinor: due - spend, orderState: after!.state, walletBalanceMinor: moved.wallet.balanceMinor, replayed: false };
+    return { orderId: order.id, paidMinor: out.payment!.amountMinor, remainingMinor: due - spend, orderState: after!.state, walletBalanceMinor: moved.wallet.balanceMinor, replayed: false, paidEvent: out.paidEvent };
   });
+  return result;
 }
 
 // ---- credits ------------------------------------------------------------------------------------------------------

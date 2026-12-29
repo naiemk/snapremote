@@ -11,7 +11,7 @@ import { creditTopup } from "../wallet/topup.js";
 import type { ProviderInvoice } from "./crypto-client.js";
 import { CryptoRail } from "./crypto.js";
 import type { Rails } from "./rails.js";
-import { netPaidMinor, refundOrphanCapture, recordCapture, type CaptureOutcome, type Tx } from "./service.js";
+import { emitPaidEvent, netPaidMinor, refundOrphanCapture, recordCapture, type CaptureOutcome, type Tx } from "./service.js";
 
 export type InvoiceRow = typeof cryptoInvoices.$inferSelect;
 export type SettleResult = "captured" | "credited" | "replayed" | "expired" | "unknown" | "currency_mismatch";
@@ -80,6 +80,7 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
   // Replays are harmless: every observation carries CUMULATIVE totals, and only the difference to `credited_minor` is booked.
   let orphan: CaptureOutcome | null = null;
   let walletPay: InvoiceRow | null = null;
+  let paidOut: CaptureOutcome | null = null;
   const result = await db.transaction(async (tx): Promise<SettleResult> => {
     const [inv] = await tx.select().from(cryptoInvoices).where(eq(cryptoInvoices.providerId, obs.providerId)).for("update");
     if (!inv) return "unknown";
@@ -184,6 +185,7 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
         raw: { providerId: inv.providerId, receivedMinor: o.receivedMinor.toString(), asset: inv.asset, network: inv.network },
       });
       if (out.orphan) orphan = out;
+      paidOut = out;
       const excess = o.receivedMinor - inv.amountMinor;
       if (excess > 0n) {
         // Posting key uses credited_minor (0 here), so the excess books once even if this is replayed.
@@ -219,9 +221,10 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
     return "credited";
   }
   // Auto-refund (to the wallet) after commit when the order could not take the capture; the reconciler retries failures.
+  emitPaidEvent(db, paidOut);
   if (orphan && rails) await refundOrphanCapture(db, rails, orphan).catch(() => undefined);
   const wp = walletPay as InvoiceRow | null;
-  if (wp) await payShortfall(db, wp).catch(() => undefined);
+  if (wp) emitPaidEvent(db, await payShortfall(db, wp).catch(() => null));
   return { result, orphan };
 }
 
@@ -230,7 +233,8 @@ export async function applyObservation(db: Db, rails: Rails | undefined, obs: Ob
  * `crypto:<invoiceId>`, so retries (poll, webhook) never pay twice. The anomaly is cleared only once the payment exists;
  * until then it stays `shortfall_pending` and the alert engine raises it after an hour. Failures are swallowed for the retry.
  */
-async function payShortfall(db: Db, stale: InvoiceRow): Promise<void> {
+async function payShortfall(db: Db, stale: InvoiceRow): Promise<{ paidEvent?: CaptureOutcome["paidEvent"] } | null> {
+  let paid: { paidEvent?: CaptureOutcome["paidEvent"] } | null = null;
   // The invoice row lock spans the whole payment, so a webhook and a status-page resync never both run it.
   await db.transaction(async (tx) => {
     const [inv] = await tx.select().from(cryptoInvoices).where(eq(cryptoInvoices.id, stale.id)).for("update");
@@ -248,7 +252,7 @@ async function payShortfall(db: Db, stale: InvoiceRow): Promise<void> {
       const amountMinor = inv.amountMinor < due ? inv.amountMinor : due;
       try {
         // A nested transaction (savepoint): a refusal rolls back only the payment attempt.
-        await payOrderFromWallet(tx as unknown as Db, { userId: inv.userId, orderId: it.orderId, amountMinor, idempotencyKey: `crypto:${inv.id}` });
+        paid = await payOrderFromWallet(tx as unknown as Db, { userId: inv.userId, orderId: it.orderId, amountMinor, idempotencyKey: `crypto:${inv.id}` });
       } catch (e) {
         // A refusal (wallet short, order moved on) is final: never spend a later top-up on this old order. Anything else is retried.
         if (e instanceof ApiError) return resolveShortfall(tx, inv, true);
@@ -257,6 +261,7 @@ async function payShortfall(db: Db, stale: InvoiceRow): Promise<void> {
     }
     await resolveShortfall(tx, inv, false);
   });
+  return paid;
 }
 
 /**

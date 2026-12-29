@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next"
 import type { ReactNode } from "react"
 import { dir } from "@snapremote/i18n"
 import { Toaster } from "@snapremote/ui"
+import { Tracker } from "../components/tracker"
 import { Shell } from "../components/shell"
 import { getLocale } from "../lib/locale"
 import "./globals.css"
@@ -16,6 +17,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <Shell>{children}</Shell>
         <Toaster />
+        <Tracker />
       </body>
     </html>
   )

@@ -10,6 +10,7 @@ import { ApiFail, api, type SubRule } from "../../lib/api"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
 import { SUB_RULES, SubscribeBox, lineName } from "./cart-view"
 import { CheckoutGate, StepHeader, emailOk, loadDetails, type Details } from "./checkout-steps"
+import { flush as flushTracker, track } from "../tracker"
 import { PolicyAccept, usePolicyAccept } from "./policy-accept"
 import { errorText, field } from "./styles"
 
@@ -55,6 +56,8 @@ function Review({ locale }: { locale: Locale }) {
     }
   }, [])
   useEffect(() => { void load() }, [load])
+  const checkoutSeen = useRef(false)
+  useEffect(() => { if (quote && !checkoutSeen.current) { checkoutSeen.current = true; track("begin_checkout", { currency: quote.currency }) } }, [quote])
   const country = cart?.deliveries.find((d) => d.countryCode)?.countryCode ?? undefined
   useEffect(() => { if (cart) api.paymentRails(country).then((r) => setRails(r.rails), () => setRails(null)) }, [cart, country])
   useEffect(() => { api.getWallet().then((r) => setWallet(r.wallets.find((w) => w.currency === quote?.currency && w.balanceMinor > 0) ?? null), () => setWallet(null)) }, [quote?.currency])
@@ -74,6 +77,8 @@ function Review({ locale }: { locale: Locale }) {
   async function pay() {
     if (!quote) return
     setBusy(true); setErr(null)
+    // Send queued events (begin_checkout) now so they land before the server writes order_placed.
+    flushTracker()
     // One idempotency key per attempt on this quote: a double tap or network retry replays the same order.
     if (key.current?.quoteId !== quote.quoteId) key.current = { quoteId: quote.quoteId, value: crypto.randomUUID() }
     try {
@@ -213,7 +218,7 @@ function Review({ locale }: { locale: Locale }) {
         <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.5rem)] z-10 md:bottom-4">
           <div className="space-y-2">
             {(rails === null || rails.some((r) => r === "paypal" || r === "fake")) && (
-              <Button className="h-12 w-full shadow" disabled={busy || guestBlocked || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay">
+              <Button className="h-12 w-full shadow" disabled={busy || guestBlocked || needsAccept || quote.deliveries.length === 0} onClick={() => pay()} data-testid="pay" data-track="checkout-pay">
                 {busy ? t("buy.co.paying") : t("buy.co.pay", { amount: money(quote.totalMinor) })}
               </Button>
             )}

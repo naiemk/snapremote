@@ -66,6 +66,7 @@ export const ALL_SCOPES = [
   "referrals:read",
   "referrals:write",
   "audit:read",
+  "analytics:read",
   "compliance:read",
   "compliance:review",
   "compliance:admin",
@@ -279,3 +280,5 @@ export * from "./vendors.js";
 export * from "./packages.js";
 export * from "./compliance.js";
 export * from "./audit.js";
+export * from "./analytics.js";
+export * from "./analytics-scrub.js";

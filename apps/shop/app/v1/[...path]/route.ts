@@ -18,7 +18,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   const target = `${base}/v1/${path.map(encodeURIComponent).join("/")}${url.search}`
 
   const headers = new Headers()
-  for (const name of ["content-type", "cookie", "accept", "accept-language", "idempotency-key", "origin", "referer"]) {
+  for (const name of ["content-type", "cookie", "accept", "accept-language", "idempotency-key", "origin", "referer", "user-agent"]) {
     const v = req.headers.get(name)
     if (v) headers.set(name, v)
   }

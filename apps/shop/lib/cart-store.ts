@@ -41,6 +41,9 @@ const set = (patch: Partial<State>) => {
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 export const useStore = <T,>(sel: (s: State) => T): T => useSyncExternalStore(subscribe, () => sel(state), () => sel(initial))
 
+/** Current notice code (non-React read, for event tracking). */
+export const currentNotice = () => state.notice
+
 const ls = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode: preference is optional */ } },

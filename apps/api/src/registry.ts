@@ -32,15 +32,25 @@ export function assertScope(principal: Principal | null, scope: string): void {
   if (!hasScope(principal.scopes, scope)) throw new ApiError(403, "forbidden", `Missing scope: ${scope}`);
 }
 
+/** Who is calling over HTTP (absent for MCP). Only the analytics ingestion route reads it; it hashes the values and never stores them. */
+export interface ClientInfo {
+  ip: string;
+  userAgent: string | null;
+  host: string | null;
+  /** Best-effort: the signed-in or guest user id from the session cookie, or null. */
+  resolveUserId: () => Promise<string | null>;
+}
+
 export interface RouteCtx<I> {
   input: I;
+  client?: ClientInfo;
   principal: Principal | null;
   /** A transaction for mutations (the audit row commits with the change), the pool for reads. */
   db: DbExec;
   /** Result of the route's `prepare` step (heavy work done before the transaction opened). */
   prepared: unknown;
-  /** Run after the transaction commits (e.g. removing files). Skipped when the handler or commit fails. */
-  afterCommit: (fn: () => Promise<void>) => void;
+  /** Run after the transaction commits (e.g. removing files); gets the root pool, never the transaction. Skipped when the handler or commit fails. */
+  afterCommit: (fn: (pool: Db) => Promise<void>) => void;
 }
 
 export interface AuditSpec<I, O> {
@@ -93,7 +103,7 @@ export function implement<R extends RouteDef>(
 }
 
 /** The single execution path shared by REST and MCP: scope check, input validation, handler, audit. */
-export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principal | null }, raw: unknown): Promise<unknown> {
+export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principal | null; client?: ClientInfo }, raw: unknown): Promise<unknown> {
   assertScope(env.principal, impl.def.scope);
   if (env.principal?.anonymous && impl.def.scope !== "public" && !GUEST_ROUTES.has(impl.name)) {
     throw new ApiError(403, "account_required", "Create an account to use this");
@@ -104,8 +114,8 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
   }
   const input = parsed.data;
   const prepared = impl.prepare ? await impl.prepare(input, env) : undefined;
-  const after: (() => Promise<void>)[] = [];
-  const afterCommit = (fn: () => Promise<void>) => void after.push(fn);
+  const after: ((pool: Db) => Promise<void>)[] = [];
+  const afterCommit = (fn: (pool: Db) => Promise<void>) => void after.push(fn);
   let output: unknown;
   try {
     output = await run(impl, env, input, prepared, afterCommit);
@@ -113,22 +123,22 @@ export async function invoke(impl: RouteImpl, env: { db: Db; principal: Principa
     if (impl.discard) await impl.discard(prepared).catch((e: unknown) => console.error(`[registry] discard failed for ${impl.def.name}`, e));
     throw err;
   }
-  for (const fn of after) await fn().catch((e: unknown) => console.error(`[registry] afterCommit failed for ${impl.def.name}`, e));
+  for (const fn of after) await fn(env.db).catch((e: unknown) => console.error(`[registry] afterCommit failed for ${impl.def.name}`, e));
   return output;
 }
 
 async function run(
   impl: RouteImpl,
-  env: { db: Db; principal: Principal | null },
+  env: { db: Db; principal: Principal | null; client?: ClientInfo },
   input: unknown,
   prepared: unknown,
   afterCommit: RouteCtx<unknown>["afterCommit"],
 ): Promise<unknown> {
   // manual: the handler commits its own audit row inside its own transactions (money routes that call a provider).
-  if (!impl.audit || impl.audit.manual) return impl.handler({ input, principal: env.principal, db: env.db, prepared, afterCommit });
+  if (!impl.audit || impl.audit.manual) return impl.handler({ input, principal: env.principal, client: env.client, db: env.db, prepared, afterCommit });
   const audit = impl.audit;
   return env.db.transaction(async (tx) => {
-    const ctx = { input, principal: env.principal, db: tx, prepared, afterCommit };
+    const ctx = { input, principal: env.principal, client: env.client, db: tx, prepared, afterCommit };
     const before = audit.before ? await audit.before(ctx) : undefined;
     const output = await impl.handler(ctx);
     if (audit.skip?.(before, output)) return output;
@@ -164,7 +174,13 @@ export function registerRestRoutes(app: FastifyInstance, impls: RouteImpl[], db:
           ...(typeof idem === "string" ? { idempotencyKey: idem } : {}),
           ...(req.params as object),
         };
-        return (await invoke(impl, { db, principal: req.principal ?? null }, raw)) as never;
+        const client: ClientInfo = {
+          ip: req.ip,
+          userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null,
+          host: typeof req.headers.host === "string" ? req.headers.host : null,
+          resolveUserId: async () => (await req.server.resolvePrincipal(req).catch(() => null))?.id ?? null,
+        };
+        return (await invoke(impl, { db, principal: req.principal ?? null, client }, raw)) as never;
       },
     });
   }

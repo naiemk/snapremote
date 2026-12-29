@@ -15,6 +15,7 @@ import { expirePromoCredits } from "./wallet/service.js";
 import { pollOpenInvoices } from "./payments/crypto-settle.js";
 import { sweepExpiredOrders } from "./orders/expiry.js";
 import { pruneRateLimitHits } from "./rate-limit.js";
+import { pruneAnalytics } from "./analytics/service.js";
 import { runDueCycles } from "./subscriptions/service.js";
 
 export const HEARTBEAT_QUEUE = "heartbeat";
@@ -26,6 +27,7 @@ export const CRYPTO_POLL_QUEUE = "crypto-invoice-poll";
 export const FIN_RECONCILE_QUEUE = "fin-reconcile";
 export const ORDER_EXPIRY_QUEUE = "order-expiry";
 export const RATE_LIMIT_PRUNE_QUEUE = "rate-limit-prune";
+export const ANALYTICS_RETENTION_QUEUE = "analytics-retention";
 export const GUEST_CLEANUP_QUEUE = "guest-cleanup";
 export const WALLET_EXPIRY_QUEUE = "wallet-promo-expiry";
 
@@ -124,6 +126,13 @@ export async function startWorker({ databaseUrl, log, db, mail }: WorkerDeps): P
     await pruneRateLimitHits(db);
   });
   await boss.schedule(RATE_LIMIT_PRUNE_QUEUE, "7 * * * *");
+  // Analytics events are kept 180 days, then deleted.
+  await boss.createQueue(ANALYTICS_RETENTION_QUEUE);
+  await boss.work(ANALYTICS_RETENTION_QUEUE, async () => {
+    const n = await pruneAnalytics(db);
+    if (n) log.info({ n }, "analytics events pruned");
+  });
+  await boss.schedule(ANALYTICS_RETENTION_QUEUE, "17 3 * * *");
   // Guest checkout sessions that never placed an order are deleted after 30 days.
   await boss.createQueue(GUEST_CLEANUP_QUEUE);
   await boss.work(GUEST_CLEANUP_QUEUE, async () => {

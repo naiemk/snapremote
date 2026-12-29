@@ -85,6 +85,14 @@ The input fields of each tool are in its JSON Schema from `tools/list`. Tool nam
 `docs/mcp-tools.md` is generated from the route registry: `npx -y pnpm@9.15.9 gen:mcp-tools` (script: `scripts/gen-mcp-tools.ts`).
 The API test `apps/api/test/mcp-catalogue.test.ts` fails when the file is stale, so CI catches a route added without regenerating.
 
+### Analytics (scope `analytics:read`)
+
+First-party, cookieless shop analytics (no cookies, no stored IP/UA; visitor hash rotates daily; 180-day retention). Read tools:
+`analytics_overview`, `analytics_funnel` (pageview, product_view, add_to_cart, begin_checkout, order_placed, paid),
+`analytics_top_pages`, `analytics_top_products`, `analytics_clicks` (top elements, up to 5000 click points, median page height and viewport width).
+All take `range` (`today|7d|30d|90d|180d`) or explicit `from`/`to`, and optional `country`/`locale`. Grant `analytics:read` to an agent key to use them.
+`track_events` is the public browser ingestion route, not an agent tool.
+
 ## 4. Key flows
 
 Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 chars, the REST `Idempotency-Key` header) on money and creation tools that accept it; reuse the same key to retry safely.

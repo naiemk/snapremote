@@ -11,7 +11,7 @@ import {
   type DeletionRequestDto,
 } from "@snapremote/schemas";
 import {
-  accountDeletionRequests, accounts, addresses, cartDeliveries, cartItems, carts, careIssues, careMessages, checkoutQuotes,
+  accountDeletionRequests, accounts, addresses, analyticsEvents, cartDeliveries, cartItems, carts, careIssues, careMessages, checkoutQuotes,
   cryptoInvoices, deliveries, disputes, fulfillmentAttempts, guestClaimTokens, notificationPreferences, notificationsOutbox, orderItems, orders,
   payments, policyAcceptances, productRequests, proofsOfDelivery, pushSubscriptions, recipients, referralCodes, referrals,
   refunds, reviews, sessions, subscriptions, twoFactors, users, verifications, walletTopups, walletTransactions, wallets,
@@ -184,6 +184,7 @@ export async function anonymise(db: DbExec, uid: string): Promise<void> {
     twoFactorEnabled: false, marketingConsent: false, archivedAt: now, anonymisedAt: now, updatedAt: now,
   }).where(eq(users.id, uid));
   // Sign the account out everywhere and remove every credential.
+  await db.update(analyticsEvents).set({ userId: null }).where(eq(analyticsEvents.userId, uid));
   await db.delete(sessions).where(eq(sessions.userId, uid));
   await db.delete(accounts).where(eq(accounts.userId, uid));
   await db.delete(twoFactors).where(eq(twoFactors.userId, uid));

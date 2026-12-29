@@ -24,6 +24,7 @@ import { registerTiles } from "./tiles.js";
 import { enabledCountries } from "./routes/recipients.js";
 import { registerRestRoutes } from "./registry.js";
 import { routeImpls } from "./routes/index.js";
+import { configureAnalytics } from "./analytics/service.js";
 import { configureRails, getRails, railsFromEnv, type FakeRailsMode, type Rails } from "./payments/rails.js";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { registerPaymentWebhooks } from "./payments/webhook.js";
@@ -103,6 +104,7 @@ export async function buildApp({
   if (fakeRails === "off" && rails.has("crypto") && (rails.get("crypto") as { isFake?: boolean }).isFake) throw new Error("the fake crypto provider needs FAKE_RAILS=allowlist or all");
   rails.configurePolicy(fakeRails, fakeRailEmails).configureTopupMax(walletTopupMaxMinor);
   configureRails(rails);
+  configureAnalytics(authSecret);
   const app = Fastify({ trustProxy: typeof trustProxy === "number" ? (_addr: string, hop: number) => hop < trustProxy : trustProxy, logger: { level: logLevel, serializers: { req: (req) => ({ method: req.method, url: redactMcpUrl(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }) } }, genReqId: (req) => safeRequestId(req.headers["x-request-id"]) });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -185,10 +187,11 @@ export async function buildApp({
     const WINDOW_MS = 60_000;
     app.addHook("onRequest", async (req, reply) => {
       // Also anonymous "request a product" posts, so the staff queue cannot be flooded.
-      const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests")) || req.url.startsWith("/v1/geo/");
+      const limited = req.url.startsWith("/v1/confirm") || (req.method === "POST" && req.url.startsWith("/v1/catalog/product-requests")) || req.url.startsWith("/v1/geo/") || (req.method === "POST" && req.url.startsWith("/v1/analytics"));
       if (!limited) return;
-      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : req.url.startsWith("/v1/geo/") ? "geo" : "product-requests";
-      if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, CAP, WINDOW_MS))) {
+      const bucket = req.url.startsWith("/v1/confirm") ? "confirm" : req.url.startsWith("/v1/geo/") ? "geo" : req.url.startsWith("/v1/analytics") ? "analytics" : "product-requests";
+      // The tracker batches every few seconds, so it gets the same per-minute budget as the analytics service itself.
+      if (!(await consumeWindow(db, `ip:${bucket}:${req.ip}`, bucket === "analytics" ? 300 : CAP, WINDOW_MS))) {
         return reply.code(429).header("retry-after", String(WINDOW_MS / 1000)).send({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "Too many attempts, try again shortly" });
       }
     });

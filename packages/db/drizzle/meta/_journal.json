@@ -218,6 +218,13 @@
       "when": 1797949501631,
       "tag": "0030_eur_all",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798550360275,
+      "tag": "0031_analytics",
+      "breakpoints": true
     }
   ]
 }
