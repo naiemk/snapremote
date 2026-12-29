@@ -36,13 +36,13 @@ export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryD
 
 export type SearchResult = { products: import("./catalog").CatalogProduct[]; total: number; suggestions: string[] }
 
-/** The form has one free-text contact box: an email goes to `email`, an E.164 number to `whatsapp`, anything else is kept in the details. */
+/** The form has one free-text contact box: an email goes to `email`, an E.164 number to `whatsapp`, anything else goes to `contact` (erased with the other contact fields). */
 function splitContact(b: { text: string; details?: string; contact?: string; country: string; locale: string }) {
   const c = b.contact?.trim() ?? ""
   const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : undefined
   const whatsapp = !email && /^\+[1-9]\d{6,14}$/.test(c.replace(/[\s-]/g, "")) ? c.replace(/[\s-]/g, "") : undefined
-  const details = [b.details, c && !email && !whatsapp ? `Contact: ${c}` : ""].filter(Boolean).join("\n").slice(0, 1000) || undefined
-  return { productName: b.text, details, email, whatsapp, country: b.country, locale: b.locale, source: "search" as const }
+  const contact = c && !email && !whatsapp ? c.slice(0, 200) : undefined
+  return { productName: b.text, details: b.details?.slice(0, 1000) || undefined, email, whatsapp, contact, country: b.country, locale: b.locale, source: "search" as const }
 }
 
 export const api = {

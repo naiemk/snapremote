@@ -38,6 +38,7 @@ export const productRequestRowSchema = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   whatsapp: z.string().nullable(),
+  contact: z.string().nullable(),
   source: requestSourceSchema,
   query: z.string().nullable(),
   userId: uuid.nullable(),
@@ -63,6 +64,8 @@ export const createProductRequestRoute = defineRoute({
     name: optText(100),
     email: optEmail,
     whatsapp: optWhatsapp,
+    /** Free-text contact that is neither an email nor an E.164 number (local phone, handle). Erased with the other contact fields. */
+    contact: optText(200),
     source: requestSourceSchema,
     query: optText(200),
     website: honeypot,

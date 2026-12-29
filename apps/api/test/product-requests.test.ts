@@ -214,7 +214,9 @@ describe.skipIf(!available)("product requests and contact form", () => {
 
   it("account anonymise nulls the PII on that user's requests", async () => {
     const s = await signIn(`preqanon${RUN}@example.com`);
-    const pr = await post("/v1/product-requests", base({ productName: `Anon ${RUN}`, name: "Erik", email: "erik@example.com", whatsapp: "+46701112233" }), { cookie: s.cookie });
+    const pr = await post("/v1/product-requests", base({ productName: `Anon ${RUN}`, name: "Erik", email: "erik@example.com", whatsapp: "+46701112233", contact: "0701234567" }), { cookie: s.cookie });
+    const [stored] = await db.select().from(productRequests).where(eq(productRequests.id, pr.json().id));
+    expect(stored?.contact).toBe("0701234567");
     const ct = await post("/v1/contact", { name: "Erik", whatsapp: "+46701112233", message: "my phone is private", locale: "en", idempotencyKey: key() }, { cookie: s.cookie });
     await anonymise(db, s.id);
     for (const id of [pr.json().id, ct.json().id]) {
@@ -249,7 +251,7 @@ describe.skipIf(!available)("product requests and contact form", () => {
     const mk = async (kind: "product" | "contact", days: number) => {
       const r = kind === "contact"
         ? await post("/v1/contact", { name: "N", email: "n@example.com", message: "msg", locale: "en", idempotencyKey: key() })
-        : await post("/v1/product-requests", base({ name: "N", email: "n@example.com", details: "d" }));
+        : await post("/v1/product-requests", base({ name: "N", email: "n@example.com", contact: "@handle", details: "d" }));
       const id = r.json().id as string;
       await db.execute(sql`update product_requests set created_at = now() - make_interval(days => ${days}) where id = ${id}`);
       return id;
@@ -257,12 +259,14 @@ describe.skipIf(!available)("product requests and contact form", () => {
     const old = await mk("contact", 400);
     const mid = await mk("contact", 200);
     const midProd = await mk("product", 200);
+    const oldProd = await mk("product", 400);
     const fresh = await mk("contact", 5);
     await purgeRequestPii(db);
     const get = async (id: string) => (await db.select().from(productRequests).where(eq(productRequests.id, id)))[0]!;
     expect(await get(old)).toMatchObject({ name: null, email: null, details: null });
     expect(await get(mid)).toMatchObject({ name: "N", email: "n@example.com", details: null });
-    expect(await get(midProd)).toMatchObject({ email: "n@example.com", details: "d" });
+    expect(await get(midProd)).toMatchObject({ email: "n@example.com", contact: "@handle", details: "d" });
+    expect(await get(oldProd)).toMatchObject({ email: null, contact: null, details: "d" });
     expect(await get(fresh)).toMatchObject({ email: "n@example.com", details: "msg" });
   });
 
