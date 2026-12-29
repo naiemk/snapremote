@@ -1,6 +1,6 @@
-import { cookies } from "next/headers"
 import type { Locale } from "@snapremote/i18n"
-import { COUNTRY_COOKIE, getEnabledCountries, type CountryCode } from "./countries"
+import { getEnabledCountries, type CountryCode } from "./countries"
+import { getRegion } from "./regions"
 
 /** Shared catalog client for the shop. Server components only. */
 export type Money = { amountMinor: string | number; currency: string }
@@ -28,6 +28,8 @@ const publicBase = () => (process.env.PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_
 
 export async function get<T>(path: string, params: Record<string, string | number | undefined>): Promise<T | null> {
   const qs = new URLSearchParams()
+  // One catalog; the buyer's region only drives optional per-region hiding in the API.
+  if (params.region === undefined && params.country !== undefined) params = { ...params, region: await getRegion((params.locale as Locale | undefined) ?? "en") }
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v))
   const res = await fetch(`${apiBase()}${path}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(5000) })
   if (res.status === 404) return null
@@ -35,18 +37,12 @@ export async function get<T>(path: string, params: Record<string, string | numbe
   return (await res.json()) as T
 }
 
-const DEFAULT_COUNTRY: Record<Locale, CountryCode> = { en: "US", sv: "SE", fa: "IR", tr: "TR" }
-
 /**
- * Country from the picker cookie, else the locale's home market. Both must be in the enabled list;
- * null when neither is (or the API is down), in which case the catalog is empty.
+ * The catalog country is always Iran: there is one catalog and every order is delivered there.
+ * Null only when Iran is not enabled (the delivery kill switch) or the API is down, so the catalog is empty.
  */
-export async function getCountry(locale: Locale): Promise<CountryCode | null> {
-  const enabled: readonly string[] = await getEnabledCountries()
-  const v = (await cookies()).get(COUNTRY_COOKIE)?.value ?? ""
-  if (enabled.includes(v)) return v as CountryCode
-  const home = DEFAULT_COUNTRY[locale]
-  return enabled.includes(home) ? home : null
+export async function getCountry(_locale: Locale): Promise<CountryCode | null> {
+  return (await getEnabledCountries()).includes("IR") ? "IR" : null
 }
 
 export async function listCategories(country: string | null, locale: Locale) {

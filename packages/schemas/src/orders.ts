@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { countryCodeSchema, currencySchema, deliveryStateSchema, fulfillmentStateSchema, orderStateSchema, paymentRailSchema, paymentIntentStateSchema, substitutionRuleSchema } from "./commerce.js";
+import { regionSchema } from "./regions.js";
 import { defineRoute } from "./index.js";
 
 const uuid = z.string().uuid();
@@ -81,6 +82,8 @@ export const cartDtoSchema = z.object({
   currency: currencySchema,
   /** The shop country prices come from until a delivery address is chosen; null for an empty or legacy cart. */
   countryCode: countryCodeSchema.nullable(),
+  /** The buyer region the basket was started in (NA/EU/AE/TR/SE); null when unknown. */
+  region: regionSchema.nullable(),
   deliveries: z.array(cartDeliveryDtoSchema),
   subtotalMinor: minor,
 });
@@ -92,6 +95,7 @@ const deliveryFields = {
   addressId: uuid.optional(),
   deliveryDate: date.optional(),
   countryCode: countryCodeSchema.optional(),
+  region: regionSchema.optional(),
   windowId: uuid.nullable().optional(),
   giftMessage: giftMessageInput.nullable().optional(),
   giftCard: giftCardSchema.nullable().optional(),
@@ -112,7 +116,7 @@ export const setCartCountryRoute = defineRoute({
   name: "set_cart_country",
   method: "PUT",
   path: "/v1/cart/country",
-  input: z.object({ countryCode: countryCodeSchema }),
+  input: z.object({ countryCode: countryCodeSchema, region: regionSchema.optional() }),
   output: cartDtoSchema,
   scope: "self",
 });

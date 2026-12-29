@@ -15,8 +15,9 @@ import {
   updatePackageRoute,
   updatePackageVersionRoute,
 } from "@snapremote/schemas";
-import { lockCart } from "./cart.js";
-import { addresses, cartDeliveries, carts, packageItems, packagePlanPrices, packagePlans, packageVersions } from "@snapremote/db";
+import { lockCart, setRegion } from "./cart.js";
+import { assertNotHidden } from "../regions.js";
+import { addresses, cartDeliveries, carts, packageItems, packagePlanPrices, packagePlans, packageVersions, productVariants } from "@snapremote/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
@@ -198,8 +199,8 @@ export const packageRoutes: RouteImpl[] = [
   implement(packageMarginRoute, { tags: ["packages"], handler: async ({ db, input }) => packageMargin(db, input.id, input.country) }),
 
   // ---- public
-  implement(publicListPackagesRoute, { tags: ["shop"], handler: async ({ db, input }) => ({ packages: await listPublicPackages(db, input.country, input.locale) }) }),
-  implement(publicGetPackageRoute, { tags: ["shop"], handler: async ({ db, input }) => getPublicPackage(db, input.slug, input.country, input.locale, input.date) }),
+  implement(publicListPackagesRoute, { tags: ["shop"], handler: async ({ db, input }) => ({ packages: await listPublicPackages(db, input.country, input.locale, input.region) }) }),
+  implement(publicGetPackageRoute, { tags: ["shop"], handler: async ({ db, input }) => getPublicPackage(db, input.slug, input.country, input.locale, input.date, input.region) }),
 
   // ---- cart
   implement(addCartPackageRoute, {
@@ -215,7 +216,14 @@ export const packageRoutes: RouteImpl[] = [
         const [price] = await db.select().from(packagePlanPrices).where(and(eq(packagePlanPrices.planId, plan.id), eq(packagePlanPrices.countryCode, country))).limit(1);
         if (!price) throw new ApiError(409, "package_unavailable", "This package is not available in the delivery country");
       }
-      if (d.addressId && !(d.deliveryDate && (await resolveVersion(db, plan.id, d.deliveryDate)))) throw new ApiError(409, "package_unavailable", "This package has no menu for the delivery date");
+      const version = d.deliveryDate ? await resolveVersion(db, plan.id, d.deliveryDate) : null;
+      if (d.addressId && !version) throw new ApiError(409, "package_unavailable", "This package has no menu for the delivery date");
+      await setRegion(db, cart, input.region);
+      // Region hiding is a storefront rule (what a region is shown), not a compliance control. Package items count like any other line.
+      if (version) {
+        const items = await db.select({ productId: productVariants.productId }).from(packageItems).innerJoin(productVariants, eq(productVariants.id, packageItems.variantId)).where(eq(packageItems.versionId, version.id));
+        await assertNotHidden(db, cart.region, items.map((i) => i.productId));
+      }
       await db.update(cartDeliveries).set({ packagePlanId: plan.id }).where(eq(cartDeliveries.id, d.id));
       await bumpCart(db, cart.id);
       return cartDto(db, uid);

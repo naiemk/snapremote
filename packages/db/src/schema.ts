@@ -627,6 +627,8 @@ export const carts = pgTable(
     currency: currency(),
     /** The shop country the buyer is browsing in: prices come from it until a delivery address is chosen (which must match). */
     countryCode: text("country_code"),
+    /** The buyer region (NA/EU/AE/TR/SE) the basket was started in; items hidden for it cannot be checked out. */
+    region: text("region"),
     /** open | converted | abandoned */
     status: text("status").notNull().default("open"),
     version: integer("version").notNull().default(1),

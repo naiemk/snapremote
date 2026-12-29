@@ -33,25 +33,23 @@ export function LangSwitch({ locale, label }: { locale: Locale; label: string })
   )
 }
 
-export function CountryPicker({ countries, names, label, initial }: { countries: string[]; names: Record<string, string>; label: string; initial?: string }) {
+export function RegionPicker({ regions, names, label, value }: { regions: readonly string[]; names: Record<string, string>; label: string; value: string }) {
   const router = useRouter()
-  const first = countries[0]
-  const value = initial && countries.includes(initial) ? initial : first
   return (
     <Select
       value={value}
       onValueChange={(v) => {
-        document.cookie = `sr-country=${v}; path=/; max-age=${YEAR}; samesite=lax`
+        document.cookie = `sr-region=${v}; path=/; max-age=${YEAR}; samesite=lax`
         router.refresh()
       }}
     >
-      <SelectTrigger size="sm" aria-label={label} className="w-auto" data-track="country-picker">
+      <SelectTrigger size="sm" aria-label={label} className="w-auto" data-track="region-picker">
         <SelectValue>{value}</SelectValue>
       </SelectTrigger>
       <SelectContent>
-        {countries.map((c) => (
-          <SelectItem key={c} value={c}>
-            {c} · {names[c]}
+        {regions.map((r) => (
+          <SelectItem key={r} value={r}>
+            {r} · {names[r]}
           </SelectItem>
         ))}
       </SelectContent>

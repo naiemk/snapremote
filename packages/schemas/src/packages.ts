@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineRoute } from "./index.js";
 import { countryCodeSchema, currencySchema, localeSchema, minorSchema, productStatusSchema } from "./commerce.js";
+import { regionSchema } from "./regions.js";
 import { cartDtoSchema } from "./orders.js";
 
 const uuid = z.string().uuid();
@@ -218,7 +219,7 @@ export const publicPackageSchema = z.object({
   upcomingWeeks: z.array(z.object({ weekStart: ymd, whatChanges: z.string() })),
 });
 export type PublicPackage = z.infer<typeof publicPackageSchema>;
-const ctx = { locale: localeSchema.default("en"), country: countryCodeSchema };
+const ctx = { locale: localeSchema.default("en"), country: countryCodeSchema, region: regionSchema.optional() };
 export const publicListPackagesRoute = defineRoute({
   name: "browse_packages",
   method: "GET",
@@ -241,7 +242,7 @@ export const addCartPackageRoute = defineRoute({
   name: "add_cart_package",
   method: "PUT",
   path: "/v1/cart/deliveries/:id/package",
-  input: z.object({ id: uuid, packagePlanId: uuid }),
+  input: z.object({ id: uuid, packagePlanId: uuid, /** Buyer region: sets the basket region so per-region hiding applies to package-only baskets. */ region: regionSchema.optional() }),
   output: cartDtoSchema,
   scope: "self",
 });

@@ -7,6 +7,7 @@ import type { CartDto, QuoteDto, WalletDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type SubRule } from "../../lib/api"
+import { syncCart } from "../../lib/cart-store"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
 import { SUB_RULES, SubscribeBox, lineName } from "./cart-view"
 import { CheckoutGate, StepHeader, emailOk, loadDetails, type Details } from "./checkout-steps"
@@ -47,6 +48,8 @@ function Review({ locale }: { locale: Locale }) {
   const load = useCallback(async () => {
     setErr(null)
     try {
+      // Scope the basket to the current region/country first, so hidden-product checks use the picker region.
+      await syncCart().catch(() => undefined)
       const [q, c] = await Promise.all([api.quote(), api.getCart()])
       setQuote(q); setCart(c)
     } catch (e) {

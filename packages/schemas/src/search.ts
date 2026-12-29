@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineRoute } from "./index.js";
 import { countryCodeSchema, localeSchema } from "./commerce.js";
+import { regionSchema } from "./regions.js";
 import { publicProductSchema } from "./catalog.js";
 
 const uuid = z.string().uuid();
@@ -15,6 +16,7 @@ export const searchProductsRoute = defineRoute({
   input: z.object({
     q: z.string().trim().min(1).max(100),
     country: countryCodeSchema,
+    region: regionSchema.optional(),
     locale: localeSchema.default("en"),
     limit: z.coerce.number().int().min(1).max(50).default(24),
     offset: z.coerce.number().int().min(0).default(0),

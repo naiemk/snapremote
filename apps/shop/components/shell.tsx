@@ -1,8 +1,7 @@
 import Link from "next/link"
-import { cookies } from "next/headers"
 import type { ReactNode } from "react"
 import { LogoMark } from "@snapremote/ui"
-import { COUNTRY_COOKIE, COUNTRY_CODES, getEnabledCountries } from "../lib/countries"
+import { REGIONS, getRegion } from "../lib/regions"
 import { getCountry } from "../lib/catalog"
 import { getT } from "../lib/locale"
 import { BottomNav, TopNav, type NavItem } from "./nav-links"
@@ -10,14 +9,13 @@ import { CartBoot } from "./hm/cart-boot"
 import { DeliveryPicker } from "./hm/delivery-picker"
 import { HeaderSearch } from "./hm/header-search"
 import { SigninBar } from "./hm/signin-bar"
-import { CountryPicker, LangSwitch } from "./switchers"
+import { LangSwitch, RegionPicker } from "./switchers"
 
 export async function Shell({ children }: { children: ReactNode }) {
   const { locale, t } = await getT()
   const deliverCountry = await getCountry(locale)
-  const countries = await getEnabledCountries()
-  const initial = (await cookies()).get(COUNTRY_COOKIE)?.value
-  const names = Object.fromEntries(COUNTRY_CODES.map((c) => [c, t(`country.${c}`)]))
+  const region = await getRegion(locale)
+  const names = Object.fromEntries(REGIONS.map((r) => [r, t(`region.${r}`)]))
   const items: NavItem[] = [
     { href: "/", label: t("nav.home"), icon: "home" },
     { href: "/onboarding", label: t("nav.howItWorks"), icon: "info" },
@@ -45,7 +43,7 @@ export async function Shell({ children }: { children: ReactNode }) {
               <DeliveryPicker locale={locale} labels={{ deliverTo: t("shop.hm.deliverTo"), choose: t("shop.hm.chooseAddress"), manage: t("shop.hm.manageAddresses"), close: t("shop.hm.close") }} />
             </div>
             <div className="ms-auto flex shrink-0 [&_button]:px-2 items-center gap-1">
-              <CountryPicker countries={countries} names={names} label={t("country.label")} initial={deliverCountry ?? initial} />
+              <RegionPicker regions={REGIONS} names={names} label={t("region.label")} value={region} />
               <LangSwitch locale={locale} label={t("lang.label")} />
             </div>
           </div>
@@ -60,11 +58,12 @@ export async function Shell({ children }: { children: ReactNode }) {
           <Link href="/policies/refunds">{t("nav.refunds")}</Link>
           <Link href="/policies/terms">{t("nav.terms")}</Link>
           <Link href="/policies/privacy">{t("nav.privacy")}</Link>
+          <a href="https://db-ip.com" rel="noopener noreferrer">{t("legal.geoip")}</a>
         </footer>
       </main>
       <SigninBar labels={{ text: t("shop.hm.signinBar"), button: t("shop.hm.signinBtn"), dismiss: t("shop.hm.dismiss") }} />
       <BottomNav items={tabs} label={t("nav.main")} />
-      <CartBoot country={deliverCountry} labels={{ error: t("shop.hm.error"), mismatch: t("shop.hm.mismatch") }} />
+      <CartBoot country={deliverCountry} region={region} labels={{ error: t("shop.hm.error"), mismatch: t("shop.hm.mismatch"), rebased: t("shop.hm.rebased") }} />
     </div>
   )
 }

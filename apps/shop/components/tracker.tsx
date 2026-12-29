@@ -19,19 +19,21 @@ let started = false
 
 const off = () => typeof navigator === "undefined" || !ENABLED || navigator.doNotTrack === "1"
 
-function country(): string | undefined {
-  const m = /(?:^|;\s*)sr-country=([A-Za-z]{2})(?:;|$)/.exec(document.cookie)
-  return m ? m[1]!.toUpperCase() : undefined
+/** Buyer region from the picker cookie (the old sr-country cookie is gone); sent as an event prop. */
+function region(): string | undefined {
+  const m = /(?:^|;\s*)sr-region=(NA|EU|AE|TR|SE)(?:;|$)/.exec(document.cookie)
+  return m ? m[1] : undefined
 }
 
 function base(): Ev {
   const lang = document.documentElement.lang
-  return { path: safePath(location.pathname), country: country(), locale: ["en", "sv", "fa", "tr"].includes(lang) ? lang : undefined, vw: Math.round(window.innerWidth), docH: Math.round(document.documentElement.scrollHeight) }
+  return { path: safePath(location.pathname), locale: ["en", "sv", "fa", "tr"].includes(lang) ? lang : undefined, vw: Math.round(window.innerWidth), docH: Math.round(document.documentElement.scrollHeight) }
 }
 
 function push(e: Ev) {
   if (off()) return
-  queue.push({ ...base(), ...e })
+  const r = region()
+  queue.push({ ...base(), ...e, ...(r ? { props: { ...(e.props as Props | undefined), region: r } } : {}) })
   if (queue.length >= 50) flush()
 }
 

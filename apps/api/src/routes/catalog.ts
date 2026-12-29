@@ -53,7 +53,8 @@ import {
   products,
 } from "@snapremote/db";
 import { createHash } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { hiddenProductIds } from "../regions.js";
+import { and, asc, count, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
@@ -329,8 +330,9 @@ export async function publicDtos(db: DbExec, ids: string[], country: string, loc
 }
 
 /** Visible = published, not archived, in an enabled country, available there, with an approved translation. */
-export function visibleWhere(country: string): SQL {
+export function visibleWhere(country: string, hiddenIds: string[] = []): SQL {
   return and(
+    hiddenIds.length ? notInArray(products.id, hiddenIds) : undefined,
     eq(products.status, "published"),
     isNull(products.archivedAt),
     sql`exists (select 1 from countries c where c.code = ${country} and c.enabled)`,
@@ -1363,7 +1365,7 @@ export const catalogRouteImpls: RouteImpl[] = [
       const rows = await db
         .select({ categoryId: products.categoryId, n: count() })
         .from(products)
-        .where(visibleWhere(input.country))
+        .where(visibleWhere(input.country, await hiddenProductIds(db, input.region)))
         .groupBy(products.categoryId);
       const own = new Map(rows.map((r) => [r.categoryId, r.n]));
       const children = group(cats, (c) => c.parentId ?? "");
@@ -1382,7 +1384,7 @@ export const catalogRouteImpls: RouteImpl[] = [
   implement(publicListProductsRoute, {
     tags: ["shop"],
     handler: async ({ db, input }) => {
-      const conds: SQL[] = [visibleWhere(input.country)];
+      const conds: SQL[] = [visibleWhere(input.country, await hiddenProductIds(db, input.region))];
       if (input.category) {
         const cats = await db.select().from(categories).where(isNull(categories.archivedAt));
         const root = cats.find((c) => c.slug === input.category);
@@ -1420,7 +1422,7 @@ export const catalogRouteImpls: RouteImpl[] = [
   implement(publicGetProductRoute, {
     tags: ["shop"],
     handler: async ({ db, input }) => {
-      const [row] = await db.select({ id: products.id }).from(products).where(and(eq(products.slug, input.slug), visibleWhere(input.country))).limit(1);
+      const [row] = await db.select({ id: products.id }).from(products).where(and(eq(products.slug, input.slug), visibleWhere(input.country, await hiddenProductIds(db, input.region)))).limit(1);
       const [dto] = row ? await publicDtos(db, [row.id], input.country, input.locale) : [];
       if (!dto) throw new ApiError(404, "not_found", "Product not found");
       return dto;

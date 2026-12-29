@@ -28,7 +28,7 @@ Status, PR stack and follow-ups: `STATUS.md`.
 - `apps/shop` (Next 15): buyer site, mobile-first (360 px), EN/SV/FA/TR with RTL for fa; strings in `packages/i18n` under your area's namespace.
 - `apps/backoffice`: one app, two hosts. `admin.*` → `/admin/*`, `ops.*` → `/ops/*` (middleware). Port screens from `mockup/src/pages`.
 - UIs call the API through the shared client only; server components use `INTERNAL_API_URL`/`API_URL`.
-- The English site must not imply Iran. Sample data follows language (EN American, SV Swedish, FA Iranian).
+- One catalog; every order ships to Iran (buyer region NA/EU/AE/TR/SE by IP). Sample data follows language (EN American, SV Swedish, FA Iranian).
 
 ## Git
 - Branch from `main`, one PR per change, squash-merged. Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
