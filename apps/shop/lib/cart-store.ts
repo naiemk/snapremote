@@ -12,7 +12,7 @@ import { ApiFail, api } from "./api"
  * silently on the first cart write); recipient, address and date are asked at checkout.
  */
 export type SlotPref = { mode: "next" | "day"; date: string | null }
-export type NoticeCode = "error" | "mismatch" | "rebased"
+export type NoticeCode = "error" | "mismatch" | "rebased" | "rate_limited"
 type State = {
   booted: boolean
   cart: CartDto | null
@@ -135,7 +135,7 @@ export const cartCount = (cart: CartDto | null) => cart?.deliveries.reduce((n, d
 
 const withBusy = async (variantId: string, fn: () => Promise<void>) => {
   set({ busy: [...state.busy, variantId], notice: null })
-  try { await fn() } catch (e) { void e; fail("error") } finally { set({ busy: state.busy.filter((b) => b !== variantId) }) }
+  try { await fn() } catch (e) { fail(e instanceof ApiFail && e.status === 429 ? "rate_limited" : "error") } finally { set({ busy: state.busy.filter((b) => b !== variantId) }) }
 }
 
 /** Adds one of a variant to the basket: no questions asked. The first add starts the guest session. */
@@ -153,7 +153,7 @@ export async function addVariant(variantId: string, qty = 1) {
     }
     if (!delivery) throw new Error("no delivery")
     set({ cart: await api.addItem(delivery.id, { variantId, qty }) })
-  }).catch((e) => { if (e instanceof ApiFail && e.status < 500) fail("error") })
+  }).catch((e) => { if (e instanceof ApiFail && e.status < 500) fail(e.status === 429 ? "rate_limited" : "error") })
 }
 
 /**

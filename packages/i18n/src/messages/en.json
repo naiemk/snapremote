@@ -398,6 +398,7 @@
   "buy.add.added": "Added to your cart.",
   "buy.add.viewCart": "View cart",
   "buy.add.error": "Could not add this item. Please try again.",
+  "shop.hm.rateLimited": "Too many new sessions from your network right now. Please wait a few minutes and try again.",
   "buy.add.addRecipient": "Add a recipient",
   "buy.cart.delivery": "Delivery {n}",
   "buy.cart.recipient": "Recipient",

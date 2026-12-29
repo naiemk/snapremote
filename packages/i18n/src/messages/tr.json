@@ -398,6 +398,7 @@
   "buy.add.added": "Sepetinize eklendi.",
   "buy.add.viewCart": "Sepeti gör",
   "buy.add.error": "Ürün eklenemedi. Lütfen tekrar deneyin.",
+  "shop.hm.rateLimited": "Ağınızdan şu anda çok fazla yeni oturum açıldı. Lütfen birkaç dakika bekleyip tekrar deneyin.",
   "buy.add.addRecipient": "Alıcı ekle",
   "buy.cart.delivery": "Teslimat {n}",
   "buy.cart.recipient": "Alıcı",

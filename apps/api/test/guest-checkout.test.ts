@@ -8,6 +8,7 @@ import { GUEST_ROUTES } from "@snapremote/schemas";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
+import { anonymousSignInsPerIpHour } from "../src/auth/auth.js";
 import { generateToken } from "../src/auth/tokens.js";
 import { FakeRail } from "../src/payments/fake.js";
 import { Rails } from "../src/payments/rails.js";
@@ -527,7 +528,14 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(toolVisible(wallet!, real)).toBe(wallet!.mcp ? true : false);
   });
 
-  it("anonymous sign-in is rate limited per IP (10 an hour)", async () => {
+  it("anonymous sign-in limit defaults to 120 an hour and is env-configurable", () => {
+    expect(anonymousSignInsPerIpHour({})).toBe(120);
+    expect(anonymousSignInsPerIpHour({ ANON_SIGNINS_PER_IP_HOUR: "5" })).toBe(5);
+    expect(anonymousSignInsPerIpHour({ ANON_SIGNINS_PER_IP_HOUR: "abc" })).toBe(120);
+  });
+
+  it("anonymous sign-in is rate limited per IP (10 an hour here)", async () => {
+    process.env.ANON_SIGNINS_PER_IP_HOUR = "10";
     const limited = await buildApp({ db, logLevel: "silent", baseUrl: BASE, devMode: true, rateLimit: true, trustProxy: 1 });
     try {
       const codes: number[] = [];
@@ -537,6 +545,7 @@ describe.skipIf(!available)("guest checkout", () => {
       // another IP is unaffected
       expect((await limited.inject({ method: "POST", url: "/v1/auth/sign-in/anonymous", payload: {}, headers: { origin: BASE, "x-forwarded-for": "203.0.113.78" } })).statusCode).toBe(200);
     } finally {
+      delete process.env.ANON_SIGNINS_PER_IP_HOUR;
       await limited.close();
     }
   });
