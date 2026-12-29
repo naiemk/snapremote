@@ -54,6 +54,17 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           <RequestProductForm locale={locale} country={country} initial={q} />
         </section>
       )}
+      {result && result.total <= 3 && (
+        <a
+          href={`/welcome/request?source=search&q=${encodeURIComponent(q)}`}
+          data-track="search-request-link"
+          data-testid="search-request-link"
+          className="block rounded-xl border border-line-200 bg-white p-3 active:scale-[0.99]"
+        >
+          <b className="block text-sm">{t("landing.search.cant")}</b>
+          <span className="text-sm text-ink-600">{t("landing.search.cantP")}</span>
+        </a>
+      )}
     </div>
   )
 }

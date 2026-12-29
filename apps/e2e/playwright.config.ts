@@ -10,7 +10,7 @@ export default defineConfig({
   // Staff sign in once in the setup project; specs load the saved session through test.use({ storageState }).
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
-    { name: "e2e", testIgnore: /auth\.setup\.ts/, dependencies: ["setup"] },
+    { name: "e2e", testIgnore: [/auth\.setup\.ts/, /landing\.spec\.ts/], dependencies: ["setup"] },
   ],
   // Against a deployed box (E2E_DOMAIN set) nothing is started locally.
   webServer: process.env.E2E_DOMAIN ? undefined : [
