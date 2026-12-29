@@ -78,8 +78,8 @@ export const api = {
     return call<unknown>("POST", "/v1/auth/sign-out", {})
   },
   getCart: () => call<CartDto>("GET", "/v1/cart"),
-  setCartCountry: (countryCode: DeliveryCountry) => call<CartDto>("PUT", "/v1/cart/country", { countryCode }),
-  addDelivery: (b: { countryCode?: DeliveryCountry; recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
+  setCartCountry: (countryCode: DeliveryCountry, region?: string) => call<CartDto>("PUT", "/v1/cart/country", { countryCode, region }),
+  addDelivery: (b: { countryCode?: DeliveryCountry; region?: string; recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
   updateDelivery: (id: string, b: DeliveryEdit) => call<CartDto>("PATCH", `/v1/cart/deliveries/${id}`, b),
   removeDelivery: (id: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${id}`),
   addItem: (deliveryId: string, b: { variantId: string; qty: number }) => call<CartDto>("POST", `/v1/cart/deliveries/${deliveryId}/items`, b),

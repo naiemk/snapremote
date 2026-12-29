@@ -1,14 +1,12 @@
 import Link from "next/link"
 import { Card, CardContent } from "@snapremote/ui"
 import { getT } from "../../lib/locale"
-import { getEnabledCountries } from "../../lib/countries"
+import { REGIONS } from "../../lib/regions"
 
 export default async function Onboarding() {
   const { t, locale } = await getT()
   const steps = ["step1", "step2", "step3"] as const
-  // The English site never names Iran; the other languages list every enabled country.
-  const countries = (await getEnabledCountries()).filter((c) => !(locale === "en" && c === "IR"))
-  const list = new Intl.ListFormat(locale === "fa" ? "fa-IR" : locale, { style: "long", type: "conjunction" }).format(countries.map((c) => t(`country.${c}`)))
+  const list = new Intl.ListFormat(locale === "fa" ? "fa-IR" : locale, { style: "long", type: "conjunction" }).format(REGIONS.map((r) => t(`region.${r}`)))
   const faq = ["1", "2", "3"] as const
   return (
     <div className="space-y-6">
@@ -23,12 +21,10 @@ export default async function Onboarding() {
           </Card>
         ))}
       </div>
-      {countries.length > 0 && (
-        <section className="space-y-1" data-testid="onboarding-countries">
+      <section className="space-y-1" data-testid="onboarding-countries">
           <h2 className="font-semibold">{t("shop.onboarding.countries.title")}</h2>
           <p className="text-sm text-ink-600">{t("shop.onboarding.countries.body", { list })}</p>
-        </section>
-      )}
+      </section>
       <section className="space-y-1">
         <h2 className="font-semibold">{t("shop.onboarding.pay.title")}</h2>
         <p className="text-sm text-ink-600">{t("shop.onboarding.pay.body")}</p>

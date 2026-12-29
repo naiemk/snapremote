@@ -198,8 +198,8 @@ export const packageRoutes: RouteImpl[] = [
   implement(packageMarginRoute, { tags: ["packages"], handler: async ({ db, input }) => packageMargin(db, input.id, input.country) }),
 
   // ---- public
-  implement(publicListPackagesRoute, { tags: ["shop"], handler: async ({ db, input }) => ({ packages: await listPublicPackages(db, input.country, input.locale) }) }),
-  implement(publicGetPackageRoute, { tags: ["shop"], handler: async ({ db, input }) => getPublicPackage(db, input.slug, input.country, input.locale, input.date) }),
+  implement(publicListPackagesRoute, { tags: ["shop"], handler: async ({ db, input }) => ({ packages: await listPublicPackages(db, input.country, input.locale, input.region) }) }),
+  implement(publicGetPackageRoute, { tags: ["shop"], handler: async ({ db, input }) => getPublicPackage(db, input.slug, input.country, input.locale, input.date, input.region) }),
 
   // ---- cart
   implement(addCartPackageRoute, {

@@ -18,6 +18,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
+import { hiddenProductIds } from "../regions.js";
 import { priceVariants, type PricedVariant } from "../orders/pricing.js";
 import { num } from "../routes/payments.js";
 import { projectMargin } from "./margin.js";
@@ -226,12 +227,13 @@ async function visibleVersion(db: DbExec, planId: string, date: string): Promise
   );
 }
 
-async function publicPackage(db: DbExec, plan: Plan, price: typeof packagePlanPrices.$inferSelect, country: string, locale: Locale, date: string): Promise<PublicPackage | null> {
+async function publicPackage(db: DbExec, plan: Plan, price: typeof packagePlanPrices.$inferSelect, country: string, locale: Locale, date: string, hidden: Set<string> = new Set()): Promise<PublicPackage | null> {
   const version = await visibleVersion(db, plan.id, date);
   if (!version) return null;
   const items = await db.select().from(packageItems).where(eq(packageItems.versionId, version.id)).orderBy(asc(packageItems.id));
   const priced = await priceVariants(db, country, items.map((i) => i.variantId));
   if (!items.length || items.some((i) => !priced.has(i.variantId))) return null;
+  if (items.some((i) => hidden.has(priced.get(i.variantId)!.productId))) return null;
   const pubItems = items.map((i) => {
     const p = priced.get(i.variantId)!;
     return { variantId: i.variantId, name: pick(p.name, locale), unit: p.unit, qty: i.qty, kind: i.kind as "core" | "flexible", unitPriceMinor: num(p.amountMinor) };
@@ -267,23 +269,24 @@ async function publicPackage(db: DbExec, plan: Plan, price: typeof packagePlanPr
   };
 }
 
-export async function listPublicPackages(db: DbExec, country: string, locale: Locale): Promise<PublicPackage[]> {
+export async function listPublicPackages(db: DbExec, country: string, locale: Locale, region?: string): Promise<PublicPackage[]> {
+  const hidden = new Set(await hiddenProductIds(db, region));
   const plans = await db.select().from(packagePlans).where(and(eq(packagePlans.status, "published"), isNull(packagePlans.archivedAt))).orderBy(asc(packagePlans.size), asc(packagePlans.tier), asc(packagePlans.slug));
   const today = todayUtc();
   const out: PublicPackage[] = [];
   for (const plan of plans) {
     const [price] = await db.select().from(packagePlanPrices).where(and(eq(packagePlanPrices.planId, plan.id), eq(packagePlanPrices.countryCode, country))).limit(1);
     if (!price) continue;
-    const dto = await publicPackage(db, plan, price, country, locale, today);
+    const dto = await publicPackage(db, plan, price, country, locale, today, hidden);
     if (dto) out.push(dto);
   }
   return out;
 }
 
-export async function getPublicPackage(db: DbExec, slug: string, country: string, locale: Locale, date?: string): Promise<PublicPackage> {
+export async function getPublicPackage(db: DbExec, slug: string, country: string, locale: Locale, date?: string, region?: string): Promise<PublicPackage> {
   const [plan] = await db.select().from(packagePlans).where(and(eq(packagePlans.slug, slug), eq(packagePlans.status, "published"), isNull(packagePlans.archivedAt))).limit(1);
   const [price] = plan ? await db.select().from(packagePlanPrices).where(and(eq(packagePlanPrices.planId, plan.id), eq(packagePlanPrices.countryCode, country))).limit(1) : [];
-  const dto = plan && price ? await publicPackage(db, plan, price, country, locale, date ?? todayUtc()) : null;
+  const dto = plan && price ? await publicPackage(db, plan, price, country, locale, date ?? todayUtc(), new Set(await hiddenProductIds(db, region))) : null;
   if (!dto) throw new ApiError(404, "not_found", "Package not found");
   return dto;
 }

@@ -11,6 +11,7 @@ import {
   type Locale,
 } from "@snapremote/schemas";
 import { contentPageProducts, contentPages, products } from "@snapremote/db";
+import { hiddenProductIds } from "../regions.js";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -205,7 +206,7 @@ export const contentRoutes: RouteImpl[] = [
       const links = await db.select().from(contentPageProducts).where(eq(contentPageProducts.pageId, r.id)).orderBy(asc(contentPageProducts.sort));
       // Only products visible in this country (published, available, priced) are shown.
       const ok = links.length
-        ? await db.select({ id: products.id }).from(products).where(and(inArray(products.id, links.map((l) => l.productId)), visibleWhere(input.country)))
+        ? await db.select({ id: products.id }).from(products).where(and(inArray(products.id, links.map((l) => l.productId)), visibleWhere(input.country, await hiddenProductIds(db, input.region))))
         : [];
       const visible = ok.length ? await publicDtos(db, ok.map((o) => o.id), input.country, input.locale) : [];
       const order = new Map(links.map((l, i) => [l.productId, i]));

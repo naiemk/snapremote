@@ -10,6 +10,7 @@ import {
   type SearchSynonym,
 } from "@snapremote/schemas";
 import { productRequests, productSearchIndex, productTranslations, products, searchQueries, searchSynonyms } from "@snapremote/db";
+import { hiddenProductIds } from "../regions.js";
 import { and, count, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { DbExec } from "../audit.js";
 import { ApiError } from "../errors.js";
@@ -91,7 +92,7 @@ export const searchRoutes: RouteImpl[] = [
       const alts = await expandQuery(db, input.q);
       if (!alts.length) return { products: [], total: 0, suggestions: await popularQueries(db, input.country, 5) };
       const score = sql<number>`greatest(${sql.join(alts.map(altScore), sql`, `)})`;
-      const where = and(visibleWhere(input.country), sql`${score} >= ${MIN_SCORE}`);
+      const where = and(visibleWhere(input.country, await hiddenProductIds(db, input.region)), sql`${score} >= ${MIN_SCORE}`);
       const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(products).innerJoin(productSearchIndex, eq(productSearchIndex.productId, products.id)).where(where);
       const rows = await db
         .select({ id: products.id })

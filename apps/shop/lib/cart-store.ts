@@ -12,7 +12,7 @@ import { ApiFail, api } from "./api"
  * silently on the first cart write); recipient, address and date are asked at checkout.
  */
 export type SlotPref = { mode: "next" | "day"; date: string | null }
-export type NoticeCode = "error" | "mismatch"
+export type NoticeCode = "error" | "mismatch" | "rebased"
 type State = {
   booted: boolean
   cart: CartDto | null
@@ -21,6 +21,8 @@ type State = {
   addressId: string | null
   /** The shop country (cookie), set by CartBoot: the cart is priced from it until an address is chosen. */
   country: string | null
+  /** The buyer region (cookie or IP default), sent with the cart so per-region product hiding applies at checkout. */
+  region: string | null
   pref: SlotPref
   busy: string[]
   notice: NoticeCode | null
@@ -30,7 +32,7 @@ type State = {
 
 const ADDRESS_KEY = "sr-address"
 const PREF_KEY = "sr-slot-pref"
-const initial: State = { booted: false, cart: null, recipients: null, addressId: null, country: null, pref: { mode: "next", date: null }, busy: [], notice: null, signedIn: null, anonymous: false }
+const initial: State = { booted: false, cart: null, recipients: null, addressId: null, country: null, region: null, pref: { mode: "next", date: null }, busy: [], notice: null, signedIn: null, anonymous: false }
 
 let state = initial
 const listeners = new Set<() => void>()
@@ -88,6 +90,7 @@ export function bootStore() {
   )
 }
 
+export const setShopRegion = (region: string | null) => { if (state.region !== region) set({ region }) }
 export const setShopCountry = (country: string | null) => { if (state.country !== country) set({ country }) }
 
 export async function refreshCart() {
@@ -135,17 +138,20 @@ export async function addVariant(variantId: string, qty = 1) {
     await api.ensureGuest()
     let cart = await api.getCart()
     const hasItems = cart.deliveries.some((d) => d.items.length > 0 || d.package !== null)
+    // A basket started before the single catalog may be for another country: move it to Iran (dropping its
+    // deliveries, which were addressed elsewhere) and tell the buyer, instead of a dead end.
     if (cart.countryCode && state.country && cart.countryCode !== state.country && hasItems) {
-      set({ cart })
-      return fail("mismatch")
+      for (const d of cart.deliveries) cart = await api.removeDelivery(d.id)
+      cart = await api.setCartCountry(state.country as NonNullable<CartDto["countryCode"]>, state.region ?? undefined)
+      set({ cart, notice: "rebased" })
     }
-    // An empty basket follows the shop country; the API refuses to move one that already has a delivery address.
-    if (state.country && cart.countryCode !== state.country && !hasItems) {
-      try { cart = await api.setCartCountry(state.country as NonNullable<CartDto["countryCode"]>) } catch (e) { if (!(e instanceof ApiFail)) throw e; set({ cart }); return fail("mismatch") }
+    // The basket follows the shop country and region (the region drives per-region product hiding at checkout).
+    if (state.country && (cart.countryCode !== state.country || (state.region && cart.region !== state.region))) {
+      try { cart = await api.setCartCountry(state.country as NonNullable<CartDto["countryCode"]>, state.region ?? undefined) } catch (e) { if (!(e instanceof ApiFail)) throw e; set({ cart }); return fail("mismatch") }
     }
     let delivery = cart.deliveries[0]
     if (!delivery) {
-      cart = await api.addDelivery(state.country ? { countryCode: state.country as NonNullable<CartDto["countryCode"]> } : {})
+      cart = await api.addDelivery(state.country ? { countryCode: state.country as NonNullable<CartDto["countryCode"]>, region: state.region ?? undefined } : {})
       delivery = cart.deliveries[0]
     }
     if (!delivery) throw new Error("no delivery")

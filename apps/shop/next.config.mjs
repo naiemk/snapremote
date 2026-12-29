@@ -9,4 +9,6 @@ export default {
   outputFileTracingRoot: path.join(here, "../../"),
   transpilePackages: ["@snapremote/ui", "@snapremote/i18n"],
   poweredByHeader: false,
+  // The bundled GeoIP database is read at runtime by lib/regions.ts.
+  outputFileTracingIncludes: { "/**": ["./data/**"] },
 }

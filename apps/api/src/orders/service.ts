@@ -38,6 +38,7 @@ import { num } from "../routes/payments.js";
 import { rewardReferralOnDelivery } from "../referrals/service.js";
 import { transitionDelivery, syncOrderState, type Tx } from "./machine.js";
 import { expandPackage, resolveVersion } from "../packages/service.js";
+import { assertNotHidden } from "../regions.js";
 import { deliveryFee, loadPricingMap, pricingOrRefuse, priceVariants, validateDeliveryTarget } from "./pricing.js";
 
 export const QUOTE_TTL_MS = 15 * 60 * 1000;
@@ -73,7 +74,7 @@ export async function bumpCart(db: DbExec, cartId: string): Promise<void> {
 
 export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
   const cart = await openCart(db, uid, false);
-  if (!cart) return { id: null, version: 0, currency: currencyForCountry(null), countryCode: null, deliveries: [], subtotalMinor: 0 };
+  if (!cart) return { id: null, version: 0, currency: currencyForCountry(null), countryCode: null, region: null, deliveries: [], subtotalMinor: 0 };
   const ds = await db.select().from(cartDeliveries).where(eq(cartDeliveries.cartId, cart.id)).orderBy(asc(cartDeliveries.createdAt), asc(cartDeliveries.id));
   const items = ds.length ? await db.select().from(cartItems).where(inArray(cartItems.cartDeliveryId, ds.map((d) => d.id))).orderBy(asc(cartItems.id)) : [];
   const addrs = ds.some((d) => d.addressId) ? await db.select().from(addresses).where(inArray(addresses.id, ds.flatMap((d) => (d.addressId ? [d.addressId] : [])))) : [];
@@ -109,7 +110,7 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
     total += subtotal;
     out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, giftCard: (d.giftCard as GiftCard | null), hidePrices: d.hidePrices, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
   }
-  return { id: cart.id, version: cart.version, currency: cart.currency, countryCode: (cart.countryCode as CartDto["countryCode"]) ?? null, deliveries: out, subtotalMinor: total };
+  return { id: cart.id, version: cart.version, currency: cart.currency, countryCode: (cart.countryCode as CartDto["countryCode"]) ?? null, region: (cart.region as CartDto["region"]) ?? null, deliveries: out, subtotalMinor: total };
 }
 
 async function cartPackageBlock(db: DbExec, planId: string, country: string | null, date: string | null): Promise<NonNullable<CartDto["deliveries"][number]["package"]>> {
@@ -161,6 +162,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
   let subtotal = 0;
   let fees = 0;
   let discount = 0;
+  const hiddenCheck: string[] = [];
   for (const d of ds) {
     const target = await validateDeliveryTarget(db, uid, d);
     assertCartCountry(cart, target.countryCode);
@@ -172,6 +174,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       if (!p) throw new ApiError(409, "item_unavailable", "An item in your cart is no longer available for this delivery");
       if (p.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", "Item currency does not match the cart");
       lists.set(p.priceListId, p.priceListVersion);
+      hiddenCheck.push(p.productId);
       const unit = num(p.amountMinor);
       return { variantId: i.variantId, sku: p.sku, qty: i.qty, unitPriceMinor: unit, lineTotalMinor: unit * i.qty, priceListId: p.priceListId, priceListVersion: p.priceListVersion };
     });
@@ -182,6 +185,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       if (ex.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", "Package currency does not match the cart");
       for (const l of ex.lines) {
         lists.set(l.priced.priceListId, l.priced.priceListVersion);
+        hiddenCheck.push(l.priced.productId);
         lines.push({ variantId: l.item.variantId, sku: l.priced.sku, qty: l.item.qty, unitPriceMinor: l.unitPriceMinor, lineTotalMinor: l.lineTotalMinor, priceListId: l.priced.priceListId, priceListVersion: l.priced.priceListVersion, packageVersionId: ex.version.id });
       }
       pkgInfo = { planId: ex.plan.id, versionId: ex.version.id, discountMinor: ex.discountMinor };
@@ -207,6 +211,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       amountToFreeDeliveryMinor: fee.amountToFreeMinor,
     });
   }
+  await assertNotHidden(db, cart.region, hiddenCheck);
   const result = {
     cart,
     body: {

@@ -285,3 +285,4 @@ export * from "./compliance.js";
 export * from "./audit.js";
 export * from "./analytics.js";
 export * from "./analytics-scrub.js";
+export * from "./regions.js";

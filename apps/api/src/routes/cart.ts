@@ -14,6 +14,7 @@ import { currencyForCountry } from "@snapremote/money";
 import type { DbExec } from "../audit.js";
 import type { Principal } from "../auth/principal.js";
 import { ApiError } from "../errors.js";
+import { assertNotHidden } from "../regions.js";
 import { bumpCart, cartDto, openCart } from "../orders/service.js";
 import { deliveryMissing, priceVariants, validateDeliveryTarget } from "../orders/pricing.js";
 import { assertEnabled } from "./recipients.js";
@@ -83,6 +84,7 @@ export const cartRoutes: RouteImpl[] = [
       const uid = userId(principal);
       await assertEnabled(db, input.countryCode);
       const cart = (await openCart(db, uid, true, input.countryCode))!;
+      await setRegion(db, cart, input.region);
       await rebaseEmptyCart(db, cart, input.countryCode, true);
       return cartDto(db, uid);
     },
@@ -96,6 +98,7 @@ export const cartRoutes: RouteImpl[] = [
       const target = { recipientId: input.recipientId ?? null, addressId: input.addressId ?? null, deliveryDate: input.deliveryDate ?? null, windowId: input.windowId ?? null };
       if (input.countryCode) await assertEnabled(db, input.countryCode);
       let cart = (await openCart(db, uid, true, input.countryCode ?? null))!;
+      await setRegion(db, cart, input.region);
       if (input.countryCode) cart = await rebaseEmptyCart(db, cart, input.countryCode);
       cart = await lockCart(db, cart.id);
       await checkTarget(db, uid, cart, target);
@@ -152,6 +155,7 @@ export const cartRoutes: RouteImpl[] = [
         const p = priced.get(input.variantId);
         if (!p) throw new ApiError(409, "item_unavailable", "This item is not available for that delivery");
         if (p.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", `This item is priced in ${p.currency} but your basket is in ${cart.currency}`);
+        await assertNotHidden(db, cart.region, [p.productId]);
       }
       const [existing] = await db.select().from(cartItems).where(and(eq(cartItems.cartDeliveryId, d.id), eq(cartItems.variantId, input.variantId))).limit(1);
       if (existing) {
@@ -193,6 +197,13 @@ export const cartRoutes: RouteImpl[] = [
     audit: { action: "cart.remove_item", ...audit, entityId: cartId },
   }),
 ];
+
+/** Records the buyer region on the basket (it only decides which products are hidden; the delivery country stays Iran). */
+async function setRegion(db: DbExec, cart: typeof carts.$inferSelect, region: string | undefined): Promise<void> {
+  if (!region || cart.region === region) return;
+  await db.update(carts).set({ region }).where(eq(carts.id, cart.id));
+  cart.region = region;
+}
 
 async function countryOf(db: DbExec, uid: string, addressId: string | null): Promise<string | null> {
   if (!addressId) return null;

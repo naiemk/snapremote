@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineRoute } from "./index.js";
 import { countryCodeSchema, currencySchema, localeSchema, minorSchema, productStatusSchema } from "./commerce.js";
+import { regionSchema } from "./regions.js";
 import { cartDtoSchema } from "./orders.js";
 
 const uuid = z.string().uuid();
@@ -218,7 +219,7 @@ export const publicPackageSchema = z.object({
   upcomingWeeks: z.array(z.object({ weekStart: ymd, whatChanges: z.string() })),
 });
 export type PublicPackage = z.infer<typeof publicPackageSchema>;
-const ctx = { locale: localeSchema.default("en"), country: countryCodeSchema };
+const ctx = { locale: localeSchema.default("en"), country: countryCodeSchema, region: regionSchema.optional() };
 export const publicListPackagesRoute = defineRoute({
   name: "browse_packages",
   method: "GET",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineRoute } from "./route.js";
 import { countryCodeSchema, localeSchema } from "./commerce.js";
+import { regionSchema } from "./regions.js";
 import { publicProductSchema } from "./catalog.js";
 
 const uuid = z.string().uuid();
@@ -151,7 +152,7 @@ export const deleteContentPageRoute = defineRoute({
 });
 
 // ---- public (shop) -------------------------------------------------------------------------
-const publicCtx = { locale: localeSchema.default("en"), country: countryCodeSchema };
+const publicCtx = { locale: localeSchema.default("en"), country: countryCodeSchema, region: regionSchema.optional() };
 
 export const browseContentPagesRoute = defineRoute({
   name: "browse_content_pages",

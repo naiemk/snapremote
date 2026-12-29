@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineRoute } from "./index.js";
 import { countryCodeSchema, currencySchema, localeSchema, minorSchema, productStatusSchema } from "./commerce.js";
+import { regionSchema } from "./regions.js";
 
 const uuid = z.string().uuid();
 const iso = z.string().datetime();
@@ -610,7 +611,7 @@ export const setProductMediaRoute = defineRoute({
 });
 
 // ---- public catalog -----------------------------------------------------------------------------------
-const publicCtx = { locale: localeSchema.default("en"), country: countryCodeSchema };
+const publicCtx = { locale: localeSchema.default("en"), country: countryCodeSchema, /** Buyer region: products hidden for it are left out. */ region: regionSchema.optional() };
 export const publicListCategoriesRoute = defineRoute({
   name: "browse_categories",
   method: "GET",
