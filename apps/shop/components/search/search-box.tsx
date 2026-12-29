@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { Search } from "lucide-react"
 import { createT, type Locale } from "@snapremote/i18n"
 import { api } from "../../lib/api"
+import { useStore } from "../../lib/cart-store"
 import { field } from "../buy/styles"
 
 const RECENT_KEY = "sr-recent-searches"
@@ -32,6 +33,7 @@ export function SearchBox({ locale, country, initial }: { locale: Locale; countr
   const t = createT(locale)
   const router = useRouter()
   const [q, setQ] = useState(initial)
+  const region = useStore((s) => s.region)
   const [open, setOpen] = useState(false)
   const [hits, setHits] = useState<Hit[]>([])
   const [recent, setRecent] = useState<string[]>([])
@@ -49,12 +51,12 @@ export function SearchBox({ locale, country, initial }: { locale: Locale; countr
     const mine = ++seq.current
     const timer = setTimeout(() => {
       api
-        .searchProducts(term, country, locale, 5)
+        .searchProducts(term, country, locale, 5, region ?? undefined)
         .then((r) => mine === seq.current && setHits(r.products.map((p) => ({ slug: p.slug, name: p.name }))))
         .catch(() => mine === seq.current && setHits([]))
     }, 200)
     return () => clearTimeout(timer)
-  }, [q, country, locale, initial])
+  }, [q, country, locale, initial, region])
 
   const go = (term: string) => {
     const v = term.trim()

@@ -6,6 +6,7 @@ import type { RecipientDto } from "@snapremote/schemas"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
+import { useStore } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 import { errorText, field, okText } from "./styles"
 
@@ -23,6 +24,7 @@ function Form({ locale, planId }: { locale: Locale; planId: string }) {
   const [rid, setRid] = useState("")
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const shopRegion = useStore((s) => s.region)
 
   useEffect(() => {
     api.listRecipients().then((d) => { setRecipients(d.recipients); setRid(d.recipients[0]?.id ?? "") }, () => setRecipients([]))
@@ -42,11 +44,11 @@ function Form({ locale, planId }: { locale: Locale; planId: string }) {
         const check = await api.serviceArea(addr.id)
         const date = check.orderableDates[0]
         if (!date) return setMsg({ ok: false, text: t("buy.add.noDates") })
-        const next = await api.addDelivery({ recipientId: r.id, addressId: addr.id, deliveryDate: date, windowId: check.deliveryWindows[0]?.id ?? null })
+        const next = await api.addDelivery({ region: shopRegion ?? undefined, recipientId: r.id, addressId: addr.id, deliveryDate: date, windowId: check.deliveryWindows[0]?.id ?? null })
         delivery = next.deliveries.find((d) => d.recipientId === r.id && !d.package)
       }
       if (!delivery) throw new Error("no delivery")
-      await api.addCartPackage(delivery.id, planId)
+      await api.addCartPackage(delivery.id, planId, shopRegion ?? undefined)
       setMsg({ ok: true, text: t("shop.pkg.added") })
     } catch (e) {
       setMsg({ ok: false, text: e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("shop.pkg.error") })

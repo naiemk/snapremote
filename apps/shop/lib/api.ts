@@ -46,8 +46,8 @@ function splitContact(b: { text: string; details?: string; contact?: string; cou
 }
 
 export const api = {
-  searchProducts: (q: string, country: string, locale: string, limit = 24) =>
-    call<SearchResult>("GET", `/v1/catalog/search?${new URLSearchParams({ q, country, locale, limit: String(limit) })}`),
+  searchProducts: (q: string, country: string, locale: string, limit = 24, region?: string) =>
+    call<SearchResult>("GET", `/v1/catalog/search?${new URLSearchParams({ q, country, locale, limit: String(limit), ...(region ? { region } : {}) })}`),
   popularSearches: (country: string) => call<{ queries: string[] }>("GET", `/v1/catalog/search/popular?${new URLSearchParams({ country })}`),
   requestProduct: (b: { text: string; details?: string; contact?: string; country: string; locale: string }) =>
     call<{ id: string }>("POST", "/v1/product-requests", { ...splitContact(b), idempotencyKey: crypto.randomUUID() }),
@@ -84,7 +84,7 @@ export const api = {
   removeDelivery: (id: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${id}`),
   addItem: (deliveryId: string, b: { variantId: string; qty: number }) => call<CartDto>("POST", `/v1/cart/deliveries/${deliveryId}/items`, b),
   updateItem: (id: string, b: { qty?: number; note?: string | null }) => call<CartDto>("PATCH", `/v1/cart/items/${id}`, b),
-  addCartPackage: (deliveryId: string, packagePlanId: string) => call<CartDto>("PUT", `/v1/cart/deliveries/${deliveryId}/package`, { packagePlanId }),
+  addCartPackage: (deliveryId: string, packagePlanId: string, region?: string) => call<CartDto>("PUT", `/v1/cart/deliveries/${deliveryId}/package`, { packagePlanId, region }),
   removeCartPackage: (deliveryId: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${deliveryId}/package`),
   removeItem: (id: string) => call<CartDto>("DELETE", `/v1/cart/items/${id}`),
   listPolicies: () => call<{ policies: PolicyVersionDto[] }>("GET", "/v1/policies"),

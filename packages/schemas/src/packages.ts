@@ -242,7 +242,7 @@ export const addCartPackageRoute = defineRoute({
   name: "add_cart_package",
   method: "PUT",
   path: "/v1/cart/deliveries/:id/package",
-  input: z.object({ id: uuid, packagePlanId: uuid }),
+  input: z.object({ id: uuid, packagePlanId: uuid, /** Buyer region: sets the basket region so per-region hiding applies to package-only baskets. */ region: regionSchema.optional() }),
   output: cartDtoSchema,
   scope: "self",
 });

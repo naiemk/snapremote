@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, countries, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations, productVariants, products, runMigrations } from "@snapremote/db";
+import { apiTokens, auditLog, countries, createDb, deliveryWindows, packageItems, packagePlanPrices, packagePlans, packageVersions, priceLists, prices, productCountries, productTranslations, productVariants, products, runMigrations } from "@snapremote/db";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -97,12 +97,15 @@ describe.skipIf(!(container ?? externalUrl))("region rules", () => {
     const got = await call("GET", "/v1/admin/region-rules", reader);
     expect(got.statusCode).toBe(200);
     expect(got.json().rules.EU.hiddenProductIds).toEqual([]);
+    expect((await call("PUT", "/v1/admin/region-rules", admin, { rules: { EU: { hiddenProductIds: ["00000000-0000-4000-8000-000000000000"] } } })).statusCode).toBe(400);
     expect((await call("PUT", "/v1/admin/region-rules", reader, { rules: { EU: { hiddenProductIds: [secretId] } } })).statusCode).toBe(403);
     expect((await call("PUT", "/v1/admin/region-rules", admin, { rules: { EU: { hiddenProductIds: ["nope"] } } })).statusCode).toBe(400);
     const put = await call("PUT", "/v1/admin/region-rules", admin, { rules: { EU: { hiddenProductIds: [secretId] } } });
     expect(put.statusCode).toBe(200);
     expect(put.json().rules.EU.hiddenProductIds).toEqual([secretId]);
-    expect((await db.select().from(auditLog).where(eq(auditLog.action, "region_rules.set"))).length).toBe(1);
+    const audits = await db.select().from(auditLog).where(eq(auditLog.action, "region_rules.set"));
+    expect(audits.length).toBe(1);
+    expect((audits[0]!.before as { EU: { hiddenProductIds: string[] } }).EU.hiddenProductIds).toEqual([]);
   });
 
   it("hides the product only in the region it is hidden for", async () => {
@@ -139,5 +142,34 @@ describe.skipIf(!(container ?? externalUrl))("region rules", () => {
     expect(q.json().code).toBe("item_unavailable");
     // The same basket in a region without the rule is fine for the catalog (region NA).
     expect((await call("PUT", "/v1/cart/country", h, { countryCode: "US", region: "NA" })).json().region).toBe("NA");
+  });
+
+  it("package-only baskets cannot get around region hiding (at add and at quote)", async () => {
+    const [plan] = await db.insert(packagePlans).values({ slug: "region-pkg", size: "single", tier: "basic", cadence: "weekly", status: "published" }).returning();
+    await db.insert(packagePlanPrices).values({ planId: plan!.id, countryCode: "US", currency: "EUR", priceMinor: 1000n });
+    const date = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    const [ver] = await db.insert(packageVersions).values({ planId: plan!.id, weekStart: date, status: "published", publishedAt: new Date() }).returning();
+    await db.insert(packageItems).values({ versionId: ver!.id, variantId: secretVariant, qty: 1 });
+    await call("PUT", "/v1/admin/region-rules", admin, { rules: { EU: { hiddenProductIds: [secretId] } } });
+    const mkCart = async () => {
+      const g = await call("POST", "/v1/auth/sign-in/anonymous", {}, {});
+      const h = { cookie: g.cookies.map((c) => `${c.name}=${c.value}`).join("; ") };
+      const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US" })).json().id as string;
+      const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
+      const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US", recipientId: rid, addressId: a.json().id, deliveryDate: date, windowId: usWindow });
+      return { h, cd: added.json().deliveries[0].id as string };
+    };
+    // At add: the request carries the region, the basket had none.
+    const a = await mkCart();
+    const blocked = await call("PUT", `/v1/cart/deliveries/${a.cd}/package`, a.h, { packagePlanId: plan!.id, region: "EU" });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().code).toBe("item_unavailable");
+    // At quote: added while in NA, then the basket moves to EU.
+    const b = await mkCart();
+    expect((await call("PUT", `/v1/cart/deliveries/${b.cd}/package`, b.h, { packagePlanId: plan!.id, region: "NA" })).statusCode).toBe(200);
+    await call("PUT", "/v1/cart/country", b.h, { countryCode: "US", region: "EU" });
+    const q = await call("POST", "/v1/checkout/quote", b.h, {});
+    expect(q.statusCode).toBe(409);
+    expect(q.json().code).toBe("item_unavailable");
   });
 });

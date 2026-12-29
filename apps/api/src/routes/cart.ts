@@ -8,7 +8,7 @@ import {
   updateCartDeliveryRoute,
   updateCartItemRoute,
 } from "@snapremote/schemas";
-import { addresses, cartDeliveries, cartItems, carts, recipients } from "@snapremote/db";
+import { addresses, cartDeliveries, cartItems, carts, productVariants, recipients } from "@snapremote/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { currencyForCountry } from "@snapremote/money";
 import type { DbExec } from "../audit.js";
@@ -156,6 +156,9 @@ export const cartRoutes: RouteImpl[] = [
         if (!p) throw new ApiError(409, "item_unavailable", "This item is not available for that delivery");
         if (p.currency !== cart.currency) throw new ApiError(409, "currency_mismatch", `This item is priced in ${p.currency} but your basket is in ${cart.currency}`);
         await assertNotHidden(db, cart.region, [p.productId]);
+      } else {
+        const [v] = await db.select({ productId: productVariants.productId }).from(productVariants).where(eq(productVariants.id, input.variantId)).limit(1);
+        if (v) await assertNotHidden(db, cart.region, [v.productId]);
       }
       const [existing] = await db.select().from(cartItems).where(and(eq(cartItems.cartDeliveryId, d.id), eq(cartItems.variantId, input.variantId))).limit(1);
       if (existing) {
@@ -199,7 +202,7 @@ export const cartRoutes: RouteImpl[] = [
 ];
 
 /** Records the buyer region on the basket (it only decides which products are hidden; the delivery country stays Iran). */
-async function setRegion(db: DbExec, cart: typeof carts.$inferSelect, region: string | undefined): Promise<void> {
+export async function setRegion(db: DbExec, cart: typeof carts.$inferSelect, region: string | undefined): Promise<void> {
   if (!region || cart.region === region) return;
   await db.update(carts).set({ region }).where(eq(carts.id, cart.id));
   cart.region = region;

@@ -85,12 +85,18 @@ export function bootStore() {
       set({ signedIn: !!s?.user, anonymous: !!s?.user?.isAnonymous })
       if (!s?.user) return set({ recipients: [] })
       await Promise.all([refreshCart(), refreshRecipients()])
+      if (state.cart?.id) await syncCart().catch(() => undefined)
     },
     () => set({ recipients: [], signedIn: false }),
   )
 }
 
-export const setShopRegion = (region: string | null) => { if (state.region !== region) set({ region }) }
+export const setShopRegion = (region: string | null) => {
+  if (state.region === region) return
+  set({ region })
+  // A picker change re-scopes an existing basket right away (hiding is decided from the basket's region).
+  if (state.booted && state.cart?.id) void syncCart().catch(() => undefined)
+}
 export const setShopCountry = (country: string | null) => { if (state.country !== country) set({ country }) }
 
 export async function refreshCart() {
@@ -137,18 +143,9 @@ export async function addVariant(variantId: string, qty = 1) {
   await withBusy(variantId, async () => {
     await api.ensureGuest()
     let cart = await api.getCart()
-    const hasItems = cart.deliveries.some((d) => d.items.length > 0 || d.package !== null)
-    // A basket started before the single catalog may be for another country: move it to Iran (dropping its
-    // deliveries, which were addressed elsewhere) and tell the buyer, instead of a dead end.
-    if (cart.countryCode && state.country && cart.countryCode !== state.country && hasItems) {
-      for (const d of cart.deliveries) cart = await api.removeDelivery(d.id)
-      cart = await api.setCartCountry(state.country as NonNullable<CartDto["countryCode"]>, state.region ?? undefined)
-      set({ cart, notice: "rebased" })
-    }
-    // The basket follows the shop country and region (the region drives per-region product hiding at checkout).
-    if (state.country && (cart.countryCode !== state.country || (state.region && cart.region !== state.region))) {
-      try { cart = await api.setCartCountry(state.country as NonNullable<CartDto["countryCode"]>, state.region ?? undefined) } catch (e) { if (!(e instanceof ApiFail)) throw e; set({ cart }); return fail("mismatch") }
-    }
+    const synced = await syncCart(cart)
+    if (!synced) return
+    cart = synced
     let delivery = cart.deliveries[0]
     if (!delivery) {
       cart = await api.addDelivery(state.country ? { countryCode: state.country as NonNullable<CartDto["countryCode"]>, region: state.region ?? undefined } : {})
@@ -157,6 +154,32 @@ export async function addVariant(variantId: string, qty = 1) {
     if (!delivery) throw new Error("no delivery")
     set({ cart: await api.addItem(delivery.id, { variantId, qty }) })
   }).catch((e) => { if (e instanceof ApiFail && e.status < 500) fail("error") })
+}
+
+/**
+ * Brings the basket in line with the shop country and buyer region. A basket started before the single catalog may be
+ * for another country (or have no country but an address elsewhere): its deliveries are dropped and it moves to Iran,
+ * with a notice, instead of ending in 409 country_mismatch forever. The region is written so per-region product hiding
+ * applies at add, quote and order (region hiding is a storefront rule, not a compliance control). Null = failed (notice set).
+ */
+export async function syncCart(known?: CartDto): Promise<CartDto | null> {
+  let cart = known ?? (await api.getCart())
+  const country = (state.country ?? "IR") as NonNullable<CartDto["countryCode"]>
+  try {
+    let rebased = false
+    if (cart.countryCode !== country && cart.deliveries.length > 0) {
+      for (const d of cart.deliveries) cart = await api.removeDelivery(d.id)
+      rebased = true
+    }
+    if (cart.countryCode !== country || (state.region && cart.region !== state.region)) cart = await api.setCartCountry(country, state.region ?? undefined)
+    set(rebased ? { cart, notice: "rebased" } : { cart })
+    return cart
+  } catch (e) {
+    if (!(e instanceof ApiFail)) throw e
+    set({ cart })
+    fail("mismatch")
+    return null
+  }
 }
 
 export async function setQty(variantId: string, qty: number) {
