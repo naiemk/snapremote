@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineRoute } from "./index.js";
-import { countryCodeSchema, localeSchema } from "./commerce.js";
+import { localeSchema } from "./commerce.js";
 
 const uuid = z.string().uuid();
 const iso = z.string().datetime();
@@ -21,6 +21,9 @@ export const REQUESTS_RATE_MAX = 10;
 export const REQUESTS_RATE_WINDOW_MS = 10 * 60_000;
 
 const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+/** Where the buyer is: regions NA/EU/AE/TR/SE (everything ships to Iran). Legacy country codes stay valid for stored rows. */
+export const requestCountrySchema = z.enum(["NA", "EU", "AE", "TR", "SE", "US", "CA", "IR"]);
+const countryCodeSchema = requestCountrySchema;
 const optText = (max: number) => z.preprocess(blank, z.string().trim().max(max).optional());
 const optEmail = z.preprocess(blank, z.string().trim().email().max(200).optional());
 const optWhatsapp = z.preprocess(blank, z.string().trim().regex(E164, "WhatsApp must be in E.164 format, e.g. +46701234567").optional());

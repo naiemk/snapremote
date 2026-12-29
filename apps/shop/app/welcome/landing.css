@@ -48,6 +48,17 @@ body{margin:0;background:#fbfcf8}
 .lp-links a{display:inline-flex;align-items:center;min-height:44px;padding-inline:10px;border-radius:8px}
 .lp-links a:active{background:#e8f0ea}
 .lp-langs-m{display:none}
+.lp-lang-dd{position:relative}
+.lp-lang-dd summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding-inline:10px;border-radius:8px;cursor:pointer;list-style:none;color:#42574e;font-size:14px}
+.lp-lang-dd summary::-webkit-details-marker{display:none}
+.lp-lang-dd[open] summary{background:#e8f0ea}
+.lp-lang-dd nav{position:absolute;inset-inline-end:0;top:100%;z-index:30;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 24px #183a2118;min-width:150px;padding:4px}
+.lp-lang-list{list-style:none;margin:0;padding:0;display:flex;gap:4px}
+.lp-lang-dd .lp-lang-list{flex-direction:column}
+.lp-lang-dd .lp-lang-list a{display:flex;align-items:center;min-height:44px;padding-inline:12px;border-radius:8px}
+.lp-lang-dd .lp-lang-list a[aria-current=true]{font-weight:800;color:var(--green);background:#e8f0ea}
+.lp-langs-m .lp-lang-list{flex-wrap:wrap}
+.lp-lang-title{flex-basis:100%;font-size:12px;color:#6b7f75;padding:2px 6px}
 .lp-actions{display:flex;gap:9px;align-items:center;margin-inline-start:auto}
 .lp-actions .lp-btn{min-height:44px;padding:8px 18px;font-size:14px}
 .lp-menu-btn{display:none;place-items:center;width:44px;height:44px;border:0;background:none;color:var(--green);border-radius:10px;cursor:pointer}
@@ -224,6 +235,7 @@ body{margin:0;background:#fbfcf8}
   .lp-links{display:none;position:absolute;top:100%;inset-inline:0;background:#fff;flex-direction:column;align-items:stretch;padding:12px 22px 18px;margin:0;border-bottom:1px solid var(--line);box-shadow:0 14px 24px #183a2118;gap:0;max-height:calc(100dvh - 76px);overflow-y:auto}
   .lp-links[data-open=true]{display:flex}
   .lp-links a{font-size:16px;padding:0 6px}
+  .lp-lang-dd{display:none}
   .lp-langs-m{display:flex;flex-wrap:wrap;gap:4px;border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
   .lp-categories{grid-template-columns:repeat(3,1fr)}
   .lp-hero-grid{margin-inline:28px;width:auto;grid-template-columns:1fr}

@@ -13,9 +13,9 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
   const L = await getLinks()
   const query = (sp.q ?? "").trim().slice(0, 100)
   const source: RequestSource = REQUEST_SOURCES.includes(sp.source as RequestSource) && sp.source !== "contact" ? (sp.source as RequestSource) : "landing"
-  const { countries, defaultCountry } = requestCountries(locale)
+  const { countries, defaultCountry } = requestCountries(locale, (c) => t(`landing.req.region.${c}` as "landing.req.region.NA"))
   const s: RequestStrings = {
-    name: t("landing.req.f.name"), details: t("landing.req.f.details"), qty: t("landing.req.f.qty"), country: t("landing.req.f.country"),
+    name: t("landing.req.f.name"), details: t("landing.req.f.details"), qty: t("landing.req.f.qty"), country: t("landing.req.f.region"),
     yourName: t("landing.req.f.yourName"), email: t("landing.req.f.email"), whatsapp: t("landing.req.f.whatsapp"), hint: t("landing.req.f.whatsappHint"),
     optional: t("landing.req.f.optional"), submit: t("landing.req.submit"), sending: t("landing.req.sending"), okH: t("landing.req.ok.h"),
     okP: t("landing.req.ok.p"), again: t("landing.req.again"), error: t("landing.req.error"), errName: t("landing.req.err.name"),

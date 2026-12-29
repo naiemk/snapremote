@@ -2,12 +2,9 @@ import type { Locale } from "@snapremote/i18n"
 import { formatMoney, listCategories, listPackages, listProducts, mediaSrc } from "../catalog"
 
 const COUNTRY = "IR"
-/** Decorative photo tile per real category slug. Unknown categories render without a photo. */
-const CATEGORY_TILE: Record<string, number> = { pantry: 0, snacks: 7, drinks: 4 }
-
-export type LandingCategory = { slug: string; name: string; count: number; tile: number | null }
+export type LandingCategory = { slug: string; name: string; count: number; image: string | null }
 export type LandingProduct = { slug: string; name: string; price: string; image: string | null }
-export type LandingBasket = { slug: string; name: string; description: string; price: string; tile: number }
+export type LandingBasket = { slug: string; name: string; description: string; price: string }
 
 /** Real catalog data for the landing. Every section degrades to empty when the API is down. */
 export async function landingData(locale: Locale) {
@@ -16,29 +13,33 @@ export async function landingData(locale: Locale) {
     listProducts(COUNTRY, locale, { limit: 4 }).catch(() => ({ products: [], total: 0 })),
     listPackages(COUNTRY, locale).catch(() => []),
   ])
-  const categories: LandingCategory[] = cats
-    .filter((c) => c.productCount > 0)
-    .map((c) => ({ slug: c.slug, name: c.name, count: c.productCount, tile: CATEGORY_TILE[c.slug] ?? null }))
+  // Category photo = first product photo of that category (a wrong picture is worse than none).
+  const categories: LandingCategory[] = await Promise.all(
+    cats
+      .filter((c) => c.productCount > 0)
+      .map(async (c) => {
+        const first = await listProducts(COUNTRY, locale, { category: c.slug, limit: 1 }).catch(() => ({ products: [] }))
+        return { slug: c.slug, name: c.name, count: c.productCount, image: mediaSrc(first.products[0]?.images[0], "320") }
+      }),
+  )
   const products: LandingProduct[] = prods.products.map((p) => ({
     slug: p.slug,
     name: p.name,
     price: formatMoney(p.priceFrom, locale),
     image: mediaSrc(p.images[0], "320"),
   }))
-  const baskets: LandingBasket[] = pkgs.slice(0, 3).map((p, i) => ({
+  const baskets: LandingBasket[] = pkgs.slice(0, 3).map((p) => ({
     slug: p.slug,
     name: p.name,
     description: p.description ?? "",
     price: formatMoney(p.price, locale),
-    tile: 12 + i,
   }))
   return { categories, products, baskets }
 }
 
-const DEFAULT_COUNTRY: Record<Locale, string> = { fa: "IR", en: "US", sv: "SE", tr: "TR" }
-/** Delivery countries for the request form. The English, Swedish and Turkish sites do not offer Iran. */
-export function requestCountries(locale: Locale) {
-  const names = new Intl.DisplayNames([locale], { type: "region" })
-  const codes = (["US", "CA", "SE", "AE", "TR", "IR"] as const).filter((c) => c !== "IR" || locale === "fa")
-  return { defaultCountry: DEFAULT_COUNTRY[locale], countries: codes.map((code) => ({ code, label: names.of(code) ?? code })) }
+/** Buyer regions for the request form. Everything ships to Iran; the buyer picks where they are. */
+export const REQUEST_REGIONS = ["NA", "EU", "AE", "TR", "SE"] as const
+const REGION_DEFAULT: Record<Locale, (typeof REQUEST_REGIONS)[number]> = { fa: "EU", en: "NA", sv: "SE", tr: "TR" }
+export function requestCountries(locale: Locale, label: (code: string) => string) {
+  return { defaultCountry: REGION_DEFAULT[locale], countries: REQUEST_REGIONS.map((code) => ({ code, label: label(code) })) }
 }
