@@ -55,6 +55,44 @@ for (const size of SIZES) {
         expect(errors).toEqual([])
       })
 
+      test("buttons and links are readable (contrast >= 4.5)", async ({ page }) => {
+        await page.goto(`/?lang=${lang}`)
+        await page.waitForTimeout(600)
+        const bad = await page.evaluate(() => {
+          const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number)
+          const lum = ([r, g, b]: number[]) => {
+            const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+          }
+          const bg = (el: Element) => {
+            for (let e: Element | null = el; e; e = e.parentElement) {
+              const cs = getComputedStyle(e)
+              const img = cs.backgroundImage.match(/rgba?\([^)]*\)/)
+              const c = parse(img ? img[0] : cs.backgroundColor)
+              if (c.length >= 3 && (c[3] ?? 1) > 0.9) return c
+            }
+            return [255, 255, 255]
+          }
+          const out: string[] = []
+          for (const el of document.querySelectorAll(".lp-btn, .lp-chat-launch, .lp-gold, .lp-outline, .lp-ghost, .lp-soft, .lp-contact-card, .lp-chat-quick button, .lp-chat-form button")) {
+            const r = (el as HTMLElement).getBoundingClientRect()
+            if (!r.width) continue
+            const cs = getComputedStyle(el)
+            const fg = parse(cs.color)
+            const b = bg(el)
+            const [a, c] = [lum(fg), lum(b)].sort((x, y) => y - x)
+            const ratio = (a + 0.05) / (c + 0.05)
+            if (ratio < 4.5) out.push(`${el.className} ${cs.color} on rgb(${b}) = ${ratio.toFixed(2)}`)
+          }
+          return out
+        })
+        expect(bad).toEqual([])
+        for (const sel of [".lp-chat-launch", ".lp-actions .lp-btn:not(.lp-outline)"]) {
+          const l = page.locator(sel).first()
+          if (await l.isVisible()) await expect(l).toHaveCSS("color", "rgb(255, 255, 255)")
+        }
+      })
+
       test("menu toggle, chat chips, Esc", async ({ page }) => {
         const errors = watchConsole(page)
         await page.goto(`/?lang=${lang}`)

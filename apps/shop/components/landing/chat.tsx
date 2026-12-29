@@ -94,6 +94,7 @@ export function Chat({ s, requestHref, contactHref, whatsappHref, email }: Props
         ref={launchRef}
         type="button"
         className="lp-chat-launch"
+        aria-label={s.open}
         hidden={open}
         aria-haspopup="dialog"
         aria-expanded={open}

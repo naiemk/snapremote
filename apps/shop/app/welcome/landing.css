@@ -9,9 +9,9 @@ body{margin:0;background:#fbfcf8}
 .lp{--green:#124b38;--dark:#102f26;--mint:#e5f1e7;--paper:#fbfcf8;--ink:#172e25;--muted:#577065;--line:#dce7dc;--gold:#f4c778;
   background:var(--paper);color:var(--ink);font-family:Vazirmatn,Tahoma,"Segoe UI",Arial,sans-serif;font-size:16px;line-height:1.75;overflow-x:clip;min-height:100vh;touch-action:manipulation}
 .lp *,.lp *::before,.lp *::after{box-sizing:border-box}
-.lp a{color:inherit;text-decoration:none}
+:where(.lp) a{color:inherit;text-decoration:none}
 .lp img{max-width:100%;display:block}
-.lp button,.lp input,.lp select,.lp textarea{font:inherit;color:inherit}
+:where(.lp) :is(button,input,select,textarea){font:inherit;color:inherit}
 .lp button,.lp summary,.lp a,.lp select{-webkit-tap-highlight-color:transparent}
 .lp h1,.lp h2,.lp h3,.lp p,.lp ul{margin:0}
 .lp ul{padding:0;list-style:none}
@@ -255,7 +255,9 @@ body{margin:0;background:#fbfcf8}
   .lp-foot-cols{grid-template-columns:1fr 1fr}
   .lp-request-intro{padding:24px 20px}.lp-request-form{padding:20px 16px}.lp-row{grid-template-columns:1fr}
   .lp-cta{padding:32px 18px}
-  .lp-chat-launch{bottom:14px;inset-inline-end:14px}
+  .lp-chat-launch{bottom:14px;inset-inline-end:14px;width:52px;height:52px;min-height:52px;padding:0;justify-content:center;gap:0}
+  .lp-chat-launch span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .lp-chat-launch svg{width:24px;height:24px}
   /* full-width bottom sheet; the page keeps room so the launcher never covers a submit button */
   .lp-chat-panel{inset-inline:0;bottom:0;width:100%;height:min(86dvh,640px);border-radius:19px 19px 0 0}
   .lp-main{padding-bottom:76px}
