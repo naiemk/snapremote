@@ -149,7 +149,7 @@ describe.skipIf(!available)("catalog search", () => {
     expect(none.suggestions).toContain("apple");
   });
 
-  it("stores product requests idempotently and staff can list and resolve them", async () => {
+  it("stores legacy shop product requests idempotently and staff can list and resolve them", async () => {
     const body = { text: "Saffron threads", details: "Grade A", country: "US", locale: "en", idempotencyKey: `req-key-${RUN}` };
     const a = await post("/v1/catalog/product-requests", body);
     expect(a.statusCode).toBe(200);
@@ -157,10 +157,11 @@ describe.skipIf(!available)("catalog search", () => {
     expect(again.json()).toEqual({ id: a.json().id, replayed: true });
     expect((await post("/v1/catalog/product-requests", { ...body, text: "x" })).statusCode).toBe(400);
     expect((await app.inject({ method: "GET", url: "/v1/admin/product-requests" })).statusCode).toBe(401);
-    const list = (await app.inject({ method: "GET", url: "/v1/admin/product-requests?status=open", headers: staff })).json() as Json;
-    expect(list.requests.map((r: { text: string }) => r.text)).toContain("Saffron threads");
-    const done = await app.inject({ method: "PATCH", url: `/v1/admin/product-requests/${a.json().id}`, payload: { status: "done" }, headers: staff });
-    expect(done.json().status).toBe("done");
+    const reqStaff = await tokenHeaders(["requests:read", "requests:write"]);
+    const list = (await app.inject({ method: "GET", url: "/v1/admin/product-requests?status=new", headers: reqStaff })).json() as Json;
+    expect(list.requests.map((r: { productName: string }) => r.productName)).toContain("Saffron threads");
+    const done = await post(`/v1/admin/product-requests/${a.json().id}`, { status: "added" }, reqStaff);
+    expect(done.json().status).toBe("added");
     expect(done.json().resolvedAt).not.toBeNull();
   });
 });

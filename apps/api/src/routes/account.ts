@@ -115,13 +115,19 @@ const COLS = {
   cryptoInvoices: ["id", "currency", "amountMinor", "asset", "network", "address", "assetAmount", "state", "receivedMinor", "creditedMinor", "expiresAt", "createdAt"],
   referralCodes: ["code", "createdAt"],
   referrals: ["id", "referrerId", "referredId", "code", "state", "rewardMinor", "rewardCurrency", "createdAt", "rewardedAt"],
-  productRequests: ["id", "countryCode", "locale", "text", "details", "contact", "status", "createdAt", "resolvedAt"],
+  productRequests: ["id", "kind", "countryCode", "locale", "text", "details", "quantity", "name", "email", "whatsapp", "source", "query", "contact", "status", "createdAt", "resolvedAt"],
   disputes: ["id", "orderId", "paymentId", "currency", "amountMinor", "reason", "state", "openedAt", "resolvedAt", "outcome"],
   pushSubscriptions: ["id", "userAgent", "createdAt"],
   sessions: ["id", "expiresAt", "ipAddress", "userAgent", "createdAt"],
 } as const;
 
+/** Request rows that belong to a buyer: linked by user, or filed anonymously with the same email address. */
+function ownRequests(uid: string, email: string | undefined) {
+  return email ? or(eq(productRequests.userId, uid), sql`lower(${productRequests.email}) = ${email.toLowerCase()}`) : eq(productRequests.userId, uid);
+}
+
 async function exportData(db: DbExec, uid: string) {
+  const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, uid)).limit(1);
   const own = await db.select().from(recipients).where(eq(recipients.userId, uid));
   const rids = own.map((r) => r.id);
   const myOrders = await db.select().from(orders).where(eq(orders.userId, uid)).orderBy(desc(orders.createdAt));
@@ -153,7 +159,7 @@ async function exportData(db: DbExec, uid: string) {
     cryptoInvoices: pick(await db.select().from(cryptoInvoices).where(eq(cryptoInvoices.userId, uid)), COLS.cryptoInvoices),
     referralCodes: pick(await db.select().from(referralCodes).where(eq(referralCodes.userId, uid)), COLS.referralCodes),
     referrals: pick(await db.select().from(referrals).where(or(eq(referrals.referrerId, uid), eq(referrals.referredId, uid))), COLS.referrals),
-    productRequests: pick(await db.select().from(productRequests).where(eq(productRequests.userId, uid)), COLS.productRequests),
+    productRequests: pick(await db.select().from(productRequests).where(ownRequests(uid, me?.email)), COLS.productRequests),
     disputes: pick(oids.length ? await db.select().from(disputes).where(inArray(disputes.orderId, oids)) : [], COLS.disputes),
     pushSubscriptions: pick(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, uid)), COLS.pushSubscriptions),
     sessions: pick(await db.select().from(sessions).where(eq(sessions.userId, uid)), COLS.sessions),
@@ -230,7 +236,11 @@ export async function anonymise(db: DbExec, uid: string): Promise<void> {
   const iids = (await db.select({ id: careIssues.id }).from(careIssues).where(eq(careIssues.userId, uid))).map((c) => c.id);
   if (iids.length) await db.update(careMessages).set({ body: REDACTED }).where(and(inArray(careMessages.issueId, iids), eq(careMessages.authorKind, "buyer")));
   await db.update(careIssues).set({ subject: REDACTED, resolutionNote: null, updatedAt: now }).where(eq(careIssues.userId, uid));
-  await db.update(productRequests).set({ contact: null }).where(eq(productRequests.userId, uid));
+  // Also anonymous rows filed with the buyer's address (the original email was captured above, before the users row was rewritten).
+  const mine = ownRequests(uid, u?.email);
+  // Contact text first: the email match no longer holds once the address is nulled.
+  await db.update(productRequests).set({ details: null }).where(and(mine, eq(productRequests.kind, "contact")));
+  await db.update(productRequests).set({ contact: null, name: null, email: null, whatsapp: null, query: null }).where(mine);
 }
 
 export const accountRoutes: RouteImpl[] = [

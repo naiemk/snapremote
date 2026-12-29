@@ -93,6 +93,14 @@ First-party, cookieless shop analytics (no cookies, no stored IP/UA; visitor has
 All take `range` (`today|7d|30d|90d|180d`) or explicit `from`/`to`, and optional `country`/`locale`. Grant `analytics:read` to an agent key to use them.
 `track_events` is the public browser ingestion route, not an agent tool.
 
+### Product requests
+
+Buyers who cannot find a product (landing page, shop search, FAQ chatbot) and the public contact form land in one table. Read with `requests:read`, act with `requests:write` (admin and ops; agent keys may hold both).
+- `product_request_summary`: top requested items, grouped by normalised name, with counts, countries and last seen (`from`/`to` filter). Start here to decide what to stock.
+- `list_product_requests`: newest first; filters `status` (`new|reviewing|added|declined`), `country`, `source` (`landing|search|chatbot|contact|app`), `from`/`to`; `kind=contact` lists contact-form messages instead of product requests.
+- `update_product_request`: set `status`, optional `note` and `linkedProductId` (the catalogue product that now answers the request). Audited.
+Email and WhatsApp are PII: use them only to reply, and they are erased when the buyer's account is erased.
+
 ## 4. Key flows
 
 Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 chars, the REST `Idempotency-Key` header) on money and creation tools that accept it; reuse the same key to retry safely.

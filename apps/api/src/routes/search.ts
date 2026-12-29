@@ -1,15 +1,12 @@
 import {
-  createProductRequestRoute,
+  requestProductRoute,
   createSearchSynonymRoute,
   deleteSearchSynonymRoute,
-  listProductRequestsRoute,
   listSearchSynonymsRoute,
   normalizeSearchText,
   popularSearchesRoute,
   searchProductsRoute,
-  updateProductRequestRoute,
   type Locale,
-  type ProductRequestDto,
   type SearchSynonym,
 } from "@snapremote/schemas";
 import { productRequests, productSearchIndex, productTranslations, products, searchQueries, searchSynonyms } from "@snapremote/db";
@@ -84,18 +81,6 @@ export async function popularQueries(db: DbExec, country: string, limit: number)
   return rows.map((r) => r.query);
 }
 
-const toRequest = (r: typeof productRequests.$inferSelect): ProductRequestDto => ({
-  id: r.id,
-  countryCode: r.countryCode,
-  locale: r.locale,
-  text: r.text,
-  details: r.details,
-  contact: r.contact,
-  userId: r.userId,
-  status: r.status as ProductRequestDto["status"],
-  createdAt: r.createdAt.toISOString(),
-  resolvedAt: r.resolvedAt?.toISOString() ?? null,
-});
 const toSynonym = (r: typeof searchSynonyms.$inferSelect): SearchSynonym => ({ id: r.id, term: r.term, alias: r.alias, kind: r.kind as SearchSynonym["kind"], createdAt: r.createdAt.toISOString() });
 
 export const searchRoutes: RouteImpl[] = [
@@ -135,14 +120,14 @@ export const searchRoutes: RouteImpl[] = [
     handler: async ({ db, input }) => ({ queries: await popularQueries(db, input.country, input.limit) }),
   }),
 
-  implement(createProductRequestRoute, {
+  implement(requestProductRoute, {
     tags: ["shop"],
     // Anonymous buyers can ask; the request itself is the record, so no staff audit row.
     audit: { action: "product_request.create", entityType: "product_request", entityId: (_i, o) => o.id, skip: () => true },
     handler: async ({ db, input }) => {
       const [row] = await db
         .insert(productRequests)
-        .values({ countryCode: input.country, locale: input.locale, text: input.text, details: input.details || null, contact: input.contact || null, idempotencyKey: input.idempotencyKey })
+        .values({ countryCode: input.country, locale: input.locale, text: input.text, source: "search", details: input.details || null, contact: input.contact || null, idempotencyKey: input.idempotencyKey })
         .onConflictDoNothing()
         .returning({ id: productRequests.id });
       if (row) return { id: row.id, replayed: false };
@@ -151,29 +136,6 @@ export const searchRoutes: RouteImpl[] = [
       return { id: prior.id, replayed: true };
     },
   }),
-  implement(listProductRequestsRoute, {
-    tags: ["catalog"],
-    handler: async ({ db, input }) => {
-      const where = input.status ? eq(productRequests.status, input.status) : undefined;
-      const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(productRequests).where(where);
-      const rows = await db.select().from(productRequests).where(where).orderBy(desc(productRequests.createdAt)).limit(input.limit).offset(input.offset);
-      return { requests: rows.map(toRequest), total: n };
-    },
-  }),
-  implement(updateProductRequestRoute, {
-    tags: ["catalog"],
-    handler: async ({ db, input }) => {
-      const [r] = await db
-        .update(productRequests)
-        .set({ status: input.status, resolvedAt: input.status === "open" ? null : new Date() })
-        .where(eq(productRequests.id, input.id))
-        .returning();
-      if (!r) throw new ApiError(404, "not_found", "Request not found");
-      return toRequest(r);
-    },
-    audit: { action: "product_request.update", entityType: "product_request", entityId: (i) => i.id },
-  }),
-
   implement(listSearchSynonymsRoute, {
     tags: ["catalog"],
     handler: async ({ db, input }) => {

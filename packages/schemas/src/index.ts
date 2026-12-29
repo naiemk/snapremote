@@ -41,6 +41,8 @@ export const ALL_SCOPES = [
   "customers:read",
   "care:read",
   "care:write",
+  "requests:read",
+  "requests:write",
   "care:refund",
   "finance:read",
   "payments:read",
@@ -85,10 +87,10 @@ export const ROLE_PERMISSIONS: Record<StaffRoleName, readonly Scope[]> = {
   admin: ALL_SCOPES,
   ops: [
     "countries:read", "areas:read", "areas:write", "catalog:read", "catalog:write", "media:write", "fulfillment:read", "fulfillment:write",
-    "vendors:read", "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "proposals:decide", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read", "disputes:read", "disputes:write", "reviews:read", "reviews:moderate", "referrals:read", "referrals:write", "compliance:read",
+    "vendors:read", "vendors:write", "orders:read", "orders:write", "customers:read", "care:read", "care:write", "care:refund", "requests:read", "requests:write", "proposals:decide", "alerts:read", "alerts:write", "notifications:read", "notifications:write", "content:read", "content:write", "reports:read", "payments:read", "disputes:read", "disputes:write", "reviews:read", "reviews:moderate", "referrals:read", "referrals:write", "compliance:read",
   ],
   finance: ["countries:read", "pricing:read", "pricing:propose", "pricing:publish", "finance:read", "payments:read", "payments:refund", "disputes:read", "disputes:write", "disputes:decide", "proposals:decide", "ledger:read", "ledger:write", "ledger:approve", "ledger:close", "orders:read", "reports:read", "audit:read", "alerts:read", "compliance:read"],
-  support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read", "disputes:read", "reviews:read", "reviews:moderate", "referrals:read"],
+  support: ["countries:read", "orders:read", "customers:read", "care:read", "care:write", "requests:read", "requests:write", "alerts:read", "fulfillment:read", "notifications:read", "payments:read", "disputes:read", "reviews:read", "reviews:moderate", "referrals:read"],
 };
 
 export function scopesForRoles(roles: readonly string[]): Scope[] {
@@ -275,6 +277,7 @@ export * from "./disputes.js";
 export * from "./reviews.js";
 export * from "./referrals.js";
 export * from "./search.js";
+export * from "./requests.js";
 export * from "./search-normalize.js";
 export * from "./vendors.js";
 export * from "./packages.js";

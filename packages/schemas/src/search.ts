@@ -38,24 +38,8 @@ export const popularSearchesRoute = defineRoute({
 });
 
 // ---- request a product ---------------------------------------------------------------------------------
-export const PRODUCT_REQUEST_STATUSES = ["open", "done", "declined"] as const;
-export const productRequestStatusSchema = z.enum(PRODUCT_REQUEST_STATUSES);
-
-export const productRequestSchema = z.object({
-  id: uuid,
-  countryCode: z.string(),
-  locale: z.string(),
-  text: z.string(),
-  details: z.string().nullable(),
-  contact: z.string().nullable(),
-  userId: uuid.nullable(),
-  status: productRequestStatusSchema,
-  createdAt: iso,
-  resolvedAt: iso.nullable(),
-});
-export type ProductRequestDto = z.infer<typeof productRequestSchema>;
-
-export const createProductRequestRoute = defineRoute({
+/** Legacy shop form (kept for the existing client); the new public form is create_product_request in requests.ts. */
+export const requestProductRoute = defineRoute({
   name: "request_product",
   method: "POST",
   path: "/v1/catalog/product-requests",
@@ -69,28 +53,6 @@ export const createProductRequestRoute = defineRoute({
   }),
   output: z.object({ id: uuid, replayed: z.boolean() }),
   scope: "public",
-});
-
-export const listProductRequestsRoute = defineRoute({
-  name: "list_product_requests",
-  method: "GET",
-  path: "/v1/admin/product-requests",
-  input: z.object({
-    status: productRequestStatusSchema.optional(),
-    limit: z.coerce.number().int().min(1).max(200).default(50),
-    offset: z.coerce.number().int().min(0).default(0),
-  }),
-  output: z.object({ requests: z.array(productRequestSchema), total: z.number().int() }),
-  scope: "catalog:read",
-});
-
-export const updateProductRequestRoute = defineRoute({
-  name: "update_product_request",
-  method: "PATCH",
-  path: "/v1/admin/product-requests/:id",
-  input: z.object({ id: uuid, status: productRequestStatusSchema }),
-  output: productRequestSchema,
-  scope: "catalog:write",
 });
 
 // ---- synonyms (staff) ------------------------------------------------------------------------------------
