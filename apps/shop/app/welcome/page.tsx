@@ -63,7 +63,11 @@ export default async function Landing() {
       <section className="lp-quality" id="quality">
         <div className="lp-wrap">
           <div className="lp-quality-card">
-            <div className="lp-quality-photo" style={{ backgroundImage: "url(/landing/tile-3.webp)" }} role="img" aria-label={t("landing.quality.alt")} />
+            <div className="lp-quality-photos">
+              <div className="lp-quality-photo lp-quality-main" style={{ backgroundImage: "url(/landing/tile-3.webp)" }} role="img" aria-label={t("landing.quality.alt")} />
+              <div className="lp-quality-photo" style={{ backgroundImage: "url(/landing/meat-lamb.webp)" }} role="img" aria-label={t("landing.quality.altMeat")} />
+              <div className="lp-quality-photo" style={{ backgroundImage: "url(/landing/meat-chicken.webp)" }} role="img" aria-label={t("landing.quality.altChicken")} />
+            </div>
             <div className="lp-quality-copy">
               <h2>{t("landing.quality.h")}</h2>
               <p>{t("landing.quality.p")}</p>
