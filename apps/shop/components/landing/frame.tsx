@@ -81,6 +81,7 @@ export async function LandingFrame({ children, current }: { children: ReactNode;
         </div>
         <div className="lp-wrap lp-foot-bottom">
           <span>{t("landing.brand.name")}</span>
+          <a className="lp-photo-credit" href="https://commons.wikimedia.org/wiki/File:Fresh_meat_placed_on_a_wooden_cutting_board.jpg" rel="noopener" target="_blank" data-track="lp-photo-credit">{t("landing.foot.photoCredit")}</a>
           <nav className="lp-langs" aria-label={t("landing.nav.lang")}>
             {LOCALES.map((c) => (
               <a key={c} href={`?lang=${c}`} lang={c} hrefLang={c} data-track={`lp-lang-${c}`} aria-current={c === locale ? "true" : undefined}>{LOCALE_NAMES[c]}</a>
