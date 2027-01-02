@@ -81,7 +81,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                 {d.addressChangedAfterOrder && <Badge data-testid="address-changed" className="bg-amber-100 text-amber-900">{t("bo.ops.addressChangedAfterOrder")}</Badge>}
                 {claim?.claimedBy && <span className="text-xs font-normal text-ink-600">{mine ? t("bo.ops.claimedByMe") : t("bo.ops.claimed")}</span>}
               </CardTitle>
-              <p className="text-xs text-ink-600">{d.countryCode} · {t("bo.ops.deliveryDate")} {d.deliveryDate}{d.recipientName ? ` · ${d.recipientName}` : ""}</p>
+              <p className="text-xs text-ink-600">{d.countryCode} · {d.asap && <Badge data-testid="asap-badge" className="bg-amber-100 text-amber-900">{t("bo.ops.asap")}</Badge>} {t("bo.ops.deliveryDate")} {d.deliveryDate}{d.recipientName ? ` · ${d.recipientName}` : ""}</p>
               {d.giftMessage && <p className="whitespace-pre-wrap text-sm italic" dir="auto" data-testid="gift-message">“{d.giftMessage}”</p>}
               {d.giftCard && <p className="text-xs" data-testid="gift-card">{t("bo.ops.giftCard", { card: d.giftCard })}</p>}
               {d.hidePrices && <p className="text-xs font-medium" data-testid="gift-hide-prices">{t("bo.ops.hidePrices")}</p>}

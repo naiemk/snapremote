@@ -2,13 +2,13 @@
 import { revalidatePath } from "next/cache"
 import { apiJson, ApiError } from "../../../lib/session"
 import { run } from "../../../lib/action"
-import { mergeCurrencyLimit, parseSanctionsEntries, type ComplianceSettings } from "@snapremote/schemas"
+import { mergeCurrencyLimitMajor, parseSanctionsEntries, type ComplianceSettings } from "@snapremote/schemas"
 import type { ActionResult } from "../../../components/action-form"
 
 const key = (fd: FormData) => ({ "idempotency-key": String(fd.get("idempotencyKey") ?? "") })
-/** Reads the USD and EUR fields of one limit (EUR field is `<name>EUR`) and merges them into the stored per-currency map. */
+/** Reads the USD and EUR fields of one limit (EUR field is `<name>EUR`); the form takes decimal major units, the API stores minor units and merges them into the stored per-currency map. */
 const limit = (fd: FormData, name: string, prev: Record<string, number> = {}): Record<string, number> =>
-  mergeCurrencyLimit(mergeCurrencyLimit(prev, "USD", String(fd.get(name) ?? ""), name), "EUR", String(fd.get(`${name}EUR`) ?? ""), `${name}EUR`)
+  mergeCurrencyLimitMajor(mergeCurrencyLimitMajor(prev, "USD", String(fd.get(name) ?? ""), name), "EUR", String(fd.get(`${name}EUR`) ?? ""), `${name}EUR`)
 
 export async function resolveHit(_: ActionResult, fd: FormData) {
   return run(async () => {

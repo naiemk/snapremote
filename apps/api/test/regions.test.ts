@@ -125,7 +125,7 @@ describe.skipIf(!(container ?? externalUrl))("region rules", () => {
     const set = await call("PUT", "/v1/cart/country", h, { countryCode: "US", region: "EU" });
     expect(set.statusCode).toBe(200);
     expect(set.json().region).toBe("EU");
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     const date = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
     const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US", region: "EU", recipientId: rid, addressId: a.json().id, deliveryDate: date, windowId: usWindow });
@@ -154,7 +154,7 @@ describe.skipIf(!(container ?? externalUrl))("region rules", () => {
     const mkCart = async () => {
       const g = await call("POST", "/v1/auth/sign-in/anonymous", {}, {});
       const h = { cookie: g.cookies.map((c) => `${c.name}=${c.value}`).join("; ") };
-      const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US" })).json().id as string;
+      const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US", phone: "+12025550123" })).json().id as string;
       const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
       const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US", recipientId: rid, addressId: a.json().id, deliveryDate: date, windowId: usWindow });
       return { h, cd: added.json().deliveries[0].id as string };

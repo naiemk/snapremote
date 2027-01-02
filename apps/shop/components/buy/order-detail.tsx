@@ -78,7 +78,7 @@ function Detail({ locale, id }: { locale: Locale; id: string }) {
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate font-medium">{d.recipientName}</p>
-                <p className="text-xs text-ink-600" dir="ltr">{t("buy.orders.delivery", { ref: d.ref })} · {d.deliveryDate}</p>
+                <p className="text-xs text-ink-600" dir="ltr">{t("buy.orders.delivery", { ref: d.ref })} · {d.asap ? t("buy.asap") : d.deliveryDate}</p>
               </div>
               <Badge data-testid="delivery-state">{t(`buy.state.delivery.${d.state}` as MessageKey)}</Badge>
             </div>

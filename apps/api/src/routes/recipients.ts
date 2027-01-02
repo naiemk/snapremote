@@ -110,7 +110,9 @@ export async function serviceCheck(db: DbExec, country: string, lat: number | nu
   const areas = await loadAreas(db, { countryCode: country, activeOnly: true });
   const hit =
     (lat !== null && lng !== null ? areas.find((a) => a.polygon && pointInGeoPolygon(a.polygon as GeoPolygon, lat, lng)) : undefined) ??
-    areas.find((a) => !a.polygon);
+    areas.find((a) => !a.polygon) ??
+    // No pin (it is optional for Iran): with a single active area in the country there is nothing to choose between.
+    (lat === null && areas.length === 1 && (ADDRESS_FORMS as Record<string, { pin: string }>)[country]?.pin === "recommended" ? areas[0] : undefined);
   if (!hit) {
     return {
       served: false,
@@ -179,7 +181,7 @@ export const recipientRoutes: RouteImpl[] = [
       await assertEnabled(db, input.countryCode);
       const [row] = await db
         .insert(recipients)
-        .values({ userId: uid, name: input.name, countryCode: input.countryCode, phone: input.phone ? phoneOrThrow(input.phone, input.countryCode) : null })
+        .values({ userId: uid, name: input.name, countryCode: input.countryCode, phone: phoneOrThrow(input.phone, input.countryCode) })
         .returning();
       return loadRecipient(db, row!);
     },
@@ -203,7 +205,7 @@ export const recipientRoutes: RouteImpl[] = [
       await assertEnabled(db, r.countryCode);
       const set: Partial<typeof recipients.$inferInsert> = { updatedAt: new Date() };
       if (input.name !== undefined) set.name = input.name.trim();
-      if (input.phone !== undefined) set.phone = input.phone ? phoneOrThrow(input.phone, r.countryCode as Country) : null;
+      if (input.phone !== undefined) set.phone = phoneOrThrow(input.phone, r.countryCode as Country);
       const [row] = await db.update(recipients).set(set).where(eq(recipients.id, r.id)).returning();
       return loadRecipient(db, row!);
     },

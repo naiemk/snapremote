@@ -46,7 +46,7 @@ test("a guest buys without an account and sees the create-account banner", async
   await page.getByTestId("step-continue").click()
 
   // Step 3: date and slot. Step 4: review with the totals, then Pay.
-  await expect(page.getByTestId("delivery-date")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("slot-asap")).toBeChecked({ timeout: 15_000 })
   await page.getByTestId("step-continue").click()
   await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
   await acceptPoliciesAndPay(page)

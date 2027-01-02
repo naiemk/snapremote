@@ -20,8 +20,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const text = await res.text()
   const data = text ? (JSON.parse(text) as Record<string, unknown>) : {}
   if (!res.ok) {
-    const err = data as { code?: string; detail?: string; title?: string; issues?: unknown }
-    throw new ApiFail(res.status, err.code ?? "error", err.detail ?? err.title ?? res.statusText, err.issues)
+    const err = data as { code?: string; detail?: string; title?: string; issues?: unknown; details?: unknown }
+    throw new ApiFail(res.status, err.code ?? "error", err.detail ?? err.title ?? res.statusText, err.details ?? err.issues)
   }
   return data as T
 }
@@ -32,7 +32,7 @@ export type AddressPayload = { countryCode: string; fields: Record<string, strin
 export type SubRule = "best_match" | "contact_me" | "refund"
 export type OrderSummary = Omit<OrderDto, "deliveries" | "events">
 export type Tracking = { recipientFirstName: string; status: "preparing" | "on_the_way" | "delivered" | "delayed" | "cancelled"; deliveryDate: string; deliveredAt: string | null }
-export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; giftCard?: "classic" | "floral" | "minimal" | "festive" | null; hidePrices?: boolean; substitutionRule?: SubRule }
+export type DeliveryEdit = { recipientId?: string; addressId?: string; deliveryDate?: string; asap?: boolean; windowId?: string | null; giftMessage?: string | null; giftCard?: "classic" | "floral" | "minimal" | "festive" | null; hidePrices?: boolean; substitutionRule?: SubRule }
 
 export type SearchResult = { products: import("./catalog").CatalogProduct[]; total: number; suggestions: string[] }
 
@@ -79,7 +79,7 @@ export const api = {
   },
   getCart: () => call<CartDto>("GET", "/v1/cart"),
   setCartCountry: (countryCode: DeliveryCountry, region?: string) => call<CartDto>("PUT", "/v1/cart/country", { countryCode, region }),
-  addDelivery: (b: { countryCode?: DeliveryCountry; region?: string; recipientId?: string; addressId?: string; deliveryDate?: string; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
+  addDelivery: (b: { countryCode?: DeliveryCountry; region?: string; recipientId?: string; addressId?: string; deliveryDate?: string; asap?: boolean; windowId?: string | null; giftMessage?: string | null; substitutionRule?: SubRule }) => call<CartDto>("POST", "/v1/cart/deliveries", b),
   updateDelivery: (id: string, b: DeliveryEdit) => call<CartDto>("PATCH", `/v1/cart/deliveries/${id}`, b),
   removeDelivery: (id: string) => call<CartDto>("DELETE", `/v1/cart/deliveries/${id}`),
   addItem: (deliveryId: string, b: { variantId: string; qty: number }) => call<CartDto>("POST", `/v1/cart/deliveries/${deliveryId}/items`, b),
@@ -127,8 +127,8 @@ export const api = {
   tracking: (token: string) => call<Tracking>("GET", `/v1/tracking/${encodeURIComponent(token)}`),
   listRecipients: () => call<{ recipients: RecipientDto[]; unavailableCount: number }>("GET", "/v1/recipients"),
   getRecipient: (id: string) => call<RecipientDto>("GET", `/v1/recipients/${id}`),
-  createRecipient: (b: { name: string; phone?: string | null; countryCode: string }) => call<RecipientDto>("POST", "/v1/recipients", b),
-  updateRecipient: (id: string, b: { name?: string; phone?: string | null }) => call<RecipientDto>("PATCH", `/v1/recipients/${id}`, b),
+  createRecipient: (b: { name: string; phone: string; countryCode: string }) => call<RecipientDto>("POST", "/v1/recipients", b),
+  updateRecipient: (id: string, b: { name?: string; phone?: string }) => call<RecipientDto>("PATCH", `/v1/recipients/${id}`, b),
   deleteRecipient: (id: string) => call<unknown>("DELETE", `/v1/recipients/${id}`),
   createAddress: (rid: string, b: AddressPayload) => call<{ id: string }>("POST", `/v1/recipients/${rid}/addresses`, b),
   updateAddress: (id: string, b: Partial<AddressPayload>) => call<{ id: string }>("PATCH", `/v1/addresses/${id}`, b),

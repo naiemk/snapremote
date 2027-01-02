@@ -5,7 +5,7 @@ const SHOP = D ? `https://shop.${D}` : "http://localhost:3100"
 const TOKEN = "t".repeat(43)
 
 // The API is mocked at the browser so this spec exercises the public confirm page without a backend or a real token.
-const PAGE = { recipientName: "Sara", countryCode: "IR", fields: { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" }, lat: 35.7, lng: 51.4, mapPin: "required", expiresAt: "2030-01-01T00:00:00.000Z" }
+const PAGE = { recipientName: "Sara", countryCode: "IR", fields: { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" }, lat: 35.7, lng: 51.4, mapPin: "recommended", expiresAt: "2030-01-01T00:00:00.000Z" }
 
 for (const lang of ["en", "fa"] as const) {
   test(`confirm-address page at 360px in ${lang}: confirm as is`, async ({ page }) => {

@@ -23,6 +23,27 @@ export function mergeCurrencyLimit(prev: Record<string, number> | undefined, cur
   return { ...rest, [currency]: n };
 }
 
+/** Parses a decimal amount in major units ("500", "500.5", "1,250.00") to minor units (2 decimals) without floats; null when malformed. */
+export function majorToMinor(raw: string): number | null {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw.trim().replace(/,/g, ""));
+  if (!m) return null;
+  const n = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || "0");
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/** Minor units to a "500.00" string for form fields. */
+export const minorToMajor = (minor: number | undefined): string => (minor === undefined ? "" : `${Math.trunc(minor / 100)}.${String(minor % 100).padStart(2, "0")}`);
+
+/** Like {@link mergeCurrencyLimit} but the form value is a decimal in major units (500 means 500.00, stored as 50000). */
+export function mergeCurrencyLimitMajor(prev: Record<string, number> | undefined, currency: string, raw: string | null | undefined, label = "limit"): Record<string, number> {
+  const rest = Object.fromEntries(Object.entries(prev ?? {}).filter(([cur]) => cur !== currency));
+  const text = (raw ?? "").trim();
+  if (!text) return rest;
+  const n = majorToMinor(text);
+  if (n === null) throw new Error(`${label}: enter an amount like 500 or 500.00`);
+  return { ...rest, [currency]: n };
+}
+
 /** USD-only form of {@link mergeCurrencyLimit}. */
 export const mergeUsdLimit = (prev: Record<string, number> | undefined, raw: string | null | undefined, label = "limit"): Record<string, number> => mergeCurrencyLimit(prev, "USD", raw, label);
 

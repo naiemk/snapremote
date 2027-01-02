@@ -5,7 +5,8 @@ import { useEffect, useState } from "react"
 import type { RecipientDto } from "@snapremote/schemas"
 import { createT, type Locale } from "@snapremote/i18n"
 import { Button } from "@snapremote/ui"
-import { ApiFail, api } from "../../lib/api"
+import { api } from "../../lib/api"
+import { errorMessage } from "../../lib/errors"
 import { useStore } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 import { errorText, field, okText } from "./styles"
@@ -51,7 +52,7 @@ function Form({ locale, planId }: { locale: Locale; planId: string }) {
       await api.addCartPackage(delivery.id, planId, shopRegion ?? undefined)
       setMsg({ ok: true, text: t("shop.pkg.added") })
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("shop.pkg.error") })
+      setMsg({ ok: false, text: errorMessage(e, locale, "shop.pkg.error") })
     } finally { setBusy(false) }
   }
 

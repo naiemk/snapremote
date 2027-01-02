@@ -9,6 +9,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Machine-readable parameters of the error (for example the limit that was hit), sent as `details`. */
+    readonly details?: Record<string, string | number | boolean | null>,
   ) {
     super(message);
   }
@@ -28,7 +30,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
 
   app.setErrorHandler((err: FastifyError | ApiError, req, reply) => {
     if (err instanceof ApiError) {
-      return reply.code(err.status).type(PROBLEM).send(problem(err.status, err.code, err.message, undefined, redactMcpUrl(req.url)));
+      return reply.code(err.status).type(PROBLEM).send({ ...problem(err.status, err.code, err.message, undefined, redactMcpUrl(req.url)), ...(err.details ? { details: err.details } : {}) });
     }
     if (hasZodFastifySchemaValidationErrors(err)) {
       return reply

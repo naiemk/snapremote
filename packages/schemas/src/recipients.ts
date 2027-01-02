@@ -78,7 +78,7 @@ export type RecipientDto = z.infer<typeof recipientDtoSchema>;
 const phoneField = z.string().min(3).max(32);
 const recipientBody = z.object({
   name: z.string().trim().min(1).max(120),
-  phone: phoneField.nullish(),
+  phone: phoneField,
   countryCode: countryCodeSchema,
 });
 const checkPhone = (v: { phone?: string | null; countryCode?: z.infer<typeof countryCodeSchema> }, ctx: z.RefinementCtx) => {
@@ -123,7 +123,7 @@ export const updateRecipientRoute = defineRoute({
   name: "update_recipient",
   method: "PATCH",
   path: "/v1/recipients/:id",
-  input: z.object({ id: uuid, name: recipientBody.shape.name.optional(), phone: phoneField.nullish() }),
+  input: z.object({ id: uuid, name: recipientBody.shape.name.optional(), phone: phoneField.optional() }),
   output: recipientDtoSchema,
   scope: "self",
 });

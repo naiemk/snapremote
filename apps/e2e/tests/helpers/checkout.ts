@@ -97,7 +97,8 @@ export async function walkCheckout(page: Page, who: { name: string; email: strin
   await page.getByTestId("step-continue").click()
 
   await expect(page.getByTestId("checkout-slot")).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByTestId("delivery-date")).toBeVisible({ timeout: 15_000 })
+  // As soon as possible is the default: no date or window to pick.
+  await expect(page.getByTestId("slot-asap")).toBeChecked({ timeout: 15_000 })
   await page.getByTestId("step-continue").click()
   await expect(page.getByTestId("quote-total")).toBeVisible({ timeout: 15_000 })
 }

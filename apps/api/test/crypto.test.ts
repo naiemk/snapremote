@@ -117,7 +117,7 @@ describe.skipIf(!available)("crypto rail", () => {
   async function buyerWithCart(lines: { variantId: string; qty: number }[], country: "US" | "IR" = "US") {
     const { cookie } = await signIn(`buyer${++seq}@example.com`);
     const h = { cookie };
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: country, ...(country === "IR" ? { phone: "09123456789" } : {}) })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: country, phone: ({ IR: "09123456789", SE: "+46701234567" } as Record<string, string>)[country] ?? "+12025550123" })).json().id as string;
     const addr = country === "US" ? { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } : { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" };
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: country, fields: addr, ...(country === "IR" ? { lat: 35.7, lng: 51.4, pinAccuracyM: 15 } : {}) });
     expect(a.statusCode).toBe(200);
@@ -467,7 +467,7 @@ describe.skipIf(!available)("crypto rail", () => {
   it("a rail disabled for the country is refused for orders and top-ups", async () => {
     const p = await placeOrder([{ variantId: cheap, qty: 1 }]);
     const buyer = await signIn(`cryc${++seq}@example.com`);
-    const rid = (await call("POST", "/v1/recipients", buyer, { name: "Maryam Rezaei", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", buyer, { name: "Maryam Rezaei", countryCode: "US", phone: "+12025550123" })).json().id as string;
     expect((await call("POST", `/v1/recipients/${rid}/addresses`, buyer, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } })).statusCode).toBe(200);
     const set = (rails: string[]) => call("PUT", "/v1/admin/payment-rails/countries/US", staffCookie, { rails, reason: "Country test" });
     expect((await set(["wallet"])).statusCode).toBe(200);

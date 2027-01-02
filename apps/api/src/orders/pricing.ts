@@ -5,7 +5,7 @@ import { ADDRESS_FORMS, type DeliveryCountry } from "@snapremote/schemas";
 import { ApiError } from "../errors.js";
 import { pricingLists } from "../routes/catalog.js";
 import { assertEnabled, serviceCheck } from "../routes/recipients.js";
-import { earliestDate } from "./orderable.js";
+import { earliestDate, orderableDates } from "./orderable.js";
 
 // ---- delivery fee and free-delivery threshold -----------------------------------------------------------
 export interface DeliveryPricing {
@@ -106,6 +106,7 @@ export async function priceVariants(db: DbExec, country: string, variantIds: str
 
 // ---- delivery target (recipient, address, day, window) -----------------------------------------------------
 export interface DeliveryTarget {
+  asap: boolean;
   recipient: typeof recipients.$inferSelect;
   address: typeof addresses.$inferSelect;
   countryCode: string;
@@ -116,10 +117,10 @@ export interface DeliveryTarget {
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The first thing a delivery still lacks before it can be quoted or ordered (recipient, address, delivery date), or null. */
-export function deliveryMissing(t: { recipientId: string | null; addressId: string | null; deliveryDate: string | null }): string | null {
+export function deliveryMissing(t: { recipientId: string | null; addressId: string | null; deliveryDate: string | null; asap?: boolean }): string | null {
   if (!t.recipientId) return "recipient";
   if (!t.addressId) return "address";
-  if (!t.deliveryDate) return "delivery date";
+  if (!t.deliveryDate && !t.asap) return "delivery date";
   return null;
 }
 
@@ -131,10 +132,10 @@ export function deliveryMissing(t: { recipientId: string | null; addressId: stri
 export async function validateDeliveryTarget(
   db: DbExec,
   uid: string,
-  t: { recipientId: string | null; addressId: string | null; deliveryDate: string | null; windowId: string | null },
+  t: { recipientId: string | null; addressId: string | null; deliveryDate: string | null; windowId: string | null; asap?: boolean },
   now = new Date(),
 ): Promise<DeliveryTarget & { deliveryDate: string }> {
-  if (!t.recipientId || !t.addressId || !t.deliveryDate) throw new ApiError(409, "delivery_incomplete", `Choose the ${deliveryMissing(t)} for every delivery before checkout`);
+  if (!t.recipientId || !t.addressId || (!t.deliveryDate && !t.asap)) throw new ApiError(409, "delivery_incomplete", `Choose the ${deliveryMissing(t)} for every delivery before checkout`);
   const [recipient] = await db.select().from(recipients).where(and(eq(recipients.id, t.recipientId), eq(recipients.userId, uid), isNull(recipients.archivedAt))).limit(1);
   if (!recipient) throw new ApiError(404, "not_found", "Recipient not found");
   const [address] = await db.select().from(addresses).where(and(eq(addresses.id, t.addressId), eq(addresses.recipientId, recipient.id), isNull(addresses.archivedAt))).limit(1);
@@ -145,20 +146,26 @@ export async function validateDeliveryTarget(
   const sc = await serviceCheck(db, address.countryCode, address.lat === null ? null : Number(address.lat), address.lng === null ? null : Number(address.lng));
   if (!sc.served || !sc.area) throw new ApiError(409, "outside_service_area", "We do not deliver to this address yet");
 
-  const [y, m, d] = t.deliveryDate.split("-").map(Number);
+  const [area] = await db.select().from(serviceAreas).where(eq(serviceAreas.id, sc.area.id)).limit(1);
+  const wins = await db.select().from(deliveryWindows).where(and(eq(deliveryWindows.serviceAreaId, sc.area.id), eq(deliveryWindows.active, true)));
+  if (t.asap) {
+    // As soon as possible: the earliest orderable date of the area (whatever weekdays the owner enabled), no fixed window.
+    const first = orderableDates(sc.deliveryDays, area!.timezone, now)[0];
+    if (!first) throw new ApiError(409, "invalid_delivery_date", "There is no delivery date available for this area right now");
+    return { recipient, address, countryCode: address.countryCode, serviceAreaId: sc.area.id, windowId: null, deliveryDate: first, asap: true };
+  }
+  const [y, m, d] = t.deliveryDate!.split("-").map(Number);
   const target = new Date(Date.UTC(y!, m! - 1, d!));
   if (Number.isNaN(target.getTime()) || ymd(target) !== t.deliveryDate) throw new ApiError(400, "validation_error", "deliveryDate must be a valid date");
   const day = sc.deliveryDays.find((x) => x.weekday === target.getUTCDay());
   if (!day) throw new ApiError(409, "invalid_delivery_date", "We do not deliver to this area on that day");
-  const [area] = await db.select().from(serviceAreas).where(eq(serviceAreas.id, sc.area.id)).limit(1);
   const earliest = earliestDate(day, area!.timezone, now);
-  if (t.deliveryDate < earliest) throw new ApiError(409, "invalid_delivery_date", `The earliest delivery date for this area is ${earliest}`);
+  if (t.deliveryDate! < earliest) throw new ApiError(409, "invalid_delivery_date", `The earliest delivery date for this area is ${earliest}`);
 
-  const wins = await db.select().from(deliveryWindows).where(and(eq(deliveryWindows.serviceAreaId, sc.area.id), eq(deliveryWindows.active, true)));
   let windowId: string | null = null;
   if (t.windowId) {
     if (!wins.some((w) => w.id === t.windowId)) throw new ApiError(409, "invalid_window", "That delivery window is not available for this area");
     windowId = t.windowId;
   } else if (wins.length) throw new ApiError(409, "window_required", "Choose a delivery window");
-  return { recipient, address, countryCode: address.countryCode, serviceAreaId: sc.area.id, windowId, deliveryDate: t.deliveryDate };
+  return { recipient, address, countryCode: address.countryCode, serviceAreaId: sc.area.id, windowId, deliveryDate: t.deliveryDate!, asap: false };
 }

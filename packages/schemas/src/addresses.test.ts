@@ -77,9 +77,10 @@ describe("TR", () => {
 
 describe("IR", () => {
   const ok = { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" };
-  it("requires a pin", () => {
-    expect(bad(validateAddress("IR", ok))).toContain("lat");
-    expect(validateAddress("IR", ok, { lat: 35.7, lng: 51.4, accuracyM: 20 })).toMatchObject({ ok: true, pinRequired: true, accuracyM: 20 });
+  it("pin is recommended, not required", () => {
+    expect(ADDRESS_FORMS.IR.pin).toBe("recommended");
+    expect(validateAddress("IR", ok)).toMatchObject({ ok: true, lat: null, pinRequired: false });
+    expect(validateAddress("IR", ok, { lat: 35.7, lng: 51.4, accuracyM: 20 })).toMatchObject({ ok: true, pinRequired: false, accuracyM: 20 });
   });
   it("postal code optional, 10 digits, Persian digits accepted", () => {
     const pin = { lat: 35.7, lng: 51.4 };

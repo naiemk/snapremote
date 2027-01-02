@@ -108,7 +108,7 @@ export async function cartDto(db: DbExec, uid: string): Promise<CartDto> {
     // The package line counts at its price (retail of its contents minus the package discount).
     const subtotal = lines.reduce((s, l) => s + (l.lineTotalMinor ?? 0), 0) + (pkg?.priceMinor ?? 0);
     total += subtotal;
-    out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, giftMessage: d.giftMessage, giftCard: (d.giftCard as GiftCard | null), hidePrices: d.hidePrices, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
+    out.push({ id: d.id, recipientId: d.recipientId, addressId: d.addressId, countryCode: cc, deliveryDate: d.deliveryDate, windowId: d.windowId, asap: d.asap, giftMessage: d.giftMessage, giftCard: (d.giftCard as GiftCard | null), hidePrices: d.hidePrices, substitutionRule: d.substitutionRule, items: lines, package: pkg, subtotalMinor: subtotal });
   }
   return { id: cart.id, version: cart.version, currency: cart.currency, countryCode: (cart.countryCode as CartDto["countryCode"]) ?? null, region: (cart.region as CartDto["region"]) ?? null, deliveries: out, subtotalMinor: total };
 }
@@ -161,6 +161,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
   const outDeliveries: QuoteBody["deliveries"] = [];
   let subtotal = 0;
   let fees = 0;
+  let waived = 0;
   let discount = 0;
   const hiddenCheck: string[] = [];
   for (const d of ds) {
@@ -193,9 +194,13 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
     const sub = lines.reduce((s, l) => s + l.lineTotalMinor, 0);
     // Delivery is included with a package; the fee and free-delivery threshold only count the non-package lines.
     const plainSub = lines.filter((l) => !l.packageVersionId).reduce((a, l) => a + l.lineTotalMinor, 0);
-    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, pricingOrRefuse(pmap, target.countryCode, cart.currency));
+    const dp = pricingOrRefuse(pmap, target.countryCode, cart.currency);
+    const fee = pkgInfo && !plainSub ? { feeMinor: 0, free: true, amountToFreeMinor: null } : deliveryFee(plainSub, dp);
+    // Display only: a fee waived by the free-delivery threshold is shown at its normal amount plus a discount line; the total is unchanged.
+    const feeWaived = !(pkgInfo && !plainSub) && fee.free ? dp.feeMinor : 0;
     subtotal += sub;
     fees += fee.feeMinor;
+    waived += feeWaived;
     discount += pkgInfo?.discountMinor ?? 0;
     outDeliveries.push({
       cartDeliveryId: d.id,
@@ -203,10 +208,12 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       countryCode: target.countryCode,
       deliveryDate: target.deliveryDate,
       windowId: target.windowId,
+      asap: target.asap,
       lines,
       ...(pkgInfo ? { packagePlanId: pkgInfo.planId, packageVersionId: pkgInfo.versionId, packageDiscountMinor: pkgInfo.discountMinor } : {}),
       subtotalMinor: sub,
       deliveryFeeMinor: fee.feeMinor,
+      deliveryFeeWaivedMinor: feeWaived,
       freeDelivery: fee.free,
       amountToFreeDeliveryMinor: fee.amountToFreeMinor,
     });
@@ -219,6 +226,7 @@ export async function buildQuote(db: DbExec, uid: string, cartId?: string): Prom
       deliveries: outDeliveries,
       subtotalMinor: subtotal,
       deliveryFeeMinor: fees,
+      deliveryFeeWaivedMinor: waived,
       discountMinor: discount,
       totalMinor: subtotal + fees - discount,
       priceListVersions: [...lists].map(([priceListId, version]) => ({ priceListId, version })),
@@ -341,6 +349,7 @@ async function insertOrder(tx: Tx, a: CreateOrderArgs) {
         serviceAreaId: target.serviceAreaId,
         deliveryDate: target.deliveryDate,
         windowId: target.windowId,
+        asap: target.asap,
         deliveryFeeMinor: BigInt(qd.deliveryFeeMinor),
         discountMinor: BigInt(qd.packageDiscountMinor ?? 0),
         currency: body.currency,
@@ -453,6 +462,7 @@ export async function orderDto(db: DbExec, id: string): Promise<OrderDto> {
         countryCode: d.countryCode,
         deliveryDate: d.deliveryDate,
         windowId: d.windowId,
+        asap: d.asap,
         deliveryFeeMinor: num(d.deliveryFeeMinor ?? 0n),
         giftMessage: d.giftMessage,
         giftCard: d.giftCard as GiftCard | null,

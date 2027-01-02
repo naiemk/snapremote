@@ -95,7 +95,7 @@ export const cartRoutes: RouteImpl[] = [
     tags: ["cart"],
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
-      const target = { recipientId: input.recipientId ?? null, addressId: input.addressId ?? null, deliveryDate: input.deliveryDate ?? null, windowId: input.windowId ?? null };
+      const target = { recipientId: input.recipientId ?? null, addressId: input.addressId ?? null, deliveryDate: input.asap ? null : input.deliveryDate ?? null, windowId: input.asap ? null : input.windowId ?? null, asap: input.asap ?? false };
       if (input.countryCode) await assertEnabled(db, input.countryCode);
       let cart = (await openCart(db, uid, true, input.countryCode ?? null))!;
       await setRegion(db, cart, input.region);
@@ -114,12 +114,15 @@ export const cartRoutes: RouteImpl[] = [
     handler: async ({ db, principal, input }) => {
       const uid = userId(principal);
       const { d, cart } = await ownDelivery(db, uid, input.id);
+      // ASAP and a fixed date/window are mutually exclusive: picking a date turns ASAP off, picking ASAP clears date and window.
+      const asap = input.asap ?? (input.deliveryDate ? false : d.asap);
       const next = {
+        asap,
         recipientId: input.recipientId ?? d.recipientId,
         // A new recipient without a new address must not keep the old recipient's address.
         addressId: input.addressId ?? (input.recipientId && input.recipientId !== d.recipientId ? null : d.addressId),
-        deliveryDate: input.deliveryDate ?? d.deliveryDate,
-        windowId: input.windowId === undefined ? d.windowId : input.windowId,
+        deliveryDate: asap ? null : input.deliveryDate ?? d.deliveryDate,
+        windowId: asap ? null : input.windowId === undefined ? d.windowId : input.windowId,
       };
       await checkTarget(db, uid, cart, next);
       await db
@@ -219,7 +222,7 @@ async function countryOf(db: DbExec, uid: string, addressId: string | null): Pro
   return a?.cc ?? null;
 }
 
-type Target = { recipientId: string | null; addressId: string | null; deliveryDate: string | null; windowId: string | null };
+type Target = { recipientId: string | null; addressId: string | null; deliveryDate: string | null; windowId: string | null; asap?: boolean };
 
 /**
  * A delivery may be built up piece by piece (basket first, address at checkout): a complete target gets the full check,

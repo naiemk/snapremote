@@ -7,6 +7,7 @@ import type { CartDto, RecipientDto, ServiceCheck } from "@snapremote/schemas"
 import { createT, formatDate, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api } from "../../lib/api"
+import { errorMessage } from "../../lib/errors"
 import { placeOf, selectAddress, sep } from "../../lib/cart-store"
 import { AuthGate } from "./auth-gate"
 import { errorText, field } from "./styles"
@@ -173,7 +174,7 @@ function Delivery({ locale }: { locale: Locale }) {
       selectAddress(card.a.id)
       router.push(HREFS.slot)
     } catch (e) {
-      setErr(e instanceof ApiFail && e.code === "country_mismatch" ? t("shop.co.mismatch") : e instanceof ApiFail && e.message ? e.message : t("buy.co.error"))
+      setErr(e instanceof ApiFail && e.code === "country_mismatch" ? t("shop.co.mismatch") : errorMessage(e, locale, "buy.co.error"))
     } finally { setBusy(false) }
   }
 
@@ -225,6 +226,7 @@ function Slot({ locale }: { locale: Locale }) {
   const [check, setCheck] = useState<ServiceCheck | null>(null)
   const [date, setDate] = useState("")
   const [windowId, setWindowId] = useState("")
+  const [asap, setAsap] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const first = cart?.deliveries[0]
@@ -235,18 +237,21 @@ function Slot({ locale }: { locale: Locale }) {
     if (!addressId) { router.replace(HREFS.delivery); return }
     api.serviceArea(addressId).then((s) => {
       setCheck(s)
+      setAsap(first ? first.asap || !first.deliveryDate : true)
       setDate(first?.deliveryDate && s.orderableDates.includes(first.deliveryDate) ? first.deliveryDate : s.orderableDates[0] ?? "")
       setWindowId(s.deliveryWindows.find((w) => w.id === first?.windowId)?.id ?? s.deliveryWindows[0]?.id ?? "")
     }, () => setErr(t("buy.co.error")))
   }, [cart])
 
   async function next() {
-    if (!cart || !date) return
+    if (!cart || (!asap && !date)) return
     setBusy(true); setErr(null)
     try {
-      for (const d of cart.deliveries) await api.updateDelivery(d.id, { deliveryDate: date, ...(windowId ? { windowId } : {}) })
+      for (const d of cart.deliveries) {
+        await api.updateDelivery(d.id, asap ? { asap: true } : { asap: false, deliveryDate: date, ...(windowId ? { windowId } : {}) })
+      }
       router.push(HREFS.review)
-    } catch (e) { setErr(e instanceof ApiFail && e.message ? e.message : t("buy.co.error")) } finally { setBusy(false) }
+    } catch (e) { setErr(errorMessage(e, locale, "buy.co.error")) } finally { setBusy(false) }
   }
 
   if (!cart && !cartErr) return <p className="text-sm text-ink-600">{t("common.loading")}</p>
@@ -258,6 +263,15 @@ function Slot({ locale }: { locale: Locale }) {
       {check && (
         <Card>
           <CardContent className="space-y-3 py-4">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="radio" name="slot-mode" className="mt-1" checked={asap} onChange={() => setAsap(true)} data-testid="slot-asap" />
+              <span><span className="font-medium">{t("shop.co.slot.asap")}</span><span className="block text-xs text-ink-600">{t("shop.co.slot.asapHint")}</span></span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="radio" name="slot-mode" className="mt-1" checked={!asap} onChange={() => setAsap(false)} data-testid="slot-pick" />
+              <span className="font-medium">{t("shop.co.slot.pick")}</span>
+            </label>
+            {!asap && (<>
             <label className="block text-sm">
               {t("shop.co.slot.date")}
               <select className={`${field} mt-1`} value={date} onChange={(e) => setDate(e.target.value)} data-testid="delivery-date">
@@ -274,11 +288,12 @@ function Slot({ locale }: { locale: Locale }) {
                 <span className="mt-1 block text-xs text-ink-600" data-testid="window-note">{t("buy.cart.windowNote")}</span>
               </label>
             )}
+            </>)}
           </CardContent>
         </Card>
       )}
       {err && <p className={errorText} role="alert">{err}</p>}
-      <Button className="h-12 w-full" disabled={!date || busy} onClick={() => void next()} data-testid="step-continue">{t("shop.co.continue")}</Button>
+      <Button className="h-12 w-full" disabled={(!asap && !date) || busy} onClick={() => void next()} data-testid="step-continue">{t("shop.co.continue")}</Button>
       <Link href={HREFS.delivery} className="block text-center text-sm underline">{t("shop.co.back")}</Link>
     </div>
   )

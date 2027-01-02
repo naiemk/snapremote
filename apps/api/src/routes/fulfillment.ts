@@ -70,6 +70,7 @@ async function queueRows(db: DbExec, where: SQL[], limit: number, offset: number
       countryCode: deliveries.countryCode,
       serviceAreaId: deliveries.serviceAreaId,
       deliveryDate: deliveries.deliveryDate,
+      asap: deliveries.asap,
       deadlineAt: fulfillmentTasks.deadlineAt,
       itemCount: sql<number>`(select count(*) from order_items oi where oi.delivery_id = ${deliveries.id})::int`,
     })

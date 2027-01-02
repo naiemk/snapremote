@@ -651,6 +651,8 @@ export const cartDeliveries = pgTable(
     addressId: uuid("address_id").references(() => addresses.id),
     deliveryDate: date("delivery_date"),
     windowId: uuid("window_id").references(() => deliveryWindows.id),
+    /** As soon as possible: the date resolves to the earliest orderable one at quote/order time, no fixed window. */
+    asap: boolean("asap").notNull().default(false),
     giftMessage: text("gift_message"),
     /** Card design key (see GIFT_CARDS in schemas); free, no price. */
     giftCard: text("gift_card"),
@@ -756,6 +758,8 @@ export const deliveries = pgTable(
     serviceAreaId: uuid("service_area_id").references(() => serviceAreas.id),
     deliveryDate: date("delivery_date").notNull(),
     windowId: uuid("window_id").references(() => deliveryWindows.id),
+    /** Buyer chose "as soon as possible": deliveryDate is the earliest date at order time; ops show ASAP. */
+    asap: boolean("asap").notNull().default(false),
     deliveryFeeMinor: money("delivery_fee_minor").default(sql`0`),
     /** Package discount of this delivery (retail of its package lines minus the package price). */
     discountMinor: money("discount_minor").default(sql`0`),
