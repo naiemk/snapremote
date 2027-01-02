@@ -119,11 +119,10 @@ export async function serviceCheck(db: DbExec, country: string, lat: number | nu
     // No pin (optional for Iran): judge by the city centroid; an area without a polygon covers the whole country.
     const city = fields?.[cityFieldFor("IR")];
     const c = typeof city === "string" ? cityCentroid("IR", city) : null;
-    if (c) {
-      const matches = areas.filter((a) => inside(a, c[0], c[1]));
-      if (matches.length === 1) hit = matches[0];
-      else ambiguous = matches.length > 1;
-    } else ambiguous = areas.length > 0;
+    // Without a known city only a country-wide (polygon-less) area can be chosen.
+    const matches = c ? areas.filter((a) => inside(a, c[0], c[1])) : areas.filter((a) => !a.polygon);
+    if (matches.length === 1) hit = matches[0];
+    else ambiguous = matches.length > 1 || (!c && areas.length > 0);
   } else {
     hit = areas.find((a) => !a.polygon);
   }
