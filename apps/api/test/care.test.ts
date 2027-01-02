@@ -1,3 +1,4 @@
+import { delegateCreator } from "./delegate.js";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
@@ -85,7 +86,7 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
   }
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();
-    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, createdBy: await delegateCreator(db) });
     return { authorization: `Bearer ${t.token}` };
   }
   const futureDate = (days = 10) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
@@ -170,6 +171,7 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     fake = new FakeRail({ webhookSecret: "fake-secret" });
     rails = new Rails([fake], "fake");
     app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails });
+    await seedBootstrapAdmin(db, `ops-${RUN}@example.com`, "correct-horse-battery"); // first, so test keys can be delegated by this staff admin
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write"]);
     usArea = await mkArea("US", `us-all-${RUN}`);
     await mkArea("IR", `ir-all-${RUN}`);
@@ -180,7 +182,6 @@ describe.skipIf(!available)("care issues: buyer reports, ops triages and credits
     pricey = await addProduct(`orchid-${RUN}`, 7000, "US");
 
     // A staff (TOTP) session: claiming needs a user principal.
-    expect(await seedBootstrapAdmin(db, `ops-${RUN}@example.com`, "correct-horse-battery")).toBe("created");
     const first = await call("POST", "/v1/auth/sign-in/email", {}, { email: `ops-${RUN}@example.com`, password: "correct-horse-battery" });
     const c1 = cookiesOf(first);
     const enable = await call("POST", "/v1/auth/two-factor/enable", { cookie: c1 }, { password: "correct-horse-battery" });

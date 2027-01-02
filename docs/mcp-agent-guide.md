@@ -34,7 +34,9 @@ The plain key is shown once. Store it in a secret manager, never in chat, code o
 | Audit log | `audit:read` |
 | Keys | `tokens:manage` |
 
-A key holds these scopes (human-only) only when a signed-in staff member who holds them creates it in the backoffice (Admin, Staff & tokens). A key created by another key never can, and the key stops using them if that staff member is archived or loses the scope: `staff:manage`, `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
+A key can hold these scopes (human-only) only when a signed-in staff member with 2FA who holds them creates it in the backoffice (Admin, Staff & tokens), with an expiry of at most 90 days. A key created by another key never can, and the key stops using them if that staff member is archived, loses 2FA or loses the scope. A key holding any of them must be sent as a Bearer header, not in the `/mcp/k/` URL: `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `ledger:close`, `compliance:review`, `compliance:admin`, `privacy:process`.
+
+Some actions still need a signed-in human even if a key holds the scope: staff management (`staff:manage`), proposal decisions (`proposals:decide`), manual-entry approval (`ledger:approve`), accepting disputes (`disputes:decide`) and snoozing critical alerts.
 
 ### Connect Claude Code
 
@@ -153,7 +155,7 @@ Every write below is audited (actor = your key). Pass `idempotencyKey` (8-128 ch
 
 - Money is integer minor units (EUR cents: 12.50 is `1250`), never decimals or floats. `currency` must match the price list or payment.
 - Retry writes only with the same `idempotencyKey`; a new key is a new action.
-- Human-only (cannot be done with a key): publish prices (unless the key holds `pricing:publish`), flip the live-mode gate, re-enable a country, card kill switch, payment rails per country, staff and roles, approve/reject proposals and manual entries, close periods, decide disputes, compliance review, privacy processing, alert rules. Prepare the work and hand the human the ids.
+- Always a human (a key is refused even with the scope): staff management, approve/reject proposals, approve manual entries, accept disputes, snooze critical alerts. Also publish prices (unless the key holds `pricing:publish`). Other human-only scopes (live-mode gate, countries, payment rails, refunds, period close, compliance, privacy, alert rules) work only on a key a staff member created for themselves (see above). Prepare the work and hand the human the ids.
 - The English site must not imply Iran: do not put Iran, Persian or Iranian wording into EN content, descriptions or sample data. Sample data follows language (EN American, SV Swedish, FA Iranian).
 - No crypto: never mention crypto payments anywhere on the site; the rail stays off.
 - Customer data is private: do not paste emails, addresses or phone numbers into content, notes visible to buyers, or logs outside the task.

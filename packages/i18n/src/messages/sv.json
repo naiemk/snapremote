@@ -1696,5 +1696,8 @@
   "bo.keys.scopes": "Behörigheter",
   "bo.keys.revoke": "Återkalla",
   "bo.keys.revokeConfirm": "Återkalla nyckeln?",
-  "bo.keys.hint": "Nyckeln visas en enda gång direkt efter att den skapats: kopiera den nu. Behörigheter märkta * agerar å dina vägnar och slutar fungera om du arkiveras eller förlorar rollen."
+  "bo.keys.hint": "Nyckeln visas en enda gång direkt efter att den skapats: kopiera den nu. Behörigheter märkta * agerar å dina vägnar och slutar fungera om du arkiveras eller förlorar rollen.",
+  "bo.keys.secretTitle": "API-nyckel (visas en gång)",
+  "bo.keys.secretWarning": "Kopiera den nu — den visas inte igen",
+  "bo.keys.secretDismiss": "Jag har kopierat, dölj"
 }

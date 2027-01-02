@@ -145,12 +145,12 @@ describe.skipIf(!available)("staff administration", () => {
     void row;
     expect((arch!.after as { revokedTokens: number }).revokedTokens).toBe(1);
 
-    // root is now the only active admin: archiving them through a staff:manage token is refused
+    // a key can never archive staff (human_required), even when it holds staff:manage
     const rootId = (await app.inject({ url: "/v1/admin/staff", headers: { cookie: root.cookie } })).json().staff.find((x: { email: string }) => x.email === "root@example.com").id as string;
-    const mgr = await mk(["staff:manage"]);
+    const mgr = await mk(["staff:manage"], rootId);
     const last = await post(`/v1/admin/staff/${rootId}/archive`, {}, bearer(mgr));
-    expect(last.statusCode).toBe(409);
-    expect(last.json().code ?? last.json().error).toContain("last_admin");
+    expect(last.statusCode).toBe(403);
+    expect(last.json().code ?? last.json().error).toContain("human_required");
 
     // staff:manage cannot be minted into a token, and staff tools are not offered over MCP
     const minter = await mk(["tokens:manage"]);

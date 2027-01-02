@@ -1,3 +1,4 @@
+import { delegateCreator } from "./delegate.js";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { addresses, apiTokens, auditLog, countries, createDb, cryptoInvoices, recipients, subscriptionCycles, subscriptions, orderEvents, orders, paymentIntents, payments, refunds, runMigrations, users } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -71,7 +72,7 @@ describe.skipIf(!available)("unpaid order expiry sweeper", () => {
   const stateOf = async (id: string) => (await db.select().from(orders).where(eq(orders.id, id)))[0]!;
   async function token(scopes: string[]) {
     const t = generateToken();
-    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, createdBy: await delegateCreator(db) });
     return t.token;
   }
 

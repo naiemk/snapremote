@@ -101,6 +101,11 @@ export const routeImpls: RouteImpl[] = [
       if (escalated.length) throw new ApiError(403, "scope_escalation", `Cannot grant scopes you do not hold: ${escalated.join(", ")}`);
       const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
       if (expiresAt && expiresAt <= new Date()) throw new ApiError(400, "invalid_expiry", "expiresAt must be in the future");
+      if (scopes.some((s) => HUMAN_ONLY_SCOPES.includes(s))) {
+        if (!expiresAt || expiresAt.getTime() > Date.now() + 90 * 86_400_000) {
+          throw new ApiError(400, "invalid_expiry", "Keys with human-only scopes must set expiresAt no more than 90 days ahead");
+        }
+      }
       let parentTokenId: string | null = null;
       if (principal?.type === "token") {
         const [parent] = await db.select().from(apiTokens).where(eq(apiTokens.id, principal.id)).limit(1);

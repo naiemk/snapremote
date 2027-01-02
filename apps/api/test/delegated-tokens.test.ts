@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { auditLog, createDb, runMigrations, staffRoles } from "@snapremote/db";
+import { apiTokens, auditLog, createDb, runMigrations, staffRoles, users } from "@snapremote/db";
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
 import pg from "pg";
@@ -109,9 +109,70 @@ describe.skipIf(!available)("delegated human-only tokens", () => {
     const { token } = (await post("/v1/admin/tokens", { name: "revoked-role", scopes: ["compliance:admin", "compliance:read"], expiresAt: expiresAt() }, { cookie })).json();
     expect((await complianceUpdate(token)).statusCode).toBe(200);
     await db.delete(staffRoles).where(eq(staffRoles.userId, adminId));
-    const res = await send("PUT", "/v1/admin/compliance/settings", { reason: "should not pass" }, bearer(token));
+    try {
+      const res = await send("PUT", "/v1/admin/compliance/settings", { reason: "should not pass" }, bearer(token));
+      expect(res.statusCode).toBe(403);
+      expect((await app.inject({ url: "/v1/whoami", headers: bearer(token) })).json().scopes).not.toContain("compliance:admin");
+    } finally {
+      await db.insert(staffRoles).values({ userId: adminId, role: "admin" });
+    }
+  });
+
+  const mint = async (scopes: string[]) =>
+    (await post("/v1/admin/tokens", { name: "k", scopes, expiresAt: expiresAt() }, { cookie })).json() as { token: string; id: string };
+  const scopesOf = async (token: string) => (await app.inject({ url: "/v1/whoami", headers: bearer(token) })).json().scopes as string[];
+
+  it("strips human-only scopes when the creator is archived", async () => {
+    const { token } = await mint(["compliance:admin", "compliance:read"]);
+    await db.update(users).set({ archivedAt: new Date() }).where(eq(users.id, adminId));
+    try {
+      const s = await scopesOf(token);
+      expect(s).not.toContain("compliance:admin");
+      expect(s).toContain("compliance:read");
+    } finally {
+      await db.update(users).set({ archivedAt: null }).where(eq(users.id, adminId));
+    }
+    expect(await scopesOf(token)).toContain("compliance:admin");
+  });
+
+  it("strips human-only scopes when the creator has 2FA disabled", async () => {
+    const { token } = await mint(["compliance:admin", "compliance:read"]);
+    await db.update(users).set({ twoFactorEnabled: false }).where(eq(users.id, adminId));
+    try {
+      expect(await scopesOf(token)).not.toContain("compliance:admin");
+    } finally {
+      await db.update(users).set({ twoFactorEnabled: true }).where(eq(users.id, adminId));
+    }
+  });
+
+  it("strips human-only scopes when created_by is null", async () => {
+    const { token, id } = await mint(["compliance:admin", "compliance:read"]);
+    await db.update(apiTokens).set({ createdBy: null }).where(eq(apiTokens.id, id));
+    const s = await scopesOf(token);
+    expect(s).not.toContain("compliance:admin");
+    expect(s).toContain("compliance:read");
+  });
+
+  it("refuses a URL key that holds a human-only scope", async () => {
+    const { token } = await mint(["compliance:admin", "compliance:read"]);
+    const res = await app.inject({ method: "POST", url: `/mcp/k/${token}`, payload: { jsonrpc: "2.0", id: 1, method: "tools/list" }, headers: { accept: "application/json, text/event-stream" } });
     expect(res.statusCode).toBe(403);
-    expect((await app.inject({ url: "/v1/whoami", headers: bearer(token) })).json().scopes).not.toContain("compliance:admin");
-    await db.insert(staffRoles).values({ userId: adminId, role: "admin" });
+    expect(res.json().code ?? res.json().error).toBe("scope_not_allowed_in_url");
+  });
+
+  it("a delegated key cannot create staff (403 human_required)", async () => {
+    const { token } = await mint(["staff:manage"]);
+    const res = await send("POST", "/v1/admin/staff", { email: "minted@example.com", password: "correct-horse-battery", roles: ["admin"] }, bearer(token));
+    expect(res.statusCode).toBe(403);
+    expect(JSON.stringify(res.json())).toContain("human_required");
+  });
+
+  it("human-only scopes need expiresAt within 90 days", async () => {
+    const none = await post("/v1/admin/tokens", { name: "x", scopes: ["compliance:admin"] }, { cookie });
+    expect(none.statusCode).toBe(400);
+    const late = await post("/v1/admin/tokens", { name: "x", scopes: ["compliance:admin"], expiresAt: new Date(Date.now() + 100 * 86_400_000).toISOString() }, { cookie });
+    expect(late.statusCode).toBe(400);
+    const ok = await post("/v1/admin/tokens", { name: "x", scopes: ["compliance:admin"], expiresAt: new Date(Date.now() + 80 * 86_400_000).toISOString() }, { cookie });
+    expect(ok.statusCode).toBe(200);
   });
 });

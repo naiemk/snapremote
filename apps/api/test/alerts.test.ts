@@ -1,3 +1,4 @@
+import { delegateCreator } from "./delegate.js";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, auditLog, createDb, deliveryWindows, priceLists, prices, productCountries, productTranslations,
@@ -69,7 +70,7 @@ describe.skipIf(!available)("alerts engine and inbox", () => {
   }
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();
-    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, createdBy: await delegateCreator(db) });
     return { authorization: `Bearer ${t.token}` };
   }
   const futureDate = (days = 10) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);

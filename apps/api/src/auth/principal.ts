@@ -56,8 +56,8 @@ export async function resolvePrincipal(req: FastifyRequest, deps: { db: Db; auth
     // Delegated scopes live only as long as the creating staff user is active and still holds them.
     let current: string[] = [];
     if (row.createdBy) {
-      const [creator] = await deps.db.select({ archivedAt: users.archivedAt }).from(users).where(eq(users.id, row.createdBy)).limit(1);
-      if (creator && !creator.archivedAt) {
+      const [creator] = await deps.db.select({ archivedAt: users.archivedAt, kind: users.kind, twoFactor: users.twoFactorEnabled }).from(users).where(eq(users.id, row.createdBy)).limit(1);
+      if (creator && !creator.archivedAt && creator.kind === "staff" && creator.twoFactor) {
         const roleRows = await deps.db.select({ role: staffRoles.role }).from(staffRoles).where(eq(staffRoles.userId, row.createdBy));
         current = scopesForRoles(roleRows.map((r) => r.role));
       }

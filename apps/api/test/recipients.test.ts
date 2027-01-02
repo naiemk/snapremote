@@ -1,3 +1,4 @@
+import { delegateCreator } from "./delegate.js";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { apiTokens, auditLog, countries, createDb, runMigrations, addresses, serviceAreas } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -46,7 +47,7 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
   }
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();
-    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, createdBy: await delegateCreator(db) });
     return { authorization: `Bearer ${t.token}` };
   }
   const call = (method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, headers: Record<string, string>, payload?: unknown) =>

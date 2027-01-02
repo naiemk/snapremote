@@ -4,6 +4,7 @@ import { getT } from "../../../lib/locale"
 import { requireScope } from "../../../lib/auth"
 import { apiJson } from "../../../lib/session"
 import { ActionForm } from "../../../components/action-form"
+import { KeyForm } from "./key-form"
 import { archiveStaff, createKey, createStaff, revokeKey } from "./actions"
 
 export const dynamic = "force-dynamic"
@@ -17,7 +18,10 @@ export default async function Page() {
   const { staff } = await apiJson<{ staff: Row[] }>("GET", "/v1/admin/staff")
   const { tokens } = await apiJson<{ tokens: Key[] }>("GET", "/v1/admin/tokens")
   const mine = new Set<string>(me.scopes)
-  const grantable = ALL_SCOPES.filter((sc) => mine.has(sc))
+  // staff:manage and the scopes below are refused for every key by their handlers, so they are not offered
+  const ALWAYS_HUMAN = ["staff:manage", "proposals:decide", "ledger:approve", "disputes:decide"]
+  const grantable = ALL_SCOPES.filter((sc) => mine.has(sc) && !ALWAYS_HUMAN.includes(sc))
+  const formKey = crypto.randomUUID()
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t("bo.admin.staff")}</h1>
@@ -70,15 +74,20 @@ export default async function Page() {
       <Card>
         <CardContent className="py-4">
           <h2 className="mb-2 font-medium">{t("bo.keys.create")}</h2>
-          <ActionForm action={createKey} submit={t("bo.keys.create")}>
+          <KeyForm
+            action={createKey}
+            idempotencyKey={formKey}
+            submit={t("bo.keys.create")}
+            reveal={{ title: t("bo.keys.secretTitle"), warning: t("bo.keys.secretWarning"), dismiss: t("bo.keys.secretDismiss") }}
+          >
             <label className="grid gap-1 text-xs">{t("bo.keys.name")}<Input name="name" required maxLength={100} className="h-8 w-48 max-w-full" /></label>
-            <label className="grid gap-1 text-xs">{t("bo.keys.days")}<Input name="days" type="number" min={1} max={365} defaultValue={90} className="h-8 w-24" /></label>
+            <label className="grid gap-1 text-xs">{t("bo.keys.days")}<Input name="days" type="number" min={1} max={90} defaultValue={90} className="h-8 w-24" /></label>
             <div className="flex basis-full flex-wrap gap-x-3 gap-y-1 text-xs">
               {grantable.map((sc) => (
                 <label key={sc} className="flex items-center gap-1"><input type="checkbox" name="scopes" value={sc} />{sc}{(HUMAN_ONLY_SCOPES as readonly string[]).includes(sc) ? " *" : ""}</label>
               ))}
             </div>
-          </ActionForm>
+          </KeyForm>
           <p className="mt-2 text-xs text-ink-600">{t("bo.keys.hint")}</p>
         </CardContent>
       </Card>

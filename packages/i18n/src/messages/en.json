@@ -1696,5 +1696,8 @@
   "bo.keys.scopes": "Scopes",
   "bo.keys.revoke": "Revoke",
   "bo.keys.revokeConfirm": "Revoke this key?",
-  "bo.keys.hint": "The key is shown once, right after creating it: copy it now. Scopes marked * act on your behalf and stop working if you are archived or lose the role."
+  "bo.keys.hint": "The key is shown once, right after creating it: copy it now. Scopes marked * act on your behalf and stop working if you are archived or lose the role.",
+  "bo.keys.secretTitle": "API key (shown once)",
+  "bo.keys.secretWarning": "Copy it now — it will not be shown again",
+  "bo.keys.secretDismiss": "I copied it, hide"
 }

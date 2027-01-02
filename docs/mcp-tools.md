@@ -2,8 +2,8 @@
 # MCP tool catalogue
 
 245 tools. Scope `public` needs no scope, `self` means the signed-in buyer's own data (not available to API keys).
-Human-only scopes (a key holds them only when a signed-in staff member who holds them creates it; a key created by a key never can): `staff:manage`, `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
-Tools marked (human only) need such a key: one created in the backoffice by a staff member holding the scope. They stop working if that staff member is archived or loses the scope. Other keys get 403.
+Human-only scopes (a key holds them only when a signed-in staff member with 2FA who holds them creates it, expiring within 90 days; a key created by a key never can): `staff:manage`, `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
+Tools marked (human only) need such a key: one created in the backoffice by a staff member holding the scope. They stop working if that staff member is archived or loses the scope. Other keys get 403. Staff management, proposal decisions, manual-entry approval, accepting disputes and snoozing critical alerts still need a signed-in human: a key is refused even with the scope.
 
 ## Identity, API keys and account
 

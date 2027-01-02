@@ -1,7 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { GUEST_ROUTES, hasScope } from "@snapremote/schemas";
+import { GUEST_ROUTES, HUMAN_ONLY_SCOPES, hasScope } from "@snapremote/schemas";
 import type { Db } from "@snapremote/db";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -77,8 +77,9 @@ export function registerMcp(app: FastifyInstance, impls: RouteImpl[], db: Db): v
     if (!principal) throw new ApiError(401, "unauthorized", "Bearer token required");
     if (urlKey !== undefined) {
       // A URL key sits in a third-party connector's settings: it may not mint or revoke other keys.
-      if (principal.scopes.includes("tokens:manage") || principal.scopes.includes("*"))
-        throw new ApiError(403, "scope_not_allowed_in_url", "Keys with tokens:manage cannot be used in the URL; mint a key without it");
+      const risky = principal.scopes.includes("*") ? ["*"] : principal.scopes.filter((s) => s === "tokens:manage" || (HUMAN_ONLY_SCOPES as readonly string[]).includes(s));
+      if (risky.length)
+        throw new ApiError(403, "scope_not_allowed_in_url", `Keys holding ${risky.join(", ")} cannot be used in the URL; send the key as an "Authorization: Bearer" header instead, or mint a key without those scopes`);
       req.log.info({ tokenId: principal.id }, "mcp url-key auth");
     }
 
