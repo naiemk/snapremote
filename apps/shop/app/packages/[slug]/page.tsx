@@ -5,6 +5,7 @@ import { Card, CardContent } from "@snapremote/ui"
 import { AddPackage } from "../../../components/buy/add-package"
 import { formatMoney, getCountry, getPackage } from "../../../lib/catalog"
 import { getT } from "../../../lib/locale"
+import { packagePhoto, packagePhotoCaption } from "../../../lib/package-photos"
 
 export const dynamic = "force-dynamic"
 
@@ -14,12 +15,19 @@ export default async function PackagePage({ params }: { params: Promise<{ slug: 
   const country = await getCountry(locale)
   const p = await getPackage(country, locale, slug).catch(() => null)
   if (!p) notFound()
+  const photo = packagePhoto(p.slug)
   const money = (amountMinor: number) => formatMoney({ amountMinor, currency: p.price.currency }, locale)
   return (
     <div className="space-y-6">
       <nav className="text-xs text-ink-600">
         <Link href="/">{t("nav.home")}</Link>{" / "}<Link href="/packages">{t("shop.pkg.title")}</Link>
       </nav>
+      {photo && (
+        <figure className="max-w-2xl space-y-1">
+          <img src={photo} alt={p.name} width={900} height={600} className="aspect-[3/2] w-full rounded-2xl border border-line-200 object-cover" data-testid="package-photo" />
+          <figcaption className="text-xs text-ink-600">{packagePhotoCaption(locale)}</figcaption>
+        </figure>
+      )}
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold" data-testid="package-name">{p.name}</h1>
         <p className="text-xs text-ink-600">{t(`shop.pkg.size.${p.size}` as MessageKey)} · {t(`shop.pkg.tier.${p.tier}` as MessageKey)}</p>
