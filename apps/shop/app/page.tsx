@@ -33,6 +33,8 @@ export default async function Home() {
     occasionHref && { href: occasionHref, icon: "🎁", label: t("shop.hm.svc.occasions") },
     { href: "/account/wallet", icon: "💳", label: t("shop.hm.svc.credit") },
   ].filter(Boolean) as { href: string; icon: string; label: string }[]
+  const serviceClass = "flex min-w-0 flex-col items-center gap-1.5 text-center text-xs font-medium text-ink-900"
+  const serviceIconClass = "flex size-12 items-center justify-center rounded-full bg-brand-50 text-2xl ring-1 ring-line-200 sm:size-16 sm:text-3xl"
   const banners: Banner[] = [
     { href: "#categories", emoji: "🧺", tone: TONES[0]!, title: t("shop.hm.banner1.title"), sub: t("shop.hm.banner1.sub") },
     { href: hasPackages ? "/packages" : "#categories", emoji: "🎉", tone: TONES[1]!, title: t("shop.hm.banner2.title"), sub: t("shop.hm.banner2.sub") },
@@ -52,13 +54,17 @@ export default async function Home() {
   return (
     <div className="space-y-6">
       <h1 className="sr-only">{t("shop.home.title")}</h1>
-      <nav className="grid grid-cols-4 gap-2" data-testid="home-services">
+      <nav className="grid gap-1 sm:gap-2" style={{ gridTemplateColumns: `repeat(${services.length + 1}, minmax(0, 1fr))` }} data-testid="home-services">
         {services.map((s) => (
-          <Link key={s.label} href={s.href} className="flex flex-col items-center gap-1.5 text-center text-xs font-medium text-ink-900">
-            <span className="flex size-16 items-center justify-center rounded-full bg-brand-50 text-3xl ring-1 ring-line-200" aria-hidden>{s.icon}</span>
-            <span className="line-clamp-2 leading-tight">{s.label}</span>
+          <Link key={s.label} href={s.href} className={serviceClass}>
+            <span className={serviceIconClass} aria-hidden>{s.icon}</span>
+            <span className="max-w-full break-words leading-tight">{s.label}</span>
           </Link>
         ))}
+        <a href={`/welcome/request?source=app&lang=${locale}`} className={serviceClass} data-track="home-request-link" data-testid="home-request-link">
+          <span className={serviceIconClass} aria-hidden>📝</span>
+          <span className="max-w-full break-words leading-tight">{t("landing.hero.request")}</span>
+        </a>
       </nav>
       <BannerCarousel banners={banners} />
       <div className="grid grid-cols-2 gap-3">

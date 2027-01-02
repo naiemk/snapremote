@@ -50,3 +50,14 @@ test("admin host rewrites to /admin and ops host to /ops", async ({ page }) => {
   if (new URL(page.url()).pathname === "/sign-in") await expect(page.locator("form")).toBeVisible()
   else await expect(page.locator("h1")).toHaveText("Orders board")
 })
+
+test("custom product request is beside gift credit and opens the existing form", async ({ page }) => {
+  await page.goto(`${SHOP}/?lang=fa`)
+  const services = page.getByTestId("home-services")
+  const request = services.locator('a[href="/account/wallet"] + a')
+  await expect(request).toHaveText(/درخواست اختصاصی کالا/)
+  await expect(request).toHaveAttribute("href", "/welcome/request?source=app&lang=fa")
+  await request.click()
+  await expect(page.getByTestId("request-form")).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("lang", "fa")
+})
