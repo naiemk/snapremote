@@ -27,6 +27,11 @@ export default async function Home() {
   ])
   const occasionHref = occasions[0] ? `/o/${occasions[0].slug}` : null
   const hasPackages = packages.length > 0
+  const weeklyTitle = t("shop.hm.banner2.title")
+  // Only advertise 10% while every visible package actually offers that weekly discount.
+  const hasWeeklyDiscount = hasPackages && packages.every((p) =>
+    p.cadence === "weekly" && p.contents && p.contents.retailMinor > 0 && p.contents.savingMinor * 10 === p.contents.retailMinor)
+  const weeklyDiscount = hasWeeklyDiscount ? t("shop.hm.banner2.discount", { n: 10 }) : null
   const services = [
     { href: "#categories", icon: "🛒", label: t("shop.hm.svc.groceries") },
     hasPackages && { href: "/packages", icon: "🧺", label: t("shop.hm.svc.baskets") },
@@ -37,12 +42,14 @@ export default async function Home() {
   const serviceIconClass = "flex size-12 items-center justify-center rounded-full bg-brand-50 text-2xl ring-1 ring-line-200 sm:size-16 sm:text-3xl"
   const banners: Banner[] = [
     { href: "#categories", emoji: "🧺", tone: TONES[0]!, title: t("shop.hm.banner1.title"), sub: t("shop.hm.banner1.sub") },
-    { href: hasPackages ? "/packages" : "#categories", emoji: "🎉", tone: TONES[1]!, title: t("shop.hm.banner2.title"), sub: t("shop.hm.banner2.sub") },
+    ...(hasPackages ? [{ href: "/packages", emoji: "🧺", tone: TONES[1]!, title: weeklyDiscount ? `${weeklyTitle} ${weeklyDiscount}` : weeklyTitle, sub: t("shop.hm.banner2.sub") }] : []),
     { href: occasionHref ?? "/account/wallet", emoji: "🎁", tone: TONES[2]!, title: t("shop.hm.banner3.title"), sub: t("shop.hm.banner3.sub") },
   ]
   const tiles = [
     { href: categories[0] ? `/c/${categories[0].slug}` : "#categories", emoji: "🥫", title: t("shop.hm.tile1.title"), sub: t("shop.hm.tile1.sub") },
-    { href: hasPackages ? "/packages" : "#categories", emoji: "🧺", title: t("shop.hm.tile2.title"), sub: t("shop.hm.tile2.sub") },
+    hasPackages
+      ? { href: "/packages", emoji: "🧺", title: weeklyTitle, sub: weeklyDiscount ?? t("shop.hm.banner2.sub") }
+      : { href: "#categories", emoji: "🧺", title: t("shop.hm.tile2.title"), sub: t("shop.hm.tile2.sub") },
     { href: occasionHref ?? "#categories", emoji: "🎂", title: t("shop.hm.tile3.title"), sub: t("shop.hm.tile3.sub") },
     { href: "/account/wallet", emoji: "💳", title: t("shop.hm.tile4.title"), sub: t("shop.hm.tile4.sub") },
   ]
