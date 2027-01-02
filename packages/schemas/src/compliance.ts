@@ -25,8 +25,10 @@ export function mergeCurrencyLimit(prev: Record<string, number> | undefined, cur
 
 /** Parses a decimal amount in major units ("500", "500.5", "1,250.00") to minor units (2 decimals) without floats; null when malformed. */
 export function majorToMinor(raw: string): number | null {
-  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw.trim().replace(/,/g, ""));
-  if (!m) return null;
+  const text = raw.trim();
+  // Commas only as thousands groups ("1,000.50"); "1,5" and "500,50" are rejected rather than misread.
+  if (!/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(text) && !/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.replace(/,/g, ""))!;
   const n = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || "0");
   return Number.isSafeInteger(n) ? n : null;
 }

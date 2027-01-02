@@ -40,9 +40,10 @@ describe("geo searcher", () => {
 });
 
 describe("city list validation", () => {
-  it("Iran is Tehran only, with a centroid, and matches the demo service area name", () => {
+  it("Iran is Tehran and Karaj, each with a centroid, and Tehran matches the demo service area name", () => {
     const ir = citiesFor("IR");
-    expect(ir.map((c) => c.value)).toEqual(["Tehran"]);
+    expect(ir.map((c) => c.value)).toEqual(["Tehran", "Karaj"]);
+    expect(ir.every((c) => Number.isFinite(c.lat) && Number.isFinite(c.lng))).toBe(true);
     expect(ir[0]).toMatchObject({ name: { en: "Tehran", fa: "تهران" }, fill: { province: "Tehran" } });
     expect(isKnownCity("IR", "Mashhad")).toBe(false);
   });

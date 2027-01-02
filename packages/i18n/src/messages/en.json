@@ -1649,6 +1649,7 @@
   "err.live_mode_closed": "Ordering is temporarily closed. Please try again later.",
   "err.restricted_item": "An item in your basket cannot be delivered to this address. Remove it and try again.",
   "err.pin_required": "This address needs a map pin before delivery.",
+  "err.phone_required": "Add a phone number for this recipient before checkout.",
   "err.delivery_incomplete": "Choose a recipient, address and delivery day for every delivery.",
   "err.invalid_delivery_date": "That delivery day is not available. Please choose another.",
   "err.invalid_window": "That delivery window is not available. Please choose another.",

@@ -150,6 +150,11 @@ const CENTROIDS: Record<DeliveryCountry, Record<string, readonly [number, number
   },
 };
 
+/** The [lat, lng] centroid of a listed city, or null when unknown. */
+export function cityCentroid(country: DeliveryCountry, value: string): readonly [number, number] | null {
+  return CENTROIDS[country]?.[value] ?? null;
+}
+
 /** True when `value` is in the country's city list (exact, case-sensitive: values are the stored ones). */
 export function isKnownCity(country: DeliveryCountry, value: string): boolean {
   return SPECS[country].rows.some((r) => r[0] === value);

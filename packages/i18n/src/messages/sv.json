@@ -1649,6 +1649,7 @@
   "err.live_mode_closed": "Beställning är tillfälligt stängd. Försök igen senare.",
   "err.restricted_item": "En vara i varukorgen kan inte levereras till den här adressen. Ta bort den och försök igen.",
   "err.pin_required": "Den här adressen behöver en kartnål före leverans.",
+  "err.phone_required": "Lägg till ett telefonnummer för mottagaren innan kassan.",
   "err.delivery_incomplete": "Välj mottagare, adress och leveransdag för varje leverans.",
   "err.invalid_delivery_date": "Den leveransdagen är inte tillgänglig. Välj en annan.",
   "err.invalid_window": "Det leveranstidsfönstret är inte tillgängligt. Välj ett annat.",

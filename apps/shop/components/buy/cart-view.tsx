@@ -154,8 +154,17 @@ export function SubscribeBox({ delivery: d, locale, policies }: { delivery: Cart
   // One key per subscribe intent: a retry after a network error replays instead of creating a second subscription.
   const key = useRef<string | null>(null)
   // A different cadence or date is a different subscription: it must not replay the earlier key.
-  useEffect(() => { key.current = null }, [cadence, d.deliveryDate])
-  const ready = !!(d.recipientId && d.addressId && d.deliveryDate && d.items.length > 0)
+  // As soon as possible has no fixed date: the first orderable date of the address's service area stands in for it.
+  const [asapDate, setAsapDate] = useState<string | null>(null)
+  useEffect(() => {
+    if (!d.asap || d.deliveryDate || !d.addressId) { setAsapDate(null); return }
+    let live = true
+    api.serviceArea(d.addressId).then((sc) => { if (live) setAsapDate(sc.orderableDates[0] ?? null) }).catch(() => { if (live) setAsapDate(null) })
+    return () => { live = false }
+  }, [d.asap, d.deliveryDate, d.addressId])
+  const firstDate = d.deliveryDate ?? (d.asap ? asapDate : null)
+  useEffect(() => { key.current = null }, [cadence, firstDate])
+  const ready = !!(d.recipientId && d.addressId && firstDate && d.items.length > 0)
   if (!ready) return null
   async function go() {
     setState("busy")
@@ -164,7 +173,7 @@ export function SubscribeBox({ delivery: d, locale, policies }: { delivery: Cart
         try { await pa.accept() } catch { setState("error"); return }
       }
       await api.createSubscription({
-        recipientId: d.recipientId!, addressId: d.addressId!, windowId: d.windowId ?? undefined, cadence, firstDeliveryDate: nextDateFor(cadence, d.deliveryDate!),
+        recipientId: d.recipientId!, addressId: d.addressId!, windowId: d.windowId ?? undefined, cadence, firstDeliveryDate: nextDateFor(cadence, firstDate!),
         items: d.items.map((l) => ({ variantId: l.variantId, qty: l.qty })), giftMessage: d.giftMessage ?? undefined, substitutionRule: d.substitutionRule,
       }, (key.current ??= crypto.randomUUID()))
       key.current = null

@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, countries, createDb, runMigrations, addresses } from "@snapremote/db";
+import { apiTokens, auditLog, countries, createDb, runMigrations, addresses, serviceAreas } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -201,6 +201,28 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     expect((await call("GET", `/v1/addresses/${inside.id}/service-area`, as(alice))).json().served).toBe(false);
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.entityType, "service_area"), eq(auditLog.entityId, id), eq(auditLog.action, "service_area.update")));
     expect(audit).toBeTruthy();
+  });
+
+  it("IR with no pin: city centroid decides; two areas is no_pin, a polygon area rejects Karaj, a null-polygon area accepts", async () => {
+    await db.update(serviceAreas).set({ active: false }).where(eq(serviceAreas.countryCode, "IR"));
+    const rid = await newRecipient(alice, "IR");
+    const karaj = { ...IR, province: "Alborz", city: "Karaj" };
+    const mk = (slug: string, polygon?: object) => call("POST", "/v1/admin/service-areas", staff, { countryCode: "IR", slug, name: { en: slug }, ...(polygon ? { polygon } : {}), timezone: "Asia/Tehran" });
+    const box = { type: "Polygon", coordinates: [[[51.0, 35.5], [51.8, 35.5], [51.8, 35.9], [51.0, 35.9], [51.0, 35.5]]] };
+    const a1 = (await mk("ir-test-a", box)).json().id as string;
+    const addr = async (fields: object) => (await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields })).json();
+    // one polygon area: Tehran centroid inside, Karaj centroid outside
+    expect((await addr(IR)).serviceCheck).toMatchObject({ served: true, area: { slug: "ir-test-a" } });
+    expect((await addr(karaj)).serviceCheck).toMatchObject({ served: false, reason: "outside_areas" });
+    // two areas both covering Tehran: cannot choose
+    const a2 = (await mk("ir-test-b", box)).json().id as string;
+    expect((await addr(IR)).serviceCheck).toMatchObject({ served: false, reason: "no_pin" });
+    await db.update(serviceAreas).set({ active: false }).where(eq(serviceAreas.countryCode, "IR"));
+    // a single null-polygon area covers the whole country
+    const a3 = (await mk("ir-test-all")).json().id as string;
+    expect(a1 && a2 && a3).toBeTruthy();
+    expect((await addr(karaj)).serviceCheck).toMatchObject({ served: true, area: { slug: "ir-test-all" } });
+    await db.update(serviceAreas).set({ active: false }).where(eq(serviceAreas.countryCode, "IR"));
   });
 
   it("country kill switch: admin only, audited, hides and rejects IR", async () => {

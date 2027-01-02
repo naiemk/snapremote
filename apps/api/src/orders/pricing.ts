@@ -138,12 +138,14 @@ export async function validateDeliveryTarget(
   if (!t.recipientId || !t.addressId || (!t.deliveryDate && !t.asap)) throw new ApiError(409, "delivery_incomplete", `Choose the ${deliveryMissing(t)} for every delivery before checkout`);
   const [recipient] = await db.select().from(recipients).where(and(eq(recipients.id, t.recipientId), eq(recipients.userId, uid), isNull(recipients.archivedAt))).limit(1);
   if (!recipient) throw new ApiError(404, "not_found", "Recipient not found");
+  if (!recipient.phone) throw new ApiError(409, "phone_required", "This recipient needs a phone number before checkout");
   const [address] = await db.select().from(addresses).where(and(eq(addresses.id, t.addressId), eq(addresses.recipientId, recipient.id), isNull(addresses.archivedAt))).limit(1);
   if (!address) throw new ApiError(404, "not_found", "Address not found");
   await assertEnabled(db, address.countryCode);
   // Countries that need a pin (IR) must have one before anything is quoted or ordered; the UI sends the buyer to the address.
   if (ADDRESS_FORMS[address.countryCode as DeliveryCountry]?.pin === "required" && (address.lat === null || address.lng === null)) throw new ApiError(409, "pin_required", "This address needs a map pin before delivery");
-  const sc = await serviceCheck(db, address.countryCode, address.lat === null ? null : Number(address.lat), address.lng === null ? null : Number(address.lng));
+  const sc = await serviceCheck(db, address.countryCode, address.lat === null ? null : Number(address.lat), address.lng === null ? null : Number(address.lng), address.fields as Record<string, unknown>);
+  if (!sc.served && sc.reason === "no_pin") throw new ApiError(409, "pin_required", "This address needs a map pin before delivery");
   if (!sc.served || !sc.area) throw new ApiError(409, "outside_service_area", "We do not deliver to this address yet");
 
   const [area] = await db.select().from(serviceAreas).where(eq(serviceAreas.id, sc.area.id)).limit(1);

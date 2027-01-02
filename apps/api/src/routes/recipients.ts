@@ -15,6 +15,8 @@ import {
   updateRecipientRoute,
   validateAddress,
   ADDRESS_FORMS,
+  cityCentroid,
+  cityFieldFor,
   type AddressDto,
   type RecipientDto,
   type ServiceCheck,
@@ -106,17 +108,29 @@ async function loadRecipient(db: DbExec, r: typeof recipients.$inferSelect): Pro
 }
 
 /** Which active area serves a point (or the whole country), with its delivery days and windows. */
-export async function serviceCheck(db: DbExec, country: string, lat: number | null, lng: number | null): Promise<ServiceCheck> {
+export async function serviceCheck(db: DbExec, country: string, lat: number | null, lng: number | null, fields?: Record<string, unknown> | null): Promise<ServiceCheck> {
   const areas = await loadAreas(db, { countryCode: country, activeOnly: true });
-  const hit =
-    (lat !== null && lng !== null ? areas.find((a) => a.polygon && pointInGeoPolygon(a.polygon as GeoPolygon, lat, lng)) : undefined) ??
-    areas.find((a) => !a.polygon) ??
-    // No pin (it is optional for Iran): with a single active area in the country there is nothing to choose between.
-    (lat === null && areas.length === 1 && (ADDRESS_FORMS as Record<string, { pin: string }>)[country]?.pin === "recommended" ? areas[0] : undefined);
+  const inside = (a: (typeof areas)[number], la: number, ln: number) => !a.polygon || pointInGeoPolygon(a.polygon as GeoPolygon, la, ln);
+  let hit: (typeof areas)[number] | undefined;
+  let ambiguous = false;
+  if (lat !== null && lng !== null) {
+    hit = areas.find((a) => a.polygon && pointInGeoPolygon(a.polygon as GeoPolygon, lat, lng)) ?? areas.find((a) => !a.polygon);
+  } else if (country === "IR") {
+    // No pin (optional for Iran): judge by the city centroid; an area without a polygon covers the whole country.
+    const city = fields?.[cityFieldFor("IR")];
+    const c = typeof city === "string" ? cityCentroid("IR", city) : null;
+    if (c) {
+      const matches = areas.filter((a) => inside(a, c[0], c[1]));
+      if (matches.length === 1) hit = matches[0];
+      else ambiguous = matches.length > 1;
+    } else ambiguous = areas.length > 0;
+  } else {
+    hit = areas.find((a) => !a.polygon);
+  }
   if (!hit) {
     return {
       served: false,
-      reason: lat === null && areas.some((a) => a.polygon) ? "no_pin" : "outside_areas",
+      reason: lat === null && (ambiguous || (country !== "IR" && areas.some((a) => a.polygon))) ? "no_pin" : "outside_areas",
       area: null,
       deliveryDays: [],
       deliveryWindows: [],
@@ -233,7 +247,7 @@ export const recipientRoutes: RouteImpl[] = [
       await assertEnabled(db, r.countryCode);
       if (input.countryCode !== r.countryCode) throw new ApiError(400, "country_mismatch", "Address country must match the recipient's delivery country");
       const v = checked(input.countryCode, input.fields, input);
-      const sc = await serviceCheck(db, r.countryCode, v.lat, v.lng);
+      const sc = await serviceCheck(db, r.countryCode, v.lat, v.lng, input.fields);
       const [row] = await db
         .insert(addresses)
         .values({
@@ -258,7 +272,7 @@ export const recipientRoutes: RouteImpl[] = [
       const a = await ownAddress(db, userId(principal), input.id);
       await assertEnabled(db, a.countryCode);
       const v = checked(a.countryCode as Country, input.fields, input);
-      const sc = await serviceCheck(db, a.countryCode, v.lat, v.lng);
+      const sc = await serviceCheck(db, a.countryCode, v.lat, v.lng, input.fields);
       const [row] = await db
         .update(addresses)
         .set({
@@ -294,7 +308,7 @@ export const recipientRoutes: RouteImpl[] = [
     handler: async ({ db, input, principal }) => {
       const a = await ownAddress(db, userId(principal), input.id);
       await assertEnabled(db, a.countryCode);
-      return serviceCheck(db, a.countryCode, num(a.lat), num(a.lng));
+      return serviceCheck(db, a.countryCode, num(a.lat), num(a.lng), a.fields as Record<string, unknown>);
     },
   }),
 
@@ -345,7 +359,7 @@ export const recipientRoutes: RouteImpl[] = [
       const fields = input.fields ?? (a.fields as Record<string, string>);
       const pin = pinGiven ? { lat: input.lat, lng: input.lng, pinAccuracyM: input.pinAccuracyM } : { lat: num(a.lat), lng: num(a.lng), pinAccuracyM: a.pinAccuracyM };
       const v = checked(country, fields, pin);
-      const sc = await serviceCheck(db, a.countryCode, v.lat, v.lng);
+      const sc = await serviceCheck(db, a.countryCode, v.lat, v.lng, fields);
       // Single use: the token is consumed by the same statement that checks it.
       const [done] = await db
         .update(addresses)

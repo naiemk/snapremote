@@ -1649,6 +1649,7 @@
   "err.live_mode_closed": "Sipariş geçici olarak kapalı. Lütfen daha sonra tekrar deneyin.",
   "err.restricted_item": "Sepetinizdeki bir ürün bu adrese teslim edilemiyor. Çıkarıp tekrar deneyin.",
   "err.pin_required": "Bu adres için teslimattan önce harita işareti gerekli.",
+  "err.phone_required": "Ödemeden önce bu alıcı için bir telefon numarası ekleyin.",
   "err.delivery_incomplete": "Her teslimat için alıcı, adres ve teslimat günü seçin.",
   "err.invalid_delivery_date": "Bu teslimat günü uygun değil. Lütfen başka bir gün seçin.",
   "err.invalid_window": "Bu teslimat aralığı uygun değil. Lütfen başka bir aralık seçin.",

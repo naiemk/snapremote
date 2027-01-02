@@ -353,6 +353,16 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     }
   });
 
+  it("a recipient without a phone cannot be quoted (409 phone_required)", async () => {
+    const lines = [{ variantId: cheap, qty: 1 }];
+    const b = await buyerWithCart(lines);
+    await fill(b.h, b.cartDeliveryId, lines);
+    await db.execute(sql`update recipients set phone = null where id = ${b.rid}`);
+    const q = await call("POST", "/v1/checkout/quote", b.h, {});
+    expect(q.statusCode).toBe(409);
+    expect(q.json().code).toBe("phone_required");
+  });
+
   it("a cart for an unserved address, unpriced product or past date is refused", async () => {
     const b = await buyerWithCart([]);
     const bad = await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { deliveryDate: "2020-01-01" });

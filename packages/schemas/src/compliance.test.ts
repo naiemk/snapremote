@@ -45,6 +45,9 @@ describe("major-unit limits", () => {
     expect(majorToMinor("1.005")).toBeNull();
     expect(majorToMinor("-5")).toBeNull();
     expect(majorToMinor("abc")).toBeNull();
+    expect(majorToMinor("1,5")).toBeNull();
+    expect(majorToMinor("500,50")).toBeNull();
+    expect(majorToMinor("1,000.50")).toBe(100050);
   });
   it("formats minor units for the form", () => {
     expect(minorToMajor(50000)).toBe("500.00");
