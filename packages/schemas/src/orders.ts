@@ -64,6 +64,7 @@ export const cartDeliveryDtoSchema = z.object({
   countryCode: z.string().nullable(),
   deliveryDate: date.nullable(),
   windowId: uuid.nullable(),
+  asap: z.boolean(),
   giftMessage: z.string().nullable(),
   giftCard: giftCardSchema.nullable(),
   hidePrices: z.boolean(),
@@ -97,6 +98,8 @@ const deliveryFields = {
   countryCode: countryCodeSchema.optional(),
   region: regionSchema.optional(),
   windowId: uuid.nullable().optional(),
+  /** As soon as possible: the earliest orderable date, no fixed window. Clears any chosen date and window. */
+  asap: z.boolean().optional(),
   giftMessage: giftMessageInput.nullable().optional(),
   giftCard: giftCardSchema.nullable().optional(),
   hidePrices: z.boolean().optional(),
@@ -124,7 +127,7 @@ export const updateCartDeliveryRoute = defineRoute({
   name: "update_cart_delivery",
   method: "PATCH",
   path: "/v1/cart/deliveries/:id",
-  input: z.object({ id: uuid, recipientId: uuid.optional(), addressId: uuid.optional(), deliveryDate: date.optional(), windowId: uuid.nullable().optional(), giftMessage: giftMessageInput.nullable().optional(), giftCard: giftCardSchema.nullable().optional(), hidePrices: z.boolean().optional(), substitutionRule: substitutionRuleSchema.optional() }),
+  input: z.object({ id: uuid, recipientId: uuid.optional(), addressId: uuid.optional(), deliveryDate: date.optional(), windowId: uuid.nullable().optional(), asap: z.boolean().optional(), giftMessage: giftMessageInput.nullable().optional(), giftCard: giftCardSchema.nullable().optional(), hidePrices: z.boolean().optional(), substitutionRule: substitutionRuleSchema.optional() }),
   output: cartDtoSchema,
   scope: "self",
 });
@@ -165,6 +168,8 @@ export const quoteDeliverySchema = z.object({
   countryCode: z.string(),
   deliveryDate: date,
   windowId: uuid.nullable(),
+  /** Buyer asked for the earliest possible delivery (deliveryDate is the earliest date now). */
+  asap: z.boolean().optional(),
   lines: z.array(quoteLineSchema),
   /** Package on this delivery: its price is the lines' retail total minus packageDiscountMinor. */
   packagePlanId: uuid.nullable().optional(),
@@ -173,6 +178,8 @@ export const quoteDeliverySchema = z.object({
   /** Retail total of all lines, before the package discount. */
   subtotalMinor: minor,
   deliveryFeeMinor: minor,
+  /** Read-only display: the normal fee that was waived because the basket reached the free-delivery threshold (0 otherwise). Not part of the total. */
+  deliveryFeeWaivedMinor: minor.optional(),
   freeDelivery: z.boolean(),
   /** How much more this delivery needs to qualify for free delivery; 0 once free, null if the country has no threshold. */
   amountToFreeDeliveryMinor: minor.nullable(),
@@ -184,6 +191,8 @@ export const quoteSchema = z.object({
   deliveries: z.array(quoteDeliverySchema),
   subtotalMinor: minor,
   deliveryFeeMinor: minor,
+  /** Read-only display: delivery fees waived across deliveries (shown as a "Delivery discount" line; the total already excludes them). */
+  deliveryFeeWaivedMinor: minor.optional(),
   discountMinor: minor,
   totalMinor: minor,
   priceListVersions: z.array(z.object({ priceListId: uuid, version: z.number().int() })),
@@ -230,6 +239,8 @@ export const orderDeliverySchema = z.object({
   countryCode: z.string(),
   deliveryDate: date,
   windowId: uuid.nullable(),
+  /** The buyer asked for delivery as soon as possible; ops see ASAP. */
+  asap: z.boolean(),
   deliveryFeeMinor: minor,
   giftMessage: z.string().nullable(),
   giftCard: giftCardSchema.nullable(),
@@ -343,6 +354,8 @@ export const queueItemSchema = z.object({
   countryCode: z.string(),
   serviceAreaId: uuid.nullable(),
   deliveryDate: date,
+  /** ASAP delivery: ops see a badge and the earliest date. */
+  asap: z.boolean(),
   deadlineAt: iso.nullable(),
   itemCount: z.number().int(),
 });

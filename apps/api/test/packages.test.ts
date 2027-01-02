@@ -115,7 +115,7 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
   async function buyerWithDelivery() {
     const { cookie } = await signIn(`pbuyer${++seq}@example.com`);
     const h = { cookie };
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Anna Lind", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Anna Lind", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const ad = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     const added = await call("POST", "/v1/cart/deliveries", h, { recipientId: rid, addressId: ad.json().id, deliveryDate: day(10), windowId: usWindow });
     expect(added.statusCode).toBe(200);

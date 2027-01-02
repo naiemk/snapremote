@@ -74,7 +74,7 @@ describe.skipIf(!available)("guest checkout", () => {
     return { cookie: cookiesOf(ok) };
   }
   async function cartAndQuote(h: Record<string, string>) {
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Jamie Carter", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     expect(a.statusCode).toBe(200);
     const added = await call("POST", "/v1/cart/deliveries", h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate(), windowId: usWindow });
@@ -225,7 +225,7 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(q.json().code).toBe("delivery_incomplete");
     expect(JSON.stringify(q.json())).toMatch(/recipient/i);
     // Choose the recipient and address, then the date; the missing piece is named each time.
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Late Pick", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Late Pick", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     const patched = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id });
     expect(patched.statusCode).toBe(200);
@@ -242,7 +242,7 @@ describe.skipIf(!available)("guest checkout", () => {
     const h = await guest();
     const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
     const cd = added.json().deliveries[0].id as string;
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Swede", countryCode: "SE" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Swede", countryCode: "SE", phone: "+46701234567" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "SE", fields: { street: "Storgatan 1", postalCode: "111 22", city: "Stockholm" } });
     expect(a.statusCode).toBe(200);
     const r = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id });
@@ -263,7 +263,7 @@ describe.skipIf(!available)("guest checkout", () => {
     expect(again.json().countryCode).toBe("US");
     const cd2 = again.json().deliveries[0].id as string;
     expect(cd2).not.toBe(cd);
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Addr Holder", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Addr Holder", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     expect((await call("PATCH", `/v1/cart/deliveries/${cd2}`, h, { recipientId: rid, addressId: a.json().id })).statusCode).toBe(200);
     const refused = await call("PUT", "/v1/cart/country", h, { countryCode: "SE" });
@@ -290,7 +290,7 @@ describe.skipIf(!available)("guest checkout", () => {
     const added = await call("POST", "/v1/cart/deliveries", h, {});
     expect(added.json().countryCode).toBeNull();
     const cd = added.json().deliveries[0].id as string;
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Null Cart", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Null Cart", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     // Clear the country the address check set, as a legacy cart would have it
     await db.execute(sql`update carts set country_code = null where id = (select cart_id from cart_deliveries where id = ${cd})`);
@@ -307,7 +307,7 @@ describe.skipIf(!available)("guest checkout", () => {
       const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
       const cd = added.json().deliveries[0].id as string;
       await call("POST", `/v1/cart/deliveries/${cd}/items`, h, { variantId: roses, qty: 1 });
-      const rid = (await call("POST", "/v1/recipients", h, { name: "Soon Gone", countryCode: "US" })).json().id as string;
+      const rid = (await call("POST", "/v1/recipients", h, { name: "Soon Gone", countryCode: "US", phone: "+12025550123" })).json().id as string;
       const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
       const p = await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate(), windowId: usWindow });
       expect(p.statusCode).toBe(200);
@@ -328,7 +328,7 @@ describe.skipIf(!available)("guest checkout", () => {
     const added = await call("POST", "/v1/cart/deliveries", h, { countryCode: "US" });
     const cd = added.json().deliveries[0].id as string;
     await call("POST", `/v1/cart/deliveries/${cd}/items`, h, { variantId: roses, qty: 1 });
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Drift", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Drift", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     expect((await call("PATCH", `/v1/cart/deliveries/${cd}`, h, { recipientId: rid, addressId: a.json().id, deliveryDate: futureDate(), windowId: usWindow })).statusCode).toBe(200);
     await db.execute(sql`update carts set country_code = 'SE' where id = (select cart_id from cart_deliveries where id = ${cd})`);
@@ -339,7 +339,7 @@ describe.skipIf(!available)("guest checkout", () => {
 
   it("basket-first: linking a guest to an account moves its recipients and addresses too", async () => {
     const h = await guest();
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Saved Guest", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Saved Guest", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "9 Oak St", city: "Austin", state: "TX", zip: "78701" } });
     expect(a.statusCode).toBe(200);
     const email = `link-addr-${Date.now()}@example.com`;
@@ -352,8 +352,8 @@ describe.skipIf(!available)("guest checkout", () => {
 
   it("list_cities is public and has the popular chips per country", async () => {
     const ir = (await app.inject({ method: "GET", url: "/v1/cities?countryCode=IR" })).json().cities as Json[];
-    expect(ir.filter((c) => c.popular).sort((x, y) => x.popular - y.popular).map((c) => c.value)).toEqual(["Tehran"]);
-    expect(ir).toHaveLength(1);
+    expect(ir.filter((c) => c.popular).sort((x, y) => x.popular - y.popular).map((c) => c.value)).toEqual(["Tehran", "Karaj"]);
+    expect(ir.length).toBeGreaterThanOrEqual(2);
     expect(ir[0]).toMatchObject({ lat: expect.any(Number), lng: expect.any(Number), fill: { province: "Tehran" } });
     const us = (await app.inject({ method: "GET", url: "/v1/cities?countryCode=US" })).json().cities as Json[];
     expect(us[0].value).toBe("New York");

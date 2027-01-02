@@ -90,7 +90,7 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
     throw new ApiError(422, "limit_unconfigured", `No compliance limits are configured for ${cur}`);
   }
   const perOrder = s.perOrderMinor[cur];
-  if (perOrder !== undefined && body.totalMinor > perOrder) throw new ApiError(422, "order_limit_exceeded", "This order is above the maximum order amount");
+  if (perOrder !== undefined && body.totalMinor > perOrder) throw new ApiError(422, "order_limit_exceeded", `Orders are limited to ${perOrder} minor units (${cur}) for now`, { limitMinor: String(perOrder), currency: cur });
   const since = new Date(Date.now() - s.periodDays * 86_400_000);
   // Period sums count USD and EUR orders together at par (migration 0030 moved every country from USD to EUR), so pre-switch USD
   // spend still counts against the EUR cap. Over-counting is the safe side.
@@ -103,7 +103,7 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
       .select({ sum: sql<string>`coalesce(sum(${orders.totalMinor}), 0)` })
       .from(orders)
       .where(and(eq(orders.userId, uid), inArray(orders.currency, sumCurrencies), gte(orders.createdAt, since), notInArray(orders.state, [...INACTIVE_STATES])));
-    if (BigInt(r?.sum ?? "0") + BigInt(body.totalMinor) > BigInt(buyerCap)) throw new ApiError(422, "period_limit_exceeded", "This order would exceed your spending limit for the period");
+    if (BigInt(r?.sum ?? "0") + BigInt(body.totalMinor) > BigInt(buyerCap)) throw new ApiError(422, "period_limit_exceeded", "This order would exceed your spending limit for the period", { limitMinor: String(buyerCap), currency: cur, periodDays: s.periodDays });
   }
   const recCap = s.perRecipientPeriodMinor[cur];
   if (recCap !== undefined) {
@@ -121,7 +121,7 @@ export async function assertCheckoutCompliance(db: DbExec, uid: string, body: Ch
         .innerJoin(deliveries, eq(deliveries.id, orderItems.deliveryId))
         .innerJoin(orders, eq(orders.id, deliveries.orderId))
         .where(and(eq(deliveries.recipientId, rid), inArray(orders.currency, sumCurrencies), gte(orders.createdAt, since), notInArray(orders.state, [...INACTIVE_STATES])));
-      if (BigInt(r?.sum ?? "0") + BigInt(add) > BigInt(recCap)) throw new ApiError(422, "recipient_limit_exceeded", "This recipient would receive more than the limit for the period");
+      if (BigInt(r?.sum ?? "0") + BigInt(add) > BigInt(recCap)) throw new ApiError(422, "recipient_limit_exceeded", "This recipient would receive more than the limit for the period", { limitMinor: String(recCap), currency: cur, periodDays: s.periodDays });
     }
   }
 }

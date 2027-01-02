@@ -82,11 +82,11 @@ const AE: Spec = {
     ["Fujairah", "", "فجیره"], ["Umm Al Quwain", "", "ام‌القیوین"],
   ],
 };
-/** Iran: Tehran only for now. Add rows here (and a centroid below) to open more cities; everything else follows the list. */
+/** Iran: Tehran and Karaj for now. Add rows here (and a centroid below) to open more cities; everything else follows the list. */
 const IR: Spec = {
   field: "city",
-  popular: ["Tehran"],
-  rows: [["Tehran", "Tehran", "تهران"]],
+  popular: ["Tehran", "Karaj"],
+  rows: [["Tehran", "Tehran", "تهران"], ["Karaj", "Alborz", "کرج"]],
 };
 const TR_POPULAR = ["İstanbul", "Ankara", "İzmir", "Bursa", "Antalya", "Adana"];
 const TR: Spec = {
@@ -132,7 +132,7 @@ const CENTROIDS: Record<DeliveryCountry, Record<string, readonly [number, number
   AE: {
     Dubai: [25.2, 55.27], "Abu Dhabi": [24.45, 54.37], Sharjah: [25.35, 55.41], Ajman: [25.41, 55.51], "Ras Al Khaimah": [25.79, 55.98], Fujairah: [25.12, 56.33], "Umm Al Quwain": [25.56, 55.55],
   },
-  IR: { Tehran: [35.69, 51.39] },
+  IR: { Tehran: [35.69, 51.39], Karaj: [35.84, 50.99] },
   TR: {
     Adana: [37.0, 35.32], "Adıyaman": [37.76, 38.28], Afyonkarahisar: [38.76, 30.54], "Ağrı": [39.72, 43.05], Amasya: [40.65, 35.83], Ankara: [39.93, 32.85], Antalya: [36.9, 30.71],
     Artvin: [41.18, 41.82], "Aydın": [37.85, 27.84], "Balıkesir": [39.65, 27.89], Bilecik: [40.14, 29.98], "Bingöl": [38.88, 40.5], Bitlis: [38.4, 42.11], Bolu: [40.73, 31.61],
@@ -149,6 +149,11 @@ const CENTROIDS: Record<DeliveryCountry, Record<string, readonly [number, number
     Yalova: [40.65, 29.27], "Karabük": [41.2, 32.62], Kilis: [36.72, 37.12], Osmaniye: [37.07, 36.25], "Düzce": [40.84, 31.16],
   },
 };
+
+/** The [lat, lng] centroid of a listed city, or null when unknown. */
+export function cityCentroid(country: DeliveryCountry, value: string): readonly [number, number] | null {
+  return CENTROIDS[country]?.[value] ?? null;
+}
 
 /** True when `value` is in the country's city list (exact, case-sensitive: values are the stored ones). */
 export function isKnownCity(country: DeliveryCountry, value: string): boolean {

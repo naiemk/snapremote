@@ -6,10 +6,10 @@ import { ADDRESS_FORMS, normalisePhone, type DeliveryCountry } from "@snapremote
 import type { CityDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
-import { ApiFail, api } from "../../lib/api"
+import { api } from "../../lib/api"
+import { errorMessage } from "../../lib/errors"
 import { selectAddress, refreshRecipients, useStore } from "../../lib/cart-store"
 import { AddressFields, pinPayload, type AddressDraft } from "../recipients/address-fields"
-import { loadDetails } from "./checkout-steps"
 import { AuthGate } from "./auth-gate"
 import { errorText, field } from "./styles"
 
@@ -39,10 +39,8 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    // The recipient is the person in Iran, never the buyer: no prefill from the buyer's own details.
     setDraft({ fields: {}, pin: null })
-    const d = loadDetails()
-    setName((n) => n || d.name)
-    setPhone((p) => p || d.phone)
   }, [country])
 
   const cityField = cities[0]?.field ?? "city"
@@ -51,8 +49,9 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
   async function save() {
     if (!name.trim()) return setErr(t("shop.addr.nameRequired"))
     if (!cityOk) return setErr(t("shop.addr.cityRequired"))
-    const e164 = phone.trim() ? normalisePhone(phone, country) : null
-    if (phone.trim() && !e164) return setErr(t("rcp.phoneInvalid", { example: `\u2066${PHONE_EG[country]}\u2069` }))
+    if (!phone.trim()) return setErr(t("rcp.phoneRequired"))
+    const e164 = normalisePhone(phone, country)
+    if (!e164) return setErr(t("rcp.phoneInvalid", { example: `\u2066${PHONE_EG[country]}\u2069` }))
     setBusy(true); setErr(null)
     try {
       await api.ensureGuest()
@@ -64,7 +63,7 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
       back.searchParams.set("address", a.id)
       router.push(back.pathname + back.search)
     } catch (e) {
-      setErr(e instanceof ApiFail && e.message ? e.message : t("shop.addr.error"))
+      setErr(errorMessage(e, locale, "shop.addr.error"))
     } finally { setBusy(false) }
   }
 
@@ -75,11 +74,13 @@ function Form({ locale, shopCountry }: { locale: Locale; shopCountry: DeliveryCo
         <CardContent className="space-y-3 py-4">
           <label className="block text-sm font-medium">
             {t("shop.addr.recipient")}
-            <input className={`${field} mt-1 font-normal`} value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="addr-recipient" />
+            <input className={`${field} mt-1 font-normal`} value={name} maxLength={120} autoComplete="off" onChange={(e) => setName(e.target.value)} data-testid="addr-recipient" />
+            <span className="mt-1 block text-xs font-normal text-ink-600" data-testid="addr-recipient-hint">{t("rcp.name.hint")}</span>
           </label>
           <label className="block text-sm font-medium">
             {t("shop.addr.phone")}
-            <input className={`${field} mt-1 font-normal`} type="tel" inputMode="tel" dir="ltr" value={phone} autoComplete="tel" onChange={(e) => setPhone(e.target.value)} data-testid="addr-phone" />
+            <input className={`${field} mt-1 font-normal`} type="tel" inputMode="tel" dir="ltr" value={phone} autoComplete="off" required onChange={(e) => setPhone(e.target.value)} data-testid="addr-phone" />
+            <span className="mt-1 block text-xs font-normal text-ink-600">{t("rcp.phone.hint")}</span>
           </label>
           <AddressFields country={country} locale={locale} value={draft} onChange={setDraft} t={t} showLocate onCities={setCities} />
         </CardContent>

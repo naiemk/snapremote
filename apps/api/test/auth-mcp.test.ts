@@ -446,7 +446,7 @@ describe.skipIf(!available)("auth, RBAC, tokens, audit, MCP", () => {
         ].sort(),
       );
       for (const hidden of ["set_card_rail_kill_switch", "set_country_payment_rails", "get_payment_rail_settings", "simulate_crypto_payment"]) expect(names).not.toContain(hidden);
-      const created = (await call("tools/call", { name: "create_recipient", arguments: { name: "Mom", countryCode: "US" } })).json().result;
+      const created = (await call("tools/call", { name: "create_recipient", arguments: { name: "Mom", countryCode: "US", phone: "+12025550123" } })).json().result;
       expect(created.isError).toBeUndefined();
       const listed = (await call("tools/call", { name: "list_recipients", arguments: {} })).json().result;
       expect(listed.structuredContent.recipients.map((r: { id: string }) => r.id)).toContain(created.structuredContent.id);

@@ -1,5 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { apiTokens, auditLog, countries, createDb, runMigrations, addresses } from "@snapremote/db";
+import { apiTokens, auditLog, countries, createDb, runMigrations, addresses, serviceAreas } from "@snapremote/db";
 import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -57,8 +57,8 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
 
   const US = { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" };
   const IR = { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" };
-  async function newRecipient(cookie: string, countryCode = "US", phone?: string) {
-    const res = await call("POST", "/v1/recipients", as(cookie), { name: "Mom", countryCode, ...(phone ? { phone } : {}) });
+  async function newRecipient(cookie: string, countryCode = "US", phone = countryCode === "IR" ? "09123456789" : "+12025550123") {
+    const res = await call("POST", "/v1/recipients", as(cookie), { name: "Mom", countryCode, phone });
     expect(res.statusCode).toBe(200);
     return res.json().id as string;
   }
@@ -132,10 +132,11 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
 
     const ir = await newRecipient(alice, "IR", "0912 345 6789");
     const noPin = await call("POST", `/v1/recipients/${ir}/addresses`, as(alice), { countryCode: "IR", fields: IR });
-    expect(noPin.statusCode).toBe(400);
+    expect(noPin.statusCode).toBe(200);
+    expect(noPin.json()).toMatchObject({ pinRequired: false, lat: null });
     const withPin = await call("POST", `/v1/recipients/${ir}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4, pinAccuracyM: 15 });
     expect(withPin.statusCode).toBe(200);
-    expect(withPin.json()).toMatchObject({ pinRequired: true, lat: 35.7, lng: 51.4 });
+    expect(withPin.json()).toMatchObject({ pinRequired: false, lat: 35.7, lng: 51.4 });
 
     const ae = await newRecipient(alice, "AE");
     const aeOk = await call("POST", `/v1/recipients/${ae}/addresses`, as(alice), { countryCode: "AE", fields: { emirate: "Dubai", area: "Marina", building: "T3" } });
@@ -202,6 +203,28 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     expect(audit).toBeTruthy();
   });
 
+  it("IR with no pin: city centroid decides; two areas is no_pin, a polygon area rejects Karaj, a null-polygon area accepts", async () => {
+    await db.update(serviceAreas).set({ active: false }).where(eq(serviceAreas.countryCode, "IR"));
+    const rid = await newRecipient(alice, "IR");
+    const karaj = { ...IR, province: "Alborz", city: "Karaj" };
+    const mk = (slug: string, polygon?: object) => call("POST", "/v1/admin/service-areas", staff, { countryCode: "IR", slug, name: { en: slug }, ...(polygon ? { polygon } : {}), timezone: "Asia/Tehran" });
+    const box = { type: "Polygon", coordinates: [[[51.0, 35.5], [51.8, 35.5], [51.8, 35.9], [51.0, 35.9], [51.0, 35.5]]] };
+    const a1 = (await mk("ir-test-a", box)).json().id as string;
+    const addr = async (fields: object) => (await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields })).json();
+    // one polygon area: Tehran centroid inside, Karaj centroid outside
+    expect((await addr(IR)).serviceCheck).toMatchObject({ served: true, area: { slug: "ir-test-a" } });
+    expect((await addr(karaj)).serviceCheck).toMatchObject({ served: false, reason: "outside_areas" });
+    // two areas both covering Tehran: cannot choose
+    const a2 = (await mk("ir-test-b", box)).json().id as string;
+    expect((await addr(IR)).serviceCheck).toMatchObject({ served: false, reason: "no_pin" });
+    await db.update(serviceAreas).set({ active: false }).where(eq(serviceAreas.countryCode, "IR"));
+    // a single null-polygon area covers the whole country
+    const a3 = (await mk("ir-test-all")).json().id as string;
+    expect(a1 && a2 && a3).toBeTruthy();
+    expect((await addr(karaj)).serviceCheck).toMatchObject({ served: true, area: { slug: "ir-test-all" } });
+    await db.update(serviceAreas).set({ active: false }).where(eq(serviceAreas.countryCode, "IR"));
+  });
+
   it("country kill switch: admin only, audited, hides and rejects IR", async () => {
     const rid = await newRecipient(alice, "IR", "09123456789");
     await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4 });
@@ -219,7 +242,7 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
     const after = (await call("GET", "/v1/recipients", as(alice))).json();
     expect(after.recipients.some((r: { id: string }) => r.id === rid)).toBe(false);
     expect(after.unavailableCount).toBeGreaterThanOrEqual(1);
-    expect((await call("POST", "/v1/recipients", as(alice), { name: "A", countryCode: "IR" })).json().code).toBe("country_disabled");
+    expect((await call("POST", "/v1/recipients", as(alice), { name: "A", countryCode: "IR", phone: "09123456789" })).json().code).toBe("country_disabled");
     expect((await call("GET", `/v1/recipients/${rid}`, as(alice))).json().code).toBe("country_disabled");
     expect((await call("POST", `/v1/recipients/${rid}/addresses`, as(alice), { countryCode: "IR", fields: IR, lat: 35.7, lng: 51.4 })).json().code).toBe("country_disabled");
 
@@ -238,10 +261,10 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
 
     const page = await lookup(link.token);
     expect(page.statusCode).toBe(200);
-    expect(page.json()).toMatchObject({ recipientName: "Mom", countryCode: "IR", mapPin: "required", lat: 35.7 });
+    expect(page.json()).toMatchObject({ recipientName: "Mom", countryCode: "IR", mapPin: "recommended", lat: 35.7 });
     expect((await lookup("x".repeat(43))).statusCode).toBe(404);
 
-    // Iran needs a pin: correcting to no pin is not possible, so give a corrected one.
+    // The pin is optional for Iran; send a corrected one anyway.
     const done = await submit(link.token, { fields: { ...IR, plaque: "14" }, lat: 35.71, lng: 51.41, pinAccuracyM: 8 });
     expect(done.statusCode).toBe(200);
     expect(done.json()).toMatchObject({ confirmed: true, corrected: true, addressId: a.id });
@@ -344,13 +367,18 @@ describe.skipIf(!available)("recipients, addresses, service areas, confirm links
       await limited.close();
     }
   });
-  it("checkout target refuses a pin-required address without a pin (409 pin_required); the kill switch still wins", async () => {
+  it("a recipient needs a phone (400), and an IR address without a pin is accepted at checkout; the kill switch still wins", async () => {
     const { validateDeliveryTarget } = await import("../src/orders/pricing.js");
+    const irPoly = { type: "Polygon", coordinates: [[[51.0, 35.5], [51.8, 35.5], [51.8, 35.9], [51.0, 35.9], [51.0, 35.5]]] };
+    const irArea = await call("POST", "/v1/admin/service-areas", staff, { countryCode: "IR", slug: "tehran-pin-opt", name: { en: "Tehran" }, polygon: irPoly, timezone: "Asia/Tehran" });
+    expect(irArea.statusCode).toBe(200);
+    await call("PUT", `/v1/admin/service-areas/${irArea.json().id}/delivery-days`, staff, { days: [{ weekday: 2, cutoffTime: "12:00", leadDays: 1, active: true }] });
     const rid = await newRecipient(alice, "IR", "0912 345 6789");
     const [uid] = (await db.execute(sql`select user_id from recipients where id = ${rid}`)).rows as { user_id: string }[];
-    const [a] = await db.insert(addresses).values({ recipientId: rid, countryCode: "IR", fields: IR, pinRequired: true }).returning();
+    expect((await call("POST", "/v1/recipients", as(alice), { name: "No Phone", countryCode: "IR" })).statusCode).toBe(400);
+    const [a] = await db.insert(addresses).values({ recipientId: rid, countryCode: "IR", fields: IR, pinRequired: false }).returning();
     const target = { recipientId: rid, addressId: a!.id, deliveryDate: "2030-01-01", windowId: null };
-    await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: "pin_required" });
+    await expect(validateDeliveryTarget(db, uid!.user_id, target)).resolves.toMatchObject({ asap: false });
     await db.update(countries).set({ enabled: false }).where(eq(countries.code, "IR"));
     try {
       await expect(validateDeliveryTarget(db, uid!.user_id, target)).rejects.toMatchObject({ status: 409, code: "country_disabled" });

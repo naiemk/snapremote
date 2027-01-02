@@ -141,7 +141,7 @@ async function checkItems(db: Db | Tx, country: string, items: { variantId: stri
 async function settle(db: DbExec, sub: Sub, date: string): Promise<{ date: string; windowId: string | null }> {
   const [addr] = await db.select().from(addresses).where(eq(addresses.id, sub.addressId)).limit(1);
   if (!addr) return { date, windowId: sub.windowId };
-  const sc = await serviceCheck(db, addr.countryCode, addr.lat === null ? null : Number(addr.lat), addr.lng === null ? null : Number(addr.lng));
+  const sc = await serviceCheck(db, addr.countryCode, addr.lat === null ? null : Number(addr.lat), addr.lng === null ? null : Number(addr.lng), addr.fields as Record<string, unknown>);
   // Not served (or the country is off): keep the plain cadence date, the cycle itself records the failure.
   if (!sc.served) return { date, windowId: sub.windowId };
   const windowId = sc.deliveryWindows.some((w) => w.id === sub.windowId) ? sub.windowId : (sc.deliveryWindows[0]?.id ?? null);
@@ -154,7 +154,7 @@ async function settle(db: DbExec, sub: Sub, date: string): Promise<{ date: strin
 async function checkWindow(db: DbExec, addressId: string, windowId: string | null) {
   const [addr] = await db.select().from(addresses).where(eq(addresses.id, addressId)).limit(1);
   if (!addr) return;
-  const sc = await serviceCheck(db, addr.countryCode, addr.lat === null ? null : Number(addr.lat), addr.lng === null ? null : Number(addr.lng));
+  const sc = await serviceCheck(db, addr.countryCode, addr.lat === null ? null : Number(addr.lat), addr.lng === null ? null : Number(addr.lng), addr.fields as Record<string, unknown>);
   if (!sc.served) return;
   if (windowId === null) {
     if (sc.deliveryWindows.length) throw new ApiError(409, "window_required", "Choose a delivery window");

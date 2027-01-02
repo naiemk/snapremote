@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeUsdLimit, parseSanctionsEntries } from "./compliance.js";
+import { majorToMinor, mergeCurrencyLimitMajor, mergeUsdLimit, minorToMajor, parseSanctionsEntries } from "./compliance.js";
 
 describe("mergeUsdLimit", () => {
   it("keeps non-USD limits when USD is edited", () => {
@@ -33,5 +33,30 @@ describe("parseSanctionsEntries", () => {
     expect(() => parseSanctionsEntries("  ")).toThrow(/No entries/);
     expect(() => parseSanctionsEntries("[oops")).toThrow(/Invalid JSON/);
     expect(() => parseSanctionsEntries("Acme Trading\nX")).toThrow(/Entry 2/);
+  });
+});
+
+describe("major-unit limits", () => {
+  it("parses decimals to minor units without floats", () => {
+    expect(majorToMinor("500")).toBe(50000);
+    expect(majorToMinor("500.5")).toBe(50050);
+    expect(majorToMinor("1,250.05")).toBe(125005);
+    expect(majorToMinor("0.07")).toBe(7);
+    expect(majorToMinor("1.005")).toBeNull();
+    expect(majorToMinor("-5")).toBeNull();
+    expect(majorToMinor("abc")).toBeNull();
+    expect(majorToMinor("1,5")).toBeNull();
+    expect(majorToMinor("500,50")).toBeNull();
+    expect(majorToMinor("1,000.50")).toBe(100050);
+  });
+  it("formats minor units for the form", () => {
+    expect(minorToMajor(50000)).toBe("500.00");
+    expect(minorToMajor(7)).toBe("0.07");
+    expect(minorToMajor(undefined)).toBe("");
+  });
+  it("merges in major units, blank clears, bad throws", () => {
+    expect(mergeCurrencyLimitMajor({ EUR: 1 }, "USD", "500")).toEqual({ EUR: 1, USD: 50000 });
+    expect(mergeCurrencyLimitMajor({ USD: 5, EUR: 1 }, "USD", "")).toEqual({ EUR: 1 });
+    expect(() => mergeCurrencyLimitMajor({}, "USD", "5x", "perOrder")).toThrow(/perOrder/);
   });
 });

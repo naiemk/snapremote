@@ -9,7 +9,7 @@ type FulfillmentState = (typeof FULFILLMENT_STATES)[number]
 type DeliveryState = (typeof DELIVERY_STATES)[number]
 type Item = {
   deliveryId: string; deliveryRef: string; orderId: string; orderRef: string; state: DeliveryState; taskState: FulfillmentState | null
-  claimedBy: string | null; countryCode: string; deliveryDate: string; deadlineAt: string | null; itemCount: number
+  claimedBy: string | null; countryCode: string; deliveryDate: string; asap: boolean; deadlineAt: string | null; itemCount: number
 }
 type SP = { taskState?: string; countryCode?: string }
 
@@ -56,7 +56,7 @@ export default async function Board({ searchParams }: { searchParams: Promise<SP
                     {r.orderRef} · {r.countryCode} · {t("bo.ops.items", { n: r.itemCount })}
                   </div>
                   <div className="text-xs text-ink-600">
-                    {t("bo.ops.deliveryDate")} {r.deliveryDate}{r.deadlineAt ? ` · ${t("bo.ops.deadline")} ${when(r.deadlineAt)}` : ""}
+                    {r.asap && <Badge data-testid="asap-badge" className="me-1 bg-amber-100 text-amber-900">{t("bo.ops.asap")}</Badge>}{t("bo.ops.deliveryDate")} {r.deliveryDate}{r.deadlineAt ? ` · ${t("bo.ops.deadline")} ${when(r.deadlineAt)}` : ""}
                   </div>
                   {r.claimedBy && <div className="text-xs text-ink-600">{r.claimedBy === staff.id ? t("bo.ops.claimedByMe") : t("bo.ops.claimed")}</div>}
                 </Link>

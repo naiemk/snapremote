@@ -110,7 +110,7 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
   async function buyerWithCart(lines: { variantId: string; qty: number }[], country: "US" | "IR" = "US") {
     const { cookie } = await signIn(`buyer${++seq}@example.com`);
     const h = { cookie };
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: country, ...(country === "IR" ? { phone: "09123456789" } : {}) })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: country, phone: ({ IR: "09123456789", SE: "+46701234567" } as Record<string, string>)[country] ?? "+12025550123" })).json().id as string;
     const addr = country === "US" ? { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } : { province: "Tehran", city: "Tehran", district: "Saadat Abad", mainStreet: "Valiasr", plaque: "12" };
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: country, fields: addr, ...(country === "IR" ? { lat: 35.7, lng: 51.4, pinAccuracyM: 15 } : {}) });
     expect(a.statusCode).toBe(200);
@@ -297,6 +297,21 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     expect(order.deliveries[0]).toMatchObject({ giftMessage: "Eid mubarak", giftCard: "floral", hidePrices: true });
   });
 
+  it("ASAP delivery: no date or window chosen, resolves to the earliest orderable date, flag carried to the order", async () => {
+    const lines = [{ variantId: cheap, qty: 1 }];
+    const b = await buyerWithCart(lines);
+    const up = await call("PATCH", `/v1/cart/deliveries/${b.cartDeliveryId}`, b.h, { asap: true });
+    expect(up.statusCode).toBe(200);
+    expect(up.json().deliveries[0]).toMatchObject({ asap: true, deliveryDate: null, windowId: null });
+    await fill(b.h, b.cartDeliveryId, lines);
+    const q = (await call("POST", "/v1/checkout/quote", b.h, {})).json() as Json;
+    expect(q.deliveries[0]).toMatchObject({ asap: true, windowId: null });
+    expect(q.deliveries[0].deliveryDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const o = await call("POST", "/v1/orders", b.h, { quoteId: q.quoteId, idempotencyKey: `idem-asap-${Date.now()}` });
+    expect(o.statusCode).toBe(200);
+    expect(o.json().order.deliveries[0]).toMatchObject({ asap: true, deliveryDate: q.deliveries[0].deliveryDate });
+  });
+
   it("free-delivery threshold: below, exactly at, above; per-country override", async () => {
     const quoteFor = async (lines: { variantId: string; qty: number }[]) => {
       const b = await buyerWithCart(lines);
@@ -309,6 +324,9 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     const above = await quoteFor([{ variantId: pricey, qty: 1 }]); // 7000
     expect(above.deliveries[0]).toMatchObject({ deliveryFeeMinor: 0, freeDelivery: true, amountToFreeDeliveryMinor: 0 });
     expect(above.totalMinor).toBe(7000);
+    expect(above.deliveryFeeWaivedMinor).toBe(900);
+    expect(above.deliveries[0].deliveryFeeWaivedMinor).toBe(900);
+    expect(below.deliveryFeeWaivedMinor ?? 0).toBe(0);
 
     const set = await call("PUT", "/v1/admin/delivery-pricing/US", opsAdmin, { feeMinor: 500, freeAboveMinor: 5000 });
     expect(set.statusCode).toBe(200);
@@ -333,6 +351,16 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
     } finally {
       await db.update(countries).set({ enabled: true }).where(eq(countries.code, "IR"));
     }
+  });
+
+  it("a recipient without a phone cannot be quoted (409 phone_required)", async () => {
+    const lines = [{ variantId: cheap, qty: 1 }];
+    const b = await buyerWithCart(lines);
+    await fill(b.h, b.cartDeliveryId, lines);
+    await db.execute(sql`update recipients set phone = null where id = ${b.rid}`);
+    const q = await call("POST", "/v1/checkout/quote", b.h, {});
+    expect(q.statusCode).toBe(409);
+    expect(q.json().code).toBe("phone_required");
   });
 
   it("a cart for an unserved address, unpriced product or past date is refused", async () => {
@@ -475,7 +503,7 @@ describe.skipIf(!available)("cart, checkout, orders, delivery state machine", ()
   it("the service check exposes window ids that can be used to add a delivery", async () => {
     const { cookie } = await signIn(`buyer${++seq}@example.com`);
     const h = { cookie };
-    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: "US" })).json().id as string;
+    const rid = (await call("POST", "/v1/recipients", h, { name: "Maryam Rezaei", countryCode: "US", phone: "+12025550123" })).json().id as string;
     const a = await call("POST", `/v1/recipients/${rid}/addresses`, h, { countryCode: "US", fields: { street: "1 Main St", city: "Austin", state: "TX", zip: "78701" } });
     expect(a.statusCode).toBe(200);
     const check = (await call("GET", `/v1/addresses/${a.json().id}/service-area`, h)).json() as Json;

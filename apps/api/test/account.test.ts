@@ -131,8 +131,8 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     const a = await buyer();
     const o = await buyer();
     await call("PATCH", "/v1/account", a.h, { name: "Alice Own" });
-    await call("POST", "/v1/recipients", a.h, { name: "Alice Recipient", countryCode: "US" });
-    await call("POST", "/v1/recipients", o.h, { name: "Other Recipient", countryCode: "US" });
+    await call("POST", "/v1/recipients", a.h, { name: "Alice Recipient", countryCode: "US", phone: "+12025550123" });
+    await call("POST", "/v1/recipients", o.h, { name: "Other Recipient", countryCode: "US", phone: "+12025550123" });
     const res = await call("GET", "/v1/account/export", a.h);
     expect(res.statusCode).toBe(200);
     const body = res.json() as Json;

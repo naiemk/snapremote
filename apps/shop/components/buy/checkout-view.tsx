@@ -7,6 +7,7 @@ import type { CartDto, QuoteDto, WalletDto } from "@snapremote/schemas"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent } from "@snapremote/ui"
 import { ApiFail, api, type SubRule } from "../../lib/api"
+import { errorMessage } from "../../lib/errors"
 import { syncCart } from "../../lib/cart-store"
 import { formatMinor, freeDeliveryHint, thresholdPercent } from "../../lib/money"
 import { SUB_RULES, SubscribeBox, lineName } from "./cart-view"
@@ -55,7 +56,7 @@ function Review({ locale }: { locale: Locale }) {
     } catch (e) {
       setQuote(null)
       setIncomplete(e instanceof ApiFail && (e.code === "delivery_incomplete" || e.code === "country_mismatch"))
-      setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.error"))
+      setErr(errorMessage(e, locale, "buy.co.error"))
     }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -106,7 +107,7 @@ function Review({ locale }: { locale: Locale }) {
     } catch (e) {
       if (e instanceof ApiFail && e.status < 500) key.current = null
       if (e instanceof ApiFail && (e.code === "attestation_required" || e.code === "policies_required")) void pa.reload()
-      setErr(e instanceof ApiFail && e.code === "pin_required" ? t("buy.co.pinRequired") : e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("buy.co.payError"))
+      setErr(errorMessage(e, locale, "buy.co.payError"))
     } finally { setBusy(false) }
   }
 
@@ -154,10 +155,17 @@ function Review({ locale }: { locale: Locale }) {
         return (
           <Card key={d.cartDeliveryId}>
             <CardContent className="space-y-2 py-4">
-              <h2 className="font-semibold" data-testid="deliver-for">{t("buy.co.for", { name: d.recipientName, date: d.deliveryDate })}</h2>
+              <h2 className="font-semibold" data-testid="deliver-for">{t("buy.co.for", { name: d.recipientName, date: d.asap ? t("buy.asap") : d.deliveryDate })}</h2>
               <dl className="space-y-1 text-sm">
                 <Row label={t("buy.co.subtotal")} value={money(d.subtotalMinor)} />
-                <Row label={t("buy.co.fee")} value={d.freeDelivery ? t("buy.co.free") : money(d.deliveryFeeMinor)} />
+                {(d.deliveryFeeWaivedMinor ?? 0) > 0 ? (
+                  <>
+                    <Row label={t("buy.co.fee")} value={money(d.deliveryFeeWaivedMinor ?? 0)} />
+                    <Row label={t("buy.co.feeDiscount")} value={`\u2212${money(d.deliveryFeeWaivedMinor ?? 0)}`} />
+                  </>
+                ) : (
+                  <Row label={t("buy.co.fee")} value={d.freeDelivery ? t("buy.co.free") : money(d.deliveryFeeMinor)} />
+                )}
               </dl>
               {hint.kind !== "none" && (
                 <div className="space-y-1" data-testid="threshold">
@@ -188,7 +196,14 @@ function Review({ locale }: { locale: Locale }) {
         <CardContent className="space-y-2 py-4">
           <dl className="space-y-1 text-sm">
             <Row label={t("buy.co.subtotal")} value={money(quote.subtotalMinor)} />
-            <Row label={t("buy.co.fee")} value={quote.deliveryFeeMinor === 0 ? t("buy.co.free") : money(quote.deliveryFeeMinor)} />
+            {(quote.deliveryFeeWaivedMinor ?? 0) > 0 ? (
+              <>
+                <Row label={t("buy.co.fee")} value={money(quote.deliveryFeeMinor + (quote.deliveryFeeWaivedMinor ?? 0))} />
+                <Row label={t("buy.co.feeDiscount")} value={`\u2212${money(quote.deliveryFeeWaivedMinor ?? 0)}`} />
+              </>
+            ) : (
+              <Row label={t("buy.co.fee")} value={quote.deliveryFeeMinor === 0 ? t("buy.co.free") : money(quote.deliveryFeeMinor)} />
+            )}
             <div className="flex justify-between border-t border-line-200 pt-2 text-base font-semibold" data-testid="quote-total"><dt>{t("buy.co.total")}</dt><dd>{money(quote.totalMinor)}</dd></div>
           </dl>
           <p className="text-xs text-ink-600">{t("buy.co.currency", { currency: quote.currency })}</p>

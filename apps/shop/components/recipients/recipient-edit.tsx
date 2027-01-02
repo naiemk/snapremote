@@ -6,7 +6,8 @@ import type { RecipientDto, ServiceCheck } from "@snapremote/schemas"
 import { ADDRESS_FORMS, normalisePhone, type DeliveryCountry } from "@snapremote/schemas/addresses"
 import { createT, type Locale, type MessageKey } from "@snapremote/i18n"
 import { Button, Card, CardContent, Input } from "@snapremote/ui"
-import { ApiFail, api } from "../../lib/api"
+import { api } from "../../lib/api"
+import { errorMessage } from "../../lib/errors"
 import { COUNTRY_CODES } from "../../lib/countries"
 import { AddressFields, pinPayload, type AddressDraft } from "./address-fields"
 
@@ -48,11 +49,11 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
   }
   useEffect(() => { load().catch(() => setMsg({ ok: false, text: t("rcp.error") })) }, [id])
 
-  const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof ApiFail && e.status < 500 && e.message ? e.message : t("rcp.error") })
+  const fail = (e: unknown) => setMsg({ ok: false, text: errorMessage(e, locale, "rcp.error") })
 
   async function saveRecipient() {
     // E.164 check before the round trip, with a friendly localized message.
-    if (phone.trim() && !normalisePhone(phone, country)) {
+    if (!phone.trim() || !normalisePhone(phone, country)) {
       setPhoneErr(true)
       setMsg(null)
       return
@@ -60,11 +61,11 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
     setPhoneErr(false)
     try {
       if (id) {
-        await api.updateRecipient(id, { name, phone: phone || null })
+        await api.updateRecipient(id, { name, phone: normalisePhone(phone, country)! })
         setMsg({ ok: true, text: t("rcp.saved") })
       } else {
         await api.ensureGuest()
-        const r = await api.createRecipient({ name, phone: phone || null, countryCode: country })
+        const r = await api.createRecipient({ name, phone: normalisePhone(phone, country)!, countryCode: country })
         router.replace(`/recipients/${r.id}`)
       }
     } catch (e) { fail(e) }
@@ -98,12 +99,14 @@ export function RecipientEdit({ locale, id, enabledCountries }: { locale: Locale
         <CardContent className="space-y-3 py-4">
           <div className="space-y-1">
             <label htmlFor="rcp-name" className="text-sm font-medium">{t("rcp.name")} *</label>
-            <Input id="rcp-name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="rcp-name" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <p className="text-xs text-ink-600">{t("rcp.name.hint")}</p>
           </div>
           <div className="space-y-1">
-            <label htmlFor="rcp-phone" className="text-sm font-medium">{t("rcp.phone")}</label>
+            <label htmlFor="rcp-phone" className="text-sm font-medium">{t("rcp.phone")} *</label>
             <Input id="rcp-phone" dir="ltr" inputMode="tel" autoComplete="tel" placeholder={PHONE_EXAMPLE[country]} aria-invalid={phoneErr} aria-describedby={phoneErr ? "rcp-phone-err" : undefined} className="h-11" value={phone} onChange={(e) => { setPhone(e.target.value); setPhoneErr(false) }} />
-            {phoneErr && <p id="rcp-phone-err" role="alert" data-testid="phone-error" className="text-xs text-red-600">{t("rcp.phoneInvalid", { example: PHONE_EXAMPLE[country] })}</p>}
+            <p className="text-xs text-ink-600">{t("rcp.phone.hint")}</p>
+            {phoneErr && <p id="rcp-phone-err" role="alert" data-testid="phone-error" className="text-xs text-red-600">{phone.trim() ? t("rcp.phoneInvalid", { example: PHONE_EXAMPLE[country] }) : t("rcp.phoneRequired")}</p>}
           </div>
           <div className="space-y-1">
             <label htmlFor="rcp-country" className="text-sm font-medium">{t("rcp.country")}</label>

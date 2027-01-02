@@ -114,7 +114,7 @@ export const ADDRESS_FORMS: Record<DeliveryCountry, AddressForm> = {
     ],
   },
   IR: {
-    pin: "required",
+    pin: "recommended",
     phoneRegion: "IR",
     fields: [
       text("province", true),
