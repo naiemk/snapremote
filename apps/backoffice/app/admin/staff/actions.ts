@@ -20,3 +20,26 @@ export async function archiveStaff(_: ActionResult, fd: FormData) {
     revalidatePath("/admin/staff")
   })
 }
+
+/** Mints an API key as the signed-in staff member: it may hold human-only scopes this user holds. The secret is shown once. */
+export async function createKey(_: ActionResult, fd: FormData) {
+  return run(async () => {
+    const days = Math.max(1, Math.min(90, Number(s(fd, "days")) || 90))
+    const scopes = fd.getAll("scopes").map(String)
+    const idem = s(fd, "idempotencyKey") || crypto.randomUUID()
+    const out = await apiJson<{ token: string }>(
+      "POST",
+      "/v1/admin/tokens",
+      { name: s(fd, "name"), scopes, expiresAt: new Date(Date.now() + days * 86_400_000).toISOString() },
+      { "idempotency-key": idem },
+    )
+    revalidatePath("/admin/staff")
+    return out.token
+  })
+}
+export async function revokeKey(_: ActionResult, fd: FormData) {
+  return run(async () => {
+    await apiJson("DELETE", `/v1/admin/tokens/${enc(fd, "id")}`)
+    revalidatePath("/admin/staff")
+  })
+}

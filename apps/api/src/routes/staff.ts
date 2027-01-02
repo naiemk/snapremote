@@ -31,7 +31,8 @@ export const staffRoutes: RouteImpl[] = [
     tags: ["staff"],
     mcp: false, // carries a password; staff admin is human-only
     prepare: async (input) => hashPassword(input.password),
-    handler: async ({ db, input, prepared }) => {
+    handler: async ({ db, input, prepared, principal }) => {
+      if (principal?.type === "token") throw new ApiError(403, "human_required", "Creating staff needs a signed-in human, not an API key");
       const [u] = await db
         .insert(users)
         .values({ email: input.email.toLowerCase(), name: input.name ?? null, kind: "staff", emailVerified: true })
@@ -49,6 +50,7 @@ export const staffRoutes: RouteImpl[] = [
     tags: ["staff"],
     mcp: false, // staff administration is human-only
     handler: async ({ db, input, principal }) => {
+      if (principal?.type === "token") throw new ApiError(403, "human_required", "Disabling staff needs a signed-in human, not an API key");
       const [existing] = (await loadStaff(db, input.id)).filter((s) => s.id === input.id);
       if (!existing) throw new ApiError(404, "not_found", "Staff member not found");
       if (input.id === principal?.id) throw new ApiError(400, "cannot_archive_self", "You cannot disable your own account");

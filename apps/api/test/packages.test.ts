@@ -1,3 +1,4 @@
+import { delegateCreator } from "./delegate.js";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import {
   apiTokens, countries, createDb, deliveryWindows, media, priceLists, prices, productCountries, productTranslations,
@@ -77,7 +78,7 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
   }
   async function tokenHeaders(scopes: string[]) {
     const t = generateToken();
-    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, createdBy: await delegateCreator(db) });
     return { authorization: `Bearer ${t.token}` };
   }
   const day = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
@@ -130,6 +131,7 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     close = d.close;
     const rails = new Rails([new FakeRail({ webhookSecret: "fake-secret" })], "fake");
     app = await buildApp({ db, logLevel: process.env.TEST_LOG ?? "silent", baseUrl: BASE, devMode: true, devMailbox: true, devMailboxToken: MAILBOX_TOKEN, rateLimit: false, rails });
+    await seedBootstrapAdmin(db, "ops@example.com", "correct-horse-battery"); // first, so test keys can be delegated by this staff admin
     opsAdmin = await tokenHeaders(["areas:read", "areas:write", "countries:read", "countries:write", "catalog:read", "catalog:write", "audit:read"]);
     const ar = await call("POST", "/v1/admin/service-areas", opsAdmin, { countryCode: "US", slug: "us-all", name: { en: "us" }, timezone: "UTC" });
     const usArea = ar.json().id as string;
@@ -141,7 +143,6 @@ describe.skipIf(!available)("packages: plans, weekly contents, pricing, checkout
     c = await addProduct("roses", 2500);
     const [m] = await db.insert(media).values({ path: "pod/test.jpg", mime: "image/jpeg" } as never).returning();
     mediaId = m!.id;
-    expect(await seedBootstrapAdmin(db, "ops@example.com", "correct-horse-battery")).toBe("created");
     const first = await call("POST", "/v1/auth/sign-in/email", {}, { email: "ops@example.com", password: "correct-horse-battery" });
     const c1 = cookiesOf(first);
     const enable = await call("POST", "/v1/auth/two-factor/enable", { cookie: c1 }, { password: "correct-horse-battery" });

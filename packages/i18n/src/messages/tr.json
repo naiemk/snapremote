@@ -1689,5 +1689,15 @@
   "err.two_factor_required": "İki adımlı doğrulama gerekli.",
   "err.internal_error": "Bizim tarafta bir sorun oluştu. Lütfen tekrar deneyin.",
   "err.db_unavailable": "Hizmet meşgul. Kısa süre sonra tekrar deneyin.",
-  "err.network": "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin."
+  "err.network": "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+  "bo.keys.create": "API anahtarı oluştur",
+  "bo.keys.name": "Anahtar adı",
+  "bo.keys.days": "Geçerlilik (gün)",
+  "bo.keys.scopes": "Yetkiler",
+  "bo.keys.revoke": "İptal et",
+  "bo.keys.revokeConfirm": "Bu anahtar iptal edilsin mi?",
+  "bo.keys.hint": "Anahtar oluşturulduktan hemen sonra yalnızca bir kez gösterilir: şimdi kopyalayın. * işaretli yetkiler sizin adınıza çalışır; arşivlenirseniz veya rolü kaybederseniz durur.",
+  "bo.keys.secretTitle": "API anahtarı (bir kez gösterilir)",
+  "bo.keys.secretWarning": "Şimdi kopyalayın — bir daha gösterilmeyecek",
+  "bo.keys.secretDismiss": "Kopyaladım, gizle"
 }

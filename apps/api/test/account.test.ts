@@ -252,9 +252,13 @@ describe.skipIf(!available)("account self-service and data rights", () => {
     expect((await call("POST", "/v1/admin/staff", staff, { email, roles: ["support"], password: pw })).statusCode).toBe(200);
     const support = { cookie: await totpSession(email, pw) };
     expect((await call("POST", `/v1/admin/account-deletions/${req.id}/process`, support, { decision: "reject" })).statusCode).toBe(403);
-    const tok = await call("POST", "/v1/admin/tokens", staff, { name: "x", scopes: ["privacy:process"] });
-    expect(tok.statusCode).toBe(400);
-    expect(tok.json().code).toBe("invalid_scope");
+    // a staff session may delegate it (2FA, expiry within 90 days); a key may never mint it
+    const exp = new Date(Date.now() + 86_400_000).toISOString();
+    const tok = await call("POST", "/v1/admin/tokens", staff, { name: "x", scopes: ["tokens:manage", "privacy:process"], expiresAt: exp });
+    expect(tok.statusCode).toBe(200);
+    const child = await call("POST", "/v1/admin/tokens", { authorization: `Bearer ${tok.json().token}` }, { name: "y", scopes: ["privacy:process"], expiresAt: exp });
+    expect(child.statusCode).toBe(400);
+    expect(child.json().code).toBe("invalid_scope");
   });
 
   it("export uses an allow-list: no hashes, secrets, costs, staff notes; includes caller's other data", async () => {

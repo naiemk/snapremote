@@ -1,4 +1,4 @@
-import { scopesForRoles } from "@snapremote/schemas";
+import { HUMAN_ONLY_SCOPES, scopesForRoles } from "@snapremote/schemas";
 import { apiTokens, staffRoles, users, type Db } from "@snapremote/db";
 import { and, eq } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
@@ -16,6 +16,8 @@ export interface Principal {
   scopes: string[];
   /** A guest-checkout session (Better Auth anonymous user): may use only the routes in GUEST_ROUTES. */
   anonymous?: boolean;
+  /** A token holding delegated human-only scopes: the staff user it acts for (audited). */
+  onBehalfOf?: string;
 }
 
 const LAST_USED_THROTTLE_MS = 60_000;
@@ -49,7 +51,20 @@ export async function resolvePrincipal(req: FastifyRequest, deps: { db: Db; auth
     if (!row.lastUsedAt || now - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
       await deps.db.update(apiTokens).set({ lastUsedAt: new Date(now) }).where(eq(apiTokens.id, row.id));
     }
-    return { type: "token", id: row.id, email: null, roles: [], scopes: row.scopes };
+    const humanOnly = row.scopes.filter((sc) => (HUMAN_ONLY_SCOPES as readonly string[]).includes(sc));
+    if (!humanOnly.length) return { type: "token", id: row.id, email: null, roles: [], scopes: row.scopes };
+    // Delegated scopes live only as long as the creating staff user is active and still holds them.
+    let current: string[] = [];
+    if (row.createdBy) {
+      const [creator] = await deps.db.select({ archivedAt: users.archivedAt, kind: users.kind, twoFactor: users.twoFactorEnabled }).from(users).where(eq(users.id, row.createdBy)).limit(1);
+      if (creator && !creator.archivedAt && creator.kind === "staff" && creator.twoFactor) {
+        const roleRows = await deps.db.select({ role: staffRoles.role }).from(staffRoles).where(eq(staffRoles.userId, row.createdBy));
+        current = scopesForRoles(roleRows.map((r) => r.role));
+      }
+    }
+    const scopes = row.scopes.filter((sc) => !humanOnly.includes(sc) || current.includes(sc));
+    const delegated = scopes.some((sc) => humanOnly.includes(sc));
+    return { type: "token", id: row.id, email: null, roles: [], scopes, ...(delegated && row.createdBy ? { onBehalfOf: row.createdBy } : {}) };
   }
 
   const headers = new Headers();

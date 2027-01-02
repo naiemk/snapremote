@@ -1,4 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { delegateCreator } from "./delegate.js";
 import { alerts, apiTokens, auditLog, createDb, disputes, disputeEvidence, media, orders, runMigrations, users } from "@snapremote/db";
 import { HUMAN_ONLY_SCOPES } from "@snapremote/schemas";
 import { and, eq, sql } from "drizzle-orm";
@@ -79,7 +80,7 @@ describe.skipIf(!available)("disputes", () => {
   }
   async function token(scopes: string[]) {
     const t = generateToken();
-    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes });
+    await db.insert(apiTokens).values({ name: "t", prefix: t.prefix, tokenHash: t.hash, scopes, ...(scopes.includes("disputes:decide") ? { createdBy: await delegateCreator(db) } : {}) });
     return t.token;
   }
   const hook = (body: Record<string, unknown>) =>
@@ -225,6 +226,7 @@ describe.skipIf(!available)("disputes", () => {
     const { dispute } = await openDispute(2_200);
     const agent = await token(["disputes:read", "disputes:write"]);
     expect((await post(agent, `/v1/disputes/${dispute.id}/accept`, { idempotencyKey: `acc-${RUN}-agent` })).statusCode).toBe(403);
+    await staffCookie(); // seeds the staff admin that delegates the key below
     const sneaky = await token(["disputes:decide"]); // inserted directly: the token API refuses human-only scopes
     const denied = await post(sneaky, `/v1/disputes/${dispute.id}/accept`, { idempotencyKey: `acc-${RUN}-sneaky` });
     expect(denied.statusCode).toBe(403);
