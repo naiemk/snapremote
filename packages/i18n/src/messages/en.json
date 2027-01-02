@@ -1689,5 +1689,12 @@
   "err.two_factor_required": "Two-step verification is required.",
   "err.internal_error": "Something went wrong on our side. Please try again.",
   "err.db_unavailable": "The service is busy. Please try again shortly.",
-  "err.network": "Could not reach the server. Check your connection and try again."
+  "err.network": "Could not reach the server. Check your connection and try again.",
+  "bo.keys.create": "Create API key",
+  "bo.keys.name": "Key name",
+  "bo.keys.days": "Valid (days)",
+  "bo.keys.scopes": "Scopes",
+  "bo.keys.revoke": "Revoke",
+  "bo.keys.revokeConfirm": "Revoke this key?",
+  "bo.keys.hint": "The key is shown once, right after creating it: copy it now. Scopes marked * act on your behalf and stop working if you are archived or lose the role."
 }

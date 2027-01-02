@@ -34,7 +34,7 @@ The plain key is shown once. Store it in a secret manager, never in chat, code o
 | Audit log | `audit:read` |
 | Keys | `tokens:manage` |
 
-A key can never hold these scopes (human-only): `staff:manage`, `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
+A key holds these scopes (human-only) only when a signed-in staff member who holds them creates it in the backoffice (Admin, Staff & tokens). A key created by another key never can, and the key stops using them if that staff member is archived or loses the scope: `staff:manage`, `countries:write`, `payments:admin`, `care:refund`, `alerts:admin`, `proposals:decide`, `ledger:approve`, `ledger:close`, `disputes:decide`, `compliance:review`, `compliance:admin`, `privacy:process`.
 
 ### Connect Claude Code
 

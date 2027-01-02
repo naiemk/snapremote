@@ -1689,5 +1689,12 @@
   "err.two_factor_required": "Tvåstegsverifiering krävs.",
   "err.internal_error": "Något gick fel hos oss. Försök igen.",
   "err.db_unavailable": "Tjänsten är upptagen. Försök igen snart.",
-  "err.network": "Kunde inte nå servern. Kontrollera anslutningen och försök igen."
+  "err.network": "Kunde inte nå servern. Kontrollera anslutningen och försök igen.",
+  "bo.keys.create": "Skapa API-nyckel",
+  "bo.keys.name": "Nyckelnamn",
+  "bo.keys.days": "Giltig (dagar)",
+  "bo.keys.scopes": "Behörigheter",
+  "bo.keys.revoke": "Återkalla",
+  "bo.keys.revokeConfirm": "Återkalla nyckeln?",
+  "bo.keys.hint": "Nyckeln visas en enda gång direkt efter att den skapats: kopiera den nu. Behörigheter märkta * agerar å dina vägnar och slutar fungera om du arkiveras eller förlorar rollen."
 }

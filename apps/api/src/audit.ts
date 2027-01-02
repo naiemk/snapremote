@@ -15,6 +15,13 @@ export interface AuditEntry {
   after?: unknown;
 }
 
+/** A delegated token's row names the staff user it acts for, inside the audit data. */
+function withOnBehalf(after: unknown, onBehalfOf: string | undefined): unknown {
+  if (!onBehalfOf) return after === undefined ? null : JSON.parse(JSON.stringify(after));
+  const data = after === undefined ? {} : JSON.parse(JSON.stringify(after));
+  return data && typeof data === "object" && !Array.isArray(data) ? { ...data, onBehalfOf } : { value: data, onBehalfOf };
+}
+
 export async function recordAudit(db: DbExec, e: AuditEntry): Promise<void> {
   await db.insert(auditLog).values({
     actorId: e.actor?.id ?? null,
@@ -23,6 +30,6 @@ export async function recordAudit(db: DbExec, e: AuditEntry): Promise<void> {
     entityType: e.entityType,
     entityId: e.entityId ?? null,
     before: e.before === undefined ? null : JSON.parse(JSON.stringify(e.before)),
-    after: e.after === undefined ? null : JSON.parse(JSON.stringify(e.after)),
+    after: withOnBehalf(e.after, e.actor?.onBehalfOf),
   });
 }

@@ -91,7 +91,9 @@ export const routeImpls: RouteImpl[] = [
   implement(createApiTokenRoute, {
     tags: ["tokens"],
     handler: async ({ db, input, principal }) => {
-      const forbidden = input.scopes.filter((s) => HUMAN_ONLY_SCOPES.includes(s));
+      // Human-only scopes are delegated, never minted by a token: only a signed-in staff user may grant them
+      // (and the escalation check below requires them to hold each one).
+      const forbidden = principal?.type === "staff" ? [] : input.scopes.filter((s) => HUMAN_ONLY_SCOPES.includes(s));
       if (forbidden.length) throw new ApiError(400, "invalid_scope", `Scopes not grantable to tokens: ${forbidden.join(", ")}`);
       const scopes = [...new Set(input.scopes)];
       const held = principal?.scopes ?? [];

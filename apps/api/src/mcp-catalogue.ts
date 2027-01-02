@@ -40,8 +40,8 @@ export function renderToolCatalogue(impls: RouteImpl[]): string {
     "# MCP tool catalogue",
     "",
     `${mcp.length} tools. Scope \`public\` needs no scope, \`self\` means the signed-in buyer's own data (not available to API keys).`,
-    `Scopes a key can never hold: ${HUMAN_ONLY_SCOPES.map((s) => `\`${s}\``).join(", ")}.`,
-    "Tools marked (human only) are listed by the server for staff sessions, but a scoped API key cannot hold their scope, so they answer 403.",
+    `Human-only scopes (a key holds them only when a signed-in staff member who holds them creates it; a key created by a key never can): ${HUMAN_ONLY_SCOPES.map((s) => `\`${s}\``).join(", ")}.`,
+    "Tools marked (human only) need such a key: one created in the backoffice by a staff member holding the scope. They stop working if that staff member is archived or loses the scope. Other keys get 403.",
     "",
   ];
   for (const [id, title] of [...AREAS.map(([i, t]) => [i, t] as const), ["other", "Other"] as const]) {
